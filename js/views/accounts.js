@@ -1,9 +1,9 @@
 // Accounts: balances, statements of account and age analysis for customers, suppliers and employees.
-import { html, icon, money, fmtDate, csv, download, todayISO, num, round2, matches, $ } from '../util.js';
+import { html, icon, money, fmtDate, todayISO, num, round2, matches, $ } from '../util.js';
 import { t } from '../i18n.js';
 import { table, openModal, wireActions, badge } from '../ui.js';
 import { customerEntries, supplierEntries, employeeEntries, lastBalance, customerAging, supplierAging, depositHeld, BUCKETS, ageItems } from '../ledger.js';
-import { printDoc } from './doc.js';
+import { printDoc, exportCsv } from './doc.js';
 import { S } from '../store.js';
 
 const KINDS = {
@@ -49,8 +49,8 @@ export function openStatement(kind, id, asOf = todayISO(), from = '') {
   w.addEventListener('click', (e) => {
     const b = e.target.closest('[data-st]'); if (!b) return;
     if (b.dataset.st === 'print') printDoc('Statement of account · كشف حساب', K.code(p), body(true), { date: asOf });
-    if (b.dataset.st === 'csv') download(`statement-${K.code(p)}-${asOf}.csv`, csv(shown, [{ label: 'Date', csv: (e) => String(e.date).slice(0, 10) }, { label: 'Ref', key: 'ref' }, { label: 'Kind', key: 'kind' },
-      { label: 'Description', key: 'text' }, { label: 'Debit', key: 'debit' }, { label: 'Credit', key: 'credit' }, { label: 'Balance', key: 'balance' }]));
+    if (b.dataset.st === 'csv') exportCsv(`statement-${K.code(p)}-${asOf}.csv`, `Statement of account · ${K.code(p)} ${K.name(p)}`, shown, [{ label: 'Date', csv: (e) => String(e.date).slice(0, 10) }, { label: 'Ref', key: 'ref' }, { label: 'Kind', key: 'kind' },
+      { label: 'Description', key: 'text' }, { label: 'Debit', key: 'debit' }, { label: 'Credit', key: 'credit' }, { label: 'Balance', key: 'balance' }], { period: `${from ? `${fmtDate(from)} → ` : ''}${fmtDate(asOf)}` });
   });
 }
 
@@ -71,7 +71,7 @@ export function mountAccounts(root, params) {
       .filter((r) => matches(r, st.q.toLowerCase(), ['name', 'code']));
     const tot = (k) => round2(rows.reduce((a, r) => a + (k === 'bal' ? r.bal : num(r.ag[k])), 0));
     root.innerHTML = html`<div class="page-head"><div><h1>${icon('scale')} ${t('Accounts')}</h1><p class="muted">${t('Balances and age analysis. Open a row for the statement of account.')}</p></div>
-      <div class="head-actions"><button class="btn ghost" data-act="csv">${icon('download')} ${t('Export CSV')}</button></div></div>
+      <div class="head-actions"><button class="btn ghost" data-act="print">${icon('printer')} ${t('Print')}</button><button class="btn ghost" data-act="csv">${icon('download')} ${t('Export CSV')}</button></div></div>
       <div class="tabs">${kinds.map((k) => html`<button class="${k === st.kind ? 'on' : ''}" data-act="kind" data-id="${k}">${icon(KINDS[k].icon)} ${t(KINDS[k].label)}</button>`)}</div>
       <div class="toolbar"><label class="search">${icon('search')}<input type="search" data-q value="${st.q}" placeholder="${t('Search…')}" aria-label="${t('Search…')}"></label>
         <label class="mini-select">${t('As of')} <input type="date" data-asof value="${st.asOf}"></label>
@@ -92,8 +92,12 @@ export function mountAccounts(root, params) {
   wireActions(root, {
     kind: (k) => { st.kind = k; render(); },
     open: (id) => openStatement(st.kind, id, st.asOf),
-    csv: () => download(`${st.kind}-aging-${st.asOf}.csv`, csv(root._rows || [], [{ label: 'Code', key: 'code' }, { label: 'Name', key: 'name' },
-      ...BUCKETS.map(([b]) => ({ label: b, csv: (r) => r.ag[b] })), { label: 'Balance', key: 'bal' }])),
+    csv: () => exportCsv(`${st.kind}-aging-${st.asOf}.csv`, `${KINDS[st.kind].label} · age analysis`, root._rows || [], [{ label: 'Code', key: 'code' }, { label: 'Name', key: 'name' },
+      ...BUCKETS.map(([b]) => ({ label: b, csv: (r) => r.ag[b] })), { label: 'Balance', key: 'bal' }], { period: `As of ${fmtDate(st.asOf)}` }),
+    print: () => printDoc(`${KINDS[st.kind].label} · age analysis`, `As of ${fmtDate(st.asOf)}`, table(root._rows || [], [
+      { label: 'Code', cell: (r) => r.code }, { label: 'Name', cell: (r) => r.name },
+      ...BUCKETS.map(([b]) => ({ label: `${b}`, cell: (r) => (r.ag[b] ? money(r.ag[b], false) : ''), cls: 'num' })),
+      { label: 'Balance', cell: (r) => money(r.bal), cls: 'num' }], { empty: 'No open balances' }), { date: st.asOf }),
   });
   render();
   const open = params?.get('open'); if (open) openStatement(st.kind, open, st.asOf);

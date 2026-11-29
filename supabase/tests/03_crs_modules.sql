@@ -94,14 +94,14 @@ do $$ declare cid uuid; rid uuid; res jsonb; r public.rentals; v1 uuid := 'a0000
   -- check-out: needs odometer and fuel
   begin perform public.check_out_in(jsonb_build_object('kind','checkout','context','rental','rental_id',rid,'fuel','full'));
     raise exception 'FAIL check-out w/o odo'; exception when raise_exception then null; end;
-  res := public.check_out_in(jsonb_build_object('kind','checkout','context','rental','rental_id',rid,'odometer',1000,'fuel','full',
+  res := public.check_out_in(jsonb_build_object('kind','checkout','context','rental','rental_id',rid,'odometer',1000,'fuel','full','staff_name','Rashid Driver',
            'checklist', jsonb_build_object('Spare tyre', true, 'GPS', false), 'customer_signature','data:image/png;base64,AAA',
            'damages', jsonb_build_array(jsonb_build_object('view','exterior','x',20,'y',30,'kind','scratch','photos',jsonb_build_array('a/b.jpg')))));
   if res->>'ref' !~ '^CC-' then raise exception 'FAIL check card ref %', res; end if;
   select * into r from public.rentals where id = rid;
   if r.status <> 'active' or r.odometer_out <> 1000 then raise exception 'FAIL check-out moved rental'; end if;
   if (select count(*) from public.damages where vehicle_id = v1 and status='open') <> 1 then raise exception 'FAIL damage saved'; end if;
-  begin perform public.check_out_in(jsonb_build_object('kind','checkout','context','rental','rental_id',rid,'odometer',1000,'fuel','full'));
+  begin perform public.check_out_in(jsonb_build_object('kind','checkout','context','rental','rental_id',rid,'odometer',1000,'fuel','full','staff_name','Rashid Driver'));
     raise exception 'FAIL double check-out'; exception when raise_exception then null; end;
   -- extension and cut short are logged
   update public.rentals set end_at = '2026-12-15 10:00+04' where id = rid;
@@ -122,7 +122,7 @@ do $$ declare cid uuid; rid uuid; res jsonb; r public.rentals; v1 uuid := 'a0000
   if not exists (select 1 from public.rental_events where rental_id = rid and action='driver_replaced') then raise exception 'FAIL driver logged'; end if;
   -- check-in: legs 150 km + (new car) 350 km = 500 km, allowance 4 days x 100 = 400, 100 km x 1.5 = 150
   select odometer_out into r.odometer_out from public.rentals where id = rid;
-  res := public.check_out_in(jsonb_build_object('kind','checkin','context','rental','rental_id',rid,'odometer',r.odometer_out + 350,'fuel','full',
+  res := public.check_out_in(jsonb_build_object('kind','checkin','context','rental','rental_id',rid,'odometer',r.odometer_out + 350,'fuel','full','staff_name','Rashid Driver',
            'at','2026-12-14 09:00+04'));
   select * into r from public.rentals where id = rid;
   if r.status <> 'returned' or r.days <> 4 or r.extra_km_charge <> 150 or r.subtotal <> 950 or r.total <> 997.5 then

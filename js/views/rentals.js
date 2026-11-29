@@ -1,11 +1,12 @@
 // Rentals: the heart of the system. Booking → hand-over → return, with live pricing, payments and a printable contract.
-import { html, icon, $, matches, money, fmtDateTime, fmtDate, plate, carName, csv, download, todayISO, num, round2 } from '../util.js';
+import { html, icon, $, matches, money, fmtDateTime, fmtDate, plate, carName, todayISO, num, round2 } from '../util.js';
 import { t } from '../i18n.js';
 import { table, actBtn, wireActions, formModal, openModal, closeModal, toast, badge, plateTag, readForm } from '../ui.js';
 import { lookups, carLabel, nameOf } from '../schema.js';
 import { priceRental, suggestDailyRate, overlaps, pickTariff, FUEL } from '../rules.js';
 import { customerEntries, lastBalance } from '../ledger.js';
 import { S, reload } from '../store.js';
+import { printDoc, exportCsv } from './doc.js';
 
 const priorKm = (id) => S.data.vehicle_replacements.filter((x) => x.rental_id === id)
   .reduce((a, x) => a + Math.max(0, num(x.old_odometer_in) - num(x.old_odometer_out ?? x.old_odometer_in)), 0);
@@ -275,10 +276,7 @@ function actionButtons(r, big = false) {
 function printContract(r) {
   const x = lookups(S.data); const c = x.customers[r.customer_id]; const v = x.vehicles[r.vehicle_id]; const s = S.settings || {};
   const b = x.balances[r.id] || {};
-  const el = $('#print');
-  el.innerHTML = html`<div class="contract">
-    <header><img class="c-logo" src="assets/logo.png" alt="" width="70" height="70"><div class="c-co"><h1>${s.company_name}</h1><p>${s.company_address}${s.company_phone ? ' · ' + s.company_phone : ''}</p>${s.trn ? html`<p>TRN ${s.trn}</p>` : ''}</div>
-      <div class="r"><h2>Rental Agreement · عقد إيجار</h2><p class="mono">${r.ref}</p><p>${fmtDate(new Date())}</p></div></header>
+  printDoc('Rental Agreement · عقد إيجار', r.ref, html`
     <div class="cols">
       <section><h3>Hirer · المستأجر</h3><p><b>${c?.full_name}</b></p><p>${c?.phone}</p><p>ID ${c?.id_number} (${fmtDate(c?.id_expiry)})</p>
         <p>Licence ${c?.license_number} (${fmtDate(c?.license_expiry)})</p><p>${c?.nationality}</p></section>
@@ -299,8 +297,7 @@ function printContract(r) {
     <ol class="terms"><li>The hirer is responsible for all traffic fines, Salik and Darb tolls and parking charges during the rental, plus an admin fee. They are invoiced when the car is returned or when the authority reports them.</li>
       <li>The car must be returned with the same fuel level. Late returns are charged per started day after a 1-hour grace period.</li>
       <li>Only the named hirer may drive the car. Smoking is not permitted.</li><li>The deposit is returned after fines are checked.</li></ol>
-    <div class="sign"><div>Hirer signature · توقيع المستأجر</div><div>For ${s.company_name}</div></div></div>`.toString();
-  window.print();
+    <div class="sign"><div>Hirer signature · توقيع المستأجر</div><div>For ${s.company_name}</div></div>`, { date: new Date() });
 }
 
 // ── Page ─────────────────────────────────────────────────────────────────────
@@ -322,11 +319,11 @@ function wire(root, inModal = false) {
     filter: (f) => { state.filter = f; render(root); },
     csv: () => {
       const x = lookups(S.data);
-      download(`rentals-${todayISO()}.csv`, csv(list(), [
+      exportCsv(`rentals-${todayISO()}.csv`, 'Rental agreements', list(), [
         { label: 'Ref', csv: (r) => r.ref }, { label: 'Status', csv: (r) => r.status }, { label: 'Customer', csv: (r) => x.customers[r.customer_id]?.full_name },
         { label: 'Plate', csv: (r) => plate(x.vehicles[r.vehicle_id]) }, { label: 'Car', csv: (r) => carName(x.vehicles[r.vehicle_id]) },
         { label: 'Start', csv: (r) => r.start_at }, { label: 'End', csv: (r) => r.end_at }, { label: 'Days', csv: (r) => r.days },
-        { label: 'Total', csv: (r) => r.total }, { label: 'Paid', csv: (r) => x.balances[r.id]?.paid }, { label: 'Balance', csv: (r) => x.balances[r.id]?.balance }]));
+        { label: 'Total', csv: (r) => r.total }, { label: 'Paid', csv: (r) => x.balances[r.id]?.paid }, { label: 'Balance', csv: (r) => x.balances[r.id]?.balance }]);
     },
   });
 }
