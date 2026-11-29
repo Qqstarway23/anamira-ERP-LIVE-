@@ -1,14 +1,14 @@
 // Operational reports: day summary, daily business report, fleet utilisation, monthly status grid, movement log,
 // missing mileage, estimated revenue (by car and by agreement), agreements (incl. cancelled), receivables,
 // payables and tolls / mall parking with reconciliation. Every report exports to CSV and prints.
-import { html, icon, money, fmtDate, fmtDateTime, plate, carName, csv, download, todayISO, num, round2, sum, dateInput } from '../util.js';
+import { html, icon, money, fmtDate, fmtDateTime, plate, carName, todayISO, num, round2, sum, dateInput } from '../util.js';
 import { t } from '../i18n.js';
 import { table, plateTag, badge, toast, wireActions } from '../ui.js';
 import { lookups, nameOf } from '../schema.js';
 import { TOLL_KINDS } from '../rules.js';
 import { BUCKETS } from '../ledger.js';
 import { agingRows, openStatement } from './accounts.js';
-import { printDoc } from './doc.js';
+import { printDoc, exportCsv } from './doc.js';
 import { S, reload } from '../store.js';
 
 const DAY = 86400000;
@@ -281,7 +281,7 @@ export function mountOpsReports(root, params) {
   root.addEventListener('change', (e) => { const k = e.target.dataset.p; if (!k) return; p[k] = e.target.value; if (k === 'from' && p.to < p.from) p.to = p.from; render(); });
   wireActions(root, {
     pick: (id) => { p.id = id; history.replaceState(null, '', `#/opsreports?r=${id}`); render(); },
-    csv: () => download(`${p.id}-${p.from}-${p.to}.csv`, csv(out.rows, out.cols.map((c) => ({ label: t(c.label), csv: c.csv })))),
+    csv: () => { const R = REPORTS[p.id]; exportCsv(`${p.id}-${p.from}-${p.to}.csv`, R.label, out.rows, out.cols.map((c) => ({ label: c.label, csv: c.csv })), { period: R.single ? fmtDate(p.to) : `${fmtDate(p.from)} → ${fmtDate(p.to)}` }); },
     print: () => { const R = REPORTS[p.id]; printDoc(t(R.label), R.single ? fmtDate(p.to) : `${fmtDate(p.from)} → ${fmtDate(p.to)}`, html`${out.note ? html`<p class="terms">${t(out.note)}</p>` : ''}${table(out.rows, out.cols)}`, { landscape: !!R.wide || out.cols.length > 7 }); },
     stmt: (v) => { const [k, id] = v.split(':'); openStatement(k, id, p.to); },
     recon: async () => {

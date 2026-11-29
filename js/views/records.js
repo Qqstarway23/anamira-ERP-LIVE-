@@ -1,9 +1,10 @@
 // Generic list page for any resource in schema.js: search, filters, table, CSV, create/edit/delete.
-import { html, icon, $, matches, csv, download, todayISO } from '../util.js';
+import { html, icon, $, matches, todayISO } from '../util.js';
 import { t } from '../i18n.js';
 import { table, actBtn, wireActions, formModal, confirmBox, toast } from '../ui.js';
 import { RESOURCES, lookups } from '../schema.js';
 import { S, reload } from '../store.js';
+import { exportCsv } from './doc.js';
 
 // opts: headerExtra, rowActions, beforeTable, viewToggle, presets {key: {label, fn}}, initial {filter, extra, preset, q},
 //       formExtra(row), onFormMount(w, row), afterSave(saved, isNew), title
@@ -100,7 +101,7 @@ export function recordsView(name, opts = {}) {
         csv: () => {
           const x = lookups(S.data);
           const cols = R.columns.map((c) => ({ label: t(c.label), csv: c.csv ? (r) => c.csv(r, x) : (r) => r[c.key] }));
-          download(`${name}-${todayISO()}.csv`, csv(rows(), cols));
+          exportCsv(`${name}-${todayISO()}.csv`, R.title || name, rows(), cols);
         },
         ...extraHandlers,
       });

@@ -135,10 +135,22 @@ export function suggestFor(v) {
   return { kind: 'checkout', context: 'nrm' };
 }
 
+// ── Staff who handles the check-out / check-in ───────────────────────────────
+// Picked from Employees (Setup → Employees & suppliers). The last pick is remembered on this device only.
+const STAFF_KEY = 'anamira.checkcard.staff';
+const staffList = () => S.data.employees.filter((e) => e.active !== false).sort((a, b) => a.full_name.localeCompare(b.full_name));
+function defaultStaff() {
+  const list = staffList(); let last = '';
+  try { last = localStorage.getItem(STAFF_KEY) || ''; } catch { /* storage blocked */ }
+  const pick = list.find((e) => e.full_name === last) || list.find((e) => e.full_name.toLowerCase() === String(S.me?.full_name || '').toLowerCase()) || (list.length === 1 ? list[0] : null);
+  return pick?.full_name || '';
+}
+const rememberStaff = (name) => { try { localStorage.setItem(STAFF_KEY, name); } catch { /* storage blocked */ } };
+
 // ── Wizard ───────────────────────────────────────────────────────────────────
 function wizard(root, start, onDone) {
   const x = lookups(S.data);
-  const st = { step: 0, view: 'exterior', marks: [], photos: [], checklist: {}, ...start };
+  const st = { step: 0, view: 'exterior', marks: [], photos: [], checklist: {}, staff_name: defaultStaff(), ...start };
   const car = () => x.vehicles[st.vehicle_id];
   const STEPS = ['Car', 'Readings', 'Damages', 'Photos', 'Signatures'];
   const oldMarks = () => S.data.damages.filter((d) => d.vehicle_id === st.vehicle_id && d.status === 'open').map((d, i) => ({ ...d, old: true, label: '•', _i: `o${i}` }));
@@ -153,6 +165,10 @@ function wizard(root, start, onDone) {
       <div class="fld span"><label>${t('Car')}</label><div class="row-gap"><select name="vehicle_id" data-w="car"><option value="">—</option>
         ${S.data.vehicles.filter((c) => c.status !== 'retired').map((c) => html`<option value="${c.id}" ${c.id === st.vehicle_id ? 'selected' : ''}>${carLabel(c)} · ${t(c.status)}</option>`)}</select>
         <button type="button" class="btn ghost" data-w="scan">${icon('scan-line')} ${t('Scan QR')}</button></div></div>
+      <div class="fld span"><label for="cc-staff">${t('Staff (handled by)')}<b class="req">*</b></label><select id="cc-staff" name="staff_name" data-w="field" required><option value="">—</option>
+        ${staffList().map((e) => html`<option value="${e.full_name}" ${e.full_name === st.staff_name ? 'selected' : ''}>${e.full_name}${e.designation ? ` · ${e.designation}` : ''}</option>`)}
+        ${st.staff_name && !staffList().some((e) => e.full_name === st.staff_name) ? html`<option value="${st.staff_name}" selected>${st.staff_name}</option>` : ''}</select>
+        ${staffList().length ? '' : html`<small class="muted">${t('Add your staff in Setup → Employees & suppliers.')}</small>`}</div>
       ${v ? html`<div class="fld"><label>${t('Check')}</label><div class="seg">${['checkout', 'checkin'].map((k) => html`<button type="button" class="${st.kind === k ? 'on' : ''}" data-w="kind" data-v="${k}">${t(k === 'checkout' ? 'Check-out' : 'Check-in')}</button>`)}</div></div>
         <div class="fld"><label>${t('For')}</label><div class="seg">${[['rental', 'Rental'], ['nrm', 'Staff use (NRM)'], ['custody', 'Custody']].map(([k, l]) => html`<button type="button" class="${st.context === k ? 'on' : ''}" data-w="ctx" data-v="${k}">${t(l)}</button>`)}</div></div>
         ${st.context === 'rental' ? html`<div class="fld span"><label>${t('Rental agreement')}</label><select name="rental_id" data-w="pick">${rentalOptions().length ? '' : html`<option value="">${t('No matching rental for this car')}</option>`}
@@ -184,8 +200,7 @@ function wizard(root, start, onDone) {
       <p class="muted small">${t('Photos are reduced to about 1280 px before upload.')} ${st.photos.length}/30</p>`;
   const stepSign = () => html`<div class="grid-form">
       <div class="fld span"><label>${t(st.context === 'rental' ? 'Customer signature' : 'Employee signature')}</label><canvas class="sig" data-sig="customer"></canvas><button type="button" class="btn sm ghost" data-w="clear" data-v="customer">${t('Clear')}</button></div>
-      <div class="fld"><label>${t('Staff name')}</label><input name="staff_name" maxlength="120" data-w="field" value="${st.staff_name ?? S.me?.full_name ?? ''}"></div>
-      <div class="fld span"><label>${t('Staff signature')}</label><canvas class="sig" data-sig="staff"></canvas><button type="button" class="btn sm ghost" data-w="clear" data-v="staff">${t('Clear')}</button></div></div>
+      <div class="fld span"><label>${t('Staff signature')} · ${st.staff_name}</label><canvas class="sig" data-sig="staff"></canvas><button type="button" class="btn sm ghost" data-w="clear" data-v="staff">${t('Clear')}</button></div></div>
       <div class="quote">${(() => { const v = car(); return html`<div><span>${t('Car')}</span><b>${plate(v)}</b></div><div><span>${t('Odometer')}</span><b>${st.odometer}</b></div><div><span>${t('Fuel')}</span><b>${t(st.fuel || 'full')}</b></div><div><span>${t('New damages')}</span><b>${st.marks.length}</b></div><div><span>${t('Photos')}</span><b>${st.photos.length}</b></div>`; })()}</div>`;
   const body = [stepCar, stepReadings, stepDamages, stepPhotos, stepSign];
   let pads = {};
@@ -198,6 +213,7 @@ function wizard(root, start, onDone) {
   const valid = () => {
     if (st.step === 0) {
       if (!car()) return t('Pick the car');
+      if (!String(st.staff_name || '').trim()) return t('Pick the staff member who handles this car');
       if (st.context === 'rental' && !st.rental_id) return t('Pick the rental agreement');
       if (st.context !== 'rental' && st.kind === 'checkin' && !st.movement_id) return t('Pick the staff movement');
       if (st.context !== 'rental' && st.kind === 'checkout' && !st.employee_id) return t('Pick the employee who takes the car');
@@ -287,10 +303,12 @@ function wizard(root, start, onDone) {
       const payload = {
         kind: st.kind, context: st.context, vehicle_id: st.vehicle_id, rental_id: st.context === 'rental' ? st.rental_id : null, movement_id: st.context !== 'rental' && st.kind === 'checkin' ? st.movement_id : null,
         employee_id: st.employee_id || null, purpose: st.purpose || '', expected_in_at: st.expected_in_at ? new Date(st.expected_in_at).toISOString() : null,
-        branch_id: st.branch_id || null, odometer: +st.odometer, fuel: st.fuel || 'full', checklist: st.checklist, notes: st.notes || '', staff_name: st.staff_name ?? S.me?.full_name ?? '',
+        branch_id: st.branch_id || null, odometer: +st.odometer, fuel: st.fuel || 'full', checklist: st.checklist, notes: st.notes || '', staff_name: String(st.staff_name || '').trim(),
         customer_signature: st.customer_signature || '', staff_signature: st.staff_signature || '', photos, damages, at: new Date().toISOString(),
       };
+      if (!payload.staff_name) throw new Error(t('Pick the staff member who handles this car'));
       const res = await S.backend.rpc('check_out_in', { payload });
+      rememberStaff(payload.staff_name);
       st.photos.forEach((p) => URL.revokeObjectURL(p.url));
       toast(`${t('Saved')} · ${res.ref}`);
       await reload('inspections', 'rentals', 'movements');
@@ -361,7 +379,7 @@ export function mountCheckCard(root, params) {
       <div class="toolbar"><div class="chips">${['', 'checkout', 'checkin'].map((k) => html`<button class="chip ${q.kind === k ? 'on' : ''}" data-act="kind" data-id="${k}">${t(k === '' ? 'All' : k === 'checkout' ? 'Check-out' : 'Check-in')}</button>`)}</div></div>
       ${table(rows, [
         { label: 'Reference', cell: (i) => html`<button class="link mono" data-act="open" data-id="${i.id}">${i.ref}</button>` },
-        { label: 'When', cell: (i) => fmtDateTime(i.at) },
+        { label: 'When', cell: (i) => html`${fmtDateTime(i.at)}<small class="muted block">${i.staff_name || '—'}</small>` },
         { label: 'Check', cell: (i) => html`${badge(i.kind, t(i.kind === 'checkout' ? 'Check-out' : 'Check-in'))}<small class="muted block">${t(i.context === 'rental' ? 'Rental' : i.context === 'nrm' ? 'Staff use (NRM)' : 'Custody')}</small>` },
         { label: 'Car', cell: (i) => html`${plateTag(x.vehicles[i.vehicle_id])}<small class="muted block">${carName(x.vehicles[i.vehicle_id])}</small>` },
         { label: 'Agreement', cell: (i) => (i.rental_id ? html`<a class="mono" href="#/rentals?open=${i.rental_id}">${x.rentals[i.rental_id]?.ref}</a><small class="muted block">${x.customers[x.rentals[i.rental_id]?.customer_id]?.full_name || ''}</small>` : html`<span class="mono">${S.data.movements.find((m) => m.id === i.movement_id)?.ref || '—'}</span>`) },

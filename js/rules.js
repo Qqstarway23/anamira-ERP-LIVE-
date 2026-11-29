@@ -85,7 +85,7 @@ const MATRIX = {
   customers:     { write: ['admin', 'manager', 'agent'], remove: ['admin', 'manager'] },
   rentals:       { write: ['admin', 'manager', 'agent'], remove: ['admin'] },
   payments:      { write: ['admin', 'manager', 'agent', 'accountant'], edit: ['admin', 'accountant'], remove: ['admin', 'accountant'] },
-  fines:         { write: ['admin', 'manager', 'accountant'], remove: ['admin'] },
+  fines:         { write: ['admin', 'manager', 'accountant'], remove: ['admin', 'accountant'] },
   maintenance:   { write: ['admin', 'manager', 'agent'], remove: ['admin', 'manager'] },
   expenses:      { read: ['admin', 'manager', 'accountant'], write: ['admin', 'manager', 'accountant'], remove: ['admin', 'accountant'] },
   settings:      { write: ['admin'] },
@@ -96,7 +96,7 @@ const MATRIX = {
   movements:     { write: ['admin', 'manager', 'agent'], remove: ['admin'] },
   inspections:   { write: ['admin', 'manager', 'agent'], remove: ['admin'] },   // written through check_out_in()
   damages:       { write: ['admin', 'manager', 'agent'], remove: ['admin'] },
-  invoices:      { write: ['admin', 'manager', 'accountant'], remove: ['admin'] },
+  invoices:      { write: ['admin', 'manager', 'accountant'], remove: ['admin', 'accountant'] },
   bills:         { read: ['admin', 'manager', 'accountant'], write: ['admin', 'manager', 'accountant'], remove: ['admin', 'accountant'] },
   vouchers:      { read: ['admin', 'manager', 'accountant'], write: ['admin', 'manager', 'accountant'], remove: ['admin', 'accountant'] },
   rental_events: {}, vehicle_replacements: {},

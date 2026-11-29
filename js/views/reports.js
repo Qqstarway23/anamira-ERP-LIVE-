@@ -1,9 +1,10 @@
 // Reports: monthly P&L-style summary and per-car performance. Everything exports to CSV.
-import { html, icon, money, sum, num, plate, carName, csv, download, todayISO, round2, groupBy } from '../util.js';
+import { html, icon, money, sum, num, plate, carName, todayISO, round2, groupBy } from '../util.js';
 import { t } from '../i18n.js';
 import { table, plateTag, wireActions } from '../ui.js';
 import { lookups } from '../schema.js';
 import { S } from '../store.js';
+import { printDoc, exportCsv } from './doc.js';
 
 const monthKey = (d) => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`; };
 const monthLabel = (k) => new Date(`${k}-01T00:00:00`).toLocaleString('en-US', { month: 'short', year: 'numeric' });
@@ -41,7 +42,7 @@ export function render(root) {
   const showCosts = S.can('expenses', 'read');
   root.innerHTML = html`
     <div class="page-head"><div><h1>${icon('chart-column')} ${t('Reports')}</h1><p class="muted">${t('Monthly summary')} · ${t('Revenue by car')}</p></div>
-      <div class="head-actions"><button class="btn ghost" data-act="csv-month">${icon('download')} ${t('Monthly summary')}</button>
+      <div class="head-actions"><button class="btn ghost" data-act="print">${icon('printer')} ${t('Print')}</button><button class="btn ghost" data-act="csv-month">${icon('download')} ${t('Monthly summary')}</button>
       <button class="btn ghost" data-act="csv-car">${icon('download')} ${t('Revenue by car')}</button></div></div>
     <section class="card"><header><h2>${t('Monthly summary')}</h2><div class="legend"><i class="active"></i>${t('Revenue')} ${showCosts ? html`<i class="overdue"></i>${t('Expenses')}` : ''}</div></header>
       <div class="bars">${m.map((r) => html`<div class="bar-col"><div class="bar-pair">
@@ -65,12 +66,23 @@ export function render(root) {
 
 export function mountReports(root) {
   wireActions(root, {
-    'csv-month': () => download(`monthly-${todayISO()}.csv`, csv(monthly(), [
+    print: () => {
+      const showCosts = S.can('expenses', 'read');
+      printDoc('Management report · Monthly summary & revenue by car', '', html`<h3>Monthly summary</h3>${table(monthly().reverse(), [
+        { label: 'Month', cell: (r) => monthLabel(r.k) }, { label: 'Rentals', cell: (r) => r.count, cls: 'num' },
+        { label: 'Revenue', cell: (r) => money(r.revenue), cls: 'num' }, { label: 'Collected', cell: (r) => money(r.collected), cls: 'num' },
+        ...(showCosts ? [{ label: 'Costs', cell: (r) => money(r.costs), cls: 'num' }, { label: 'Net', cell: (r) => money(r.net), cls: 'num' }] : [])])}
+        <h3>Revenue by car</h3>${table(perCar(), [
+        { label: 'Car', cell: (r) => `${plate(r.v)} ${carName(r.v)}` }, { label: 'Rentals', cell: (r) => r.rentals, cls: 'num' },
+        { label: 'Revenue', cell: (r) => money(r.revenue), cls: 'num' }, { label: 'Cost', cell: (r) => money(r.cost), cls: 'num' },
+        { label: 'Net', cell: (r) => money(r.net), cls: 'num' }, { label: 'Utilisation 90d', cell: (r) => `${r.util}%`, cls: 'num' }])}`);
+    },
+    'csv-month': () => exportCsv(`monthly-${todayISO()}.csv`, 'Monthly summary', monthly(), [
       { label: 'Month', key: 'k' }, { label: 'Rentals', key: 'count' }, { label: 'Revenue', key: 'revenue' }, { label: 'Collected', key: 'collected' },
-      { label: 'Costs', key: 'costs' }, { label: 'Net', key: 'net' }])),
-    'csv-car': () => download(`cars-${todayISO()}.csv`, csv(perCar(), [
+      { label: 'Costs', key: 'costs' }, { label: 'Net', key: 'net' }]),
+    'csv-car': () => exportCsv(`cars-${todayISO()}.csv`, 'Revenue by car', perCar(), [
       { label: 'Plate', csv: (r) => plate(r.v) }, { label: 'Car', csv: (r) => carName(r.v) }, { label: 'Rentals', key: 'rentals' },
-      { label: 'Revenue', key: 'revenue' }, { label: 'Cost', key: 'cost' }, { label: 'Net', key: 'net' }, { label: 'Utilisation 90d %', key: 'util' }])),
+      { label: 'Revenue', key: 'revenue' }, { label: 'Cost', key: 'cost' }, { label: 'Net', key: 'net' }, { label: 'Utilisation 90d %', key: 'util' }]),
   });
   render(root); return () => render(root);
 }
