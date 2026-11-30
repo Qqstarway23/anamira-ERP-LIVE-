@@ -86,7 +86,7 @@ export function mountCustomers(root, params) {
         });
       });
     },
-    rowActions: (c) => html`${actBtn('stmt', c.id, 'scroll', 'Statement of account')}${S.can('rentals', 'write') && !c.blacklisted ? html`<a class="icon-btn" href="#/rentals?new=1&customer=${c.id}" title="${t('New rental')}" aria-label="${t('New rental')}">${icon('key-round')}</a>` : ''}`,
+    rowActions: (c) => html`${S.can('reports', 'read') ? actBtn('stmt', c.id, 'scroll', 'Statement of account') : ''}${S.can('rentals', 'write') && !c.blacklisted ? html`<a class="icon-btn" href="#/rentals?new=1&customer=${c.id}" title="${t('New rental')}" aria-label="${t('New rental')}">${icon('key-round')}</a>` : ''}`,
   });
   v.wire(root, { stmt: (id) => openStatement('customers', id) });
   v.render(root);

@@ -1,6 +1,6 @@
 // Demo backend: runs entirely in this browser with sample data, so anyone can explore the system
 // without an account. It re-implements the database rules so the demo behaves like the real thing.
-import { priceRental, RENTAL_FLOW, overlaps, balanceOf, can, TOLL_KINDS } from './rules.js';
+import { priceRental, RENTAL_FLOW, overlaps, balanceOf, can, TOLL_KINDS, STAFF_AREAS, STAFF_DEFAULT } from './rules.js';
 import { uuid, round2, dateInput } from './util.js';
 import { createGL, seedAccounting, todayDxb } from './gl.js';
 
@@ -188,12 +188,13 @@ function seed() {
     { id: 'demo-manager', email: 'fuad@demo.local', full_name: 'Fuad', role: 'manager', active: true, branch_id: id('b', 1), department_id: id('d', 1), created_at: at(-190) },
     { id: 'demo-agent', email: 'hussein@demo.local', full_name: 'Hussein', role: 'agent', active: true, branch_id: id('b', 2), department_id: id('d', 1), created_at: at(-180) },
     { id: 'demo-accountant', email: 'abu.saed@demo.local', full_name: 'Abu Saed', role: 'accountant', active: true, branch_id: id('b', 1), department_id: id('d', 2), created_at: at(-170) },
+    { id: 'demo-staff', email: 'sara@demo.local', full_name: 'Sara', role: 'staff', active: true, access: { ...STAFF_DEFAULT }, branch_id: id('b', 2), department_id: id('d', 1), created_at: at(-60) },
     { id: 'demo-new', email: 'new.hire@demo.local', full_name: 'New hire', role: 'agent', active: false, branch_id: null, department_id: null, created_at: at(-1) },
   ];
   const settings = { id: true, company_name: 'Anamira Car Rental', company_phone: '+971 4 000 0000', company_address: 'Al Quoz, Dubai, UAE', trn: '100000000000003', currency: 'AED', vat_rate: 5, salik_fee: 1, fine_fee_pct: 10,
     company_email: 'info@anamira.example', company_website: '', trade_license: '', default_deposit: 1000, alert_days: 30, service_interval_km: 10000, invoice_fines_on_close: true, fines_invoice_from: day(-60) };
   const db = { vehicles, customers, rentals, payments, fines, maintenance, expenses, profiles, settings, activity_log: [], branches, departments, masters, employees, suppliers,
-    tariff_groups, tariff_cards, movements, invoices: [], bills, vouchers, inspections, damages, vehicle_replacements: [], rental_events, photos: {},
+    tariff_groups, tariff_cards, movements, invoices: [], team_invites: [], bills, vouchers, inspections, damages, vehicle_replacements: [], rental_events, photos: {},
     seq: { rental: 1009, payment: 5010, log: 1, event: rental_events.length + 1, customer: 1010, supplier: 104, employee: 104, movement: 1003, invoice: 1001, bill: 1004, voucher: 1004, inspection: 1001 + inspections.length } };
   return db;
 }
@@ -277,9 +278,20 @@ export function createDemoBackend() {
   const meId = () => `demo-${role}`;
   const meName = () => find('profiles', meId())?.full_name || role;
   const deny = () => { throw new Error('Your role is not allowed to do this.'); };
-  const need = (table, action) => { if (!can(role, table, action)) deny(); };
+  const need = (table, action) => { if (!canMe(table, action)) deny(); };
   const find = (table, id) => db[table].find((r) => r.id === id);
-  if (startGL(fresh) || fresh) save();
+  // Team members' per-area levels come from their profile, like profiles.access in the database.
+  function canMe(table, action) { return can(role, table, action, db.profiles.find((p) => p.id === meId())?.access); }
+  // Demos saved before v3.1 get the team member and the invite list.
+  let upgraded = false;
+  if (!db.team_invites) { db.team_invites = []; upgraded = true; }
+  if (!db.profiles.some((p) => p.id === 'demo-staff')) {
+    db.profiles.push({ id: 'demo-staff', email: 'sara@demo.local', full_name: 'Sara', role: 'staff', active: true, access: { ...STAFF_DEFAULT }, branch_id: null, department_id: null, created_at: new Date().toISOString() });
+    upgraded = true;
+  }
+  const validAccess = (a) => a && typeof a === 'object' && !Array.isArray(a)
+    && Object.entries(a).every(([k, v]) => STAFF_AREAS.find((x) => x.id === k)?.levels.includes(v));
+  if (startGL(fresh) || fresh || upgraded) save();
   // Every write runs as one transaction, like in the database: on any error the data goes back to how it was.
   // After the write, each changed document is posted to the ledger (the gl_doc_after trigger in the database).
   const GL_DOCS = ['rentals', 'invoices', 'payments', 'bills', 'expenses', 'vouchers', 'fines', 'allocations'];
@@ -584,7 +596,7 @@ export function createDemoBackend() {
     return structuredClone(r);
   }
   function checkOutIn(p) {
-    if (!can(role, 'inspections', 'write')) deny();
+    if (!canMe('inspections', 'write')) deny();
     const k = p.kind; const ctx = p.context; const when = p.at || new Date().toISOString();
     if (!['checkout', 'checkin'].includes(k) || !['rental', 'nrm', 'custody'].includes(ctx)) throw new Error('Unknown check type');
     if (p.odometer == null || p.odometer === '' || +p.odometer < 0) throw new Error('Enter the odometer reading');
@@ -642,24 +654,25 @@ export function createDemoBackend() {
     async saveSettings(patch) { need('settings', 'write'); Object.assign(db.settings, patch); save(); return { ...db.settings }; },
     async list(table) {
       if (table === 'rental_balances') return db.rentals.map((r) => balanceOf(r, db.payments, db.invoices));
-      if (table === 'bill_balances') return can(role, 'bills', 'read') ? gl.billBalances() : [];
-      if (table === 'invoice_balances') return can(role, 'invoices', 'read') ? gl.invoiceBalances(db.rentals.map((r) => balanceOf(r, db.payments, db.invoices))) : [];
-      if (table === 'asset_balances') return can(role, 'assets', 'read') ? gl.assetBalances() : [];
-      if (['journals', 'journal_lines', 'fiscal_periods'].includes(table)) return can(role, 'journals', 'read') ? structuredClone(db[table]) : [];
-      if (table === 'profiles' && !can(role, 'profiles', 'read')) return db.profiles.filter((p) => p.id === meId());
-      if (table === 'activity_log') return can(role, 'activity', 'read') ? structuredClone(db.activity_log) : [];
-      if (!['rental_events', 'vehicle_replacements', 'profiles'].includes(table) && !can(role, table, 'read')) return [];
+      if (table === 'bill_balances') return canMe('bills', 'read') ? gl.billBalances() : [];
+      if (table === 'invoice_balances') return canMe('invoices', 'read') ? gl.invoiceBalances(db.rentals.map((r) => balanceOf(r, db.payments, db.invoices))) : [];
+      if (table === 'asset_balances') return canMe('assets', 'read') ? gl.assetBalances() : [];
+      if (['journals', 'journal_lines', 'fiscal_periods'].includes(table)) return canMe('journals', 'read') ? structuredClone(db[table]) : [];
+      if (table === 'profiles' && !canMe('profiles', 'read')) return db.profiles.filter((p) => p.id === meId());
+      if (table === 'activity_log') return canMe('activity', 'read') ? structuredClone(db.activity_log) : [];
+      if (table === 'accounts' && role === 'staff') return structuredClone(db.accounts.filter((x) => ['cash', 'bank'].includes(x.subtype)));
+      if (!['rental_events', 'vehicle_replacements', 'profiles'].includes(table) && !canMe(table, 'read')) return [];
       return structuredClone(db[table] || []);
     },
     async get(table, id) { return structuredClone(find(table, id) || null); },
     async listBy(table, column, value) {
-      if (table === 'journal_lines') return can(role, 'journals', 'read') ? structuredClone(gl.linesOf(value)) : [];
+      if (table === 'journal_lines') return canMe('journals', 'read') ? structuredClone(gl.linesOf(value)) : [];
       if (table === 'attachments') return structuredClone(db.attachments.filter((a) => a[column] === value && (['admin', 'manager', 'accountant'].includes(role) || a.created_by === meId())));
       return (await this.list(table)).filter((r) => r[column] === value);
     },
     // Supporting documents are kept in this browser as data links (small files only, since browser storage is limited).
     async uploadDoc(file, entity, entityId) {
-      if (!can(role, 'attachments', 'write')) deny();
+      if (!canMe('attachments', 'write')) deny();
       if (!['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw new Error('Only PDF, JPG, PNG or WEBP files can be attached.');
       if (file.size > 1024 * 1024) throw new Error('In the demo, files can be at most 1 MB (the live system takes up to 10 MB).');
       const data = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(file); });
@@ -670,7 +683,7 @@ export function createDemoBackend() {
     },
     async docUrl(path) { return db.docs?.[path] || ''; },
     async removeDoc(att) {
-      if (!can(role, 'attachments', 'remove')) deny();
+      if (!canMe('attachments', 'remove')) deny();
       db.attachments = db.attachments.filter((a) => a.id !== att.id); if (db.docs) delete db.docs[att.path]; save();
     },
     async uploadPhoto(blob) {
@@ -679,6 +692,16 @@ export function createDemoBackend() {
     },
     async photoUrls(paths) { return Object.fromEntries((paths || []).filter((p) => db.photos[p]).map((p) => [p, db.photos[p]])); },
     async insert(table, row) {
+      if (table === 'team_invites') {
+        need('team_invites', 'write');
+        const email = String(row.email || '').trim().toLowerCase();
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new Error('Enter a valid email address.');
+        if (db.profiles.some((p) => p.email.toLowerCase() === email)) throw new Error('This email already has an account. Change their access with Edit in the team list.');
+        if (db.team_invites.some((i) => i.email === email)) throw new Error('This email is already invited.');
+        if (!validAccess(row.access || {})) throw new Error('Pick a valid access level for each area.');
+        const inv = { full_name: '', role: 'staff', access: {}, branch_id: null, department_id: null, ...clean(row), email, id: email, created_by: meId(), created_at: new Date().toISOString(), used_at: null, used_by: null };
+        db.team_invites.unshift(inv); save(); return structuredClone(inv);
+      }
       if (['inspections', 'rental_events', 'vehicle_replacements', 'journals', 'journal_lines', 'fiscal_periods', 'attachments', 'gl_mappings'].includes(table)) deny();
       need(table, 'write');
       return tx(() => {
@@ -705,6 +728,7 @@ export function createDemoBackend() {
     async update(table, id, patch) {
       if (table === 'profiles') {
         need('profiles', 'write');
+        if ('access' in patch && !validAccess(patch.access)) throw new Error('Pick a valid access level for each area.');
         const p = find('profiles', id);
         const n = { ...p, ...patch };
         if (p.role === 'admin' && p.active && (n.role !== 'admin' || !n.active) && !db.profiles.some((x) => x.id !== id && x.role === 'admin' && x.active)) {

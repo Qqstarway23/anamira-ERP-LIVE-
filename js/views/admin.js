@@ -1,9 +1,9 @@
 // Team (user access), company settings and the activity log.
 import { html, icon, fmtDateTime, $ } from '../util.js';
 import { t } from '../i18n.js';
-import { table, badge, wireActions, formModal, toast, field, readForm } from '../ui.js';
+import { table, badge, wireActions, formModal, toast, field, readForm, confirmBox } from '../ui.js';
 import { S, loadAll } from '../store.js';
-import { ROLES, ACCESS_TABLES, can } from '../rules.js';
+import { ROLES, ACCESS_TABLES, can, STAFF_AREAS, STAFF_DEFAULT, staffLevel } from '../rules.js';
 
 const LABELS = { vehicles: 'Fleet', customers: 'Customers', rentals: 'Rentals', payments: 'Payments', fines: 'Fines & Salik', maintenance: 'Garage & maintenance',
   expenses: 'Expenses', settings: 'Settings', profiles: 'Team', activity: 'Activity', branches: 'Branches', departments: 'Departments', masters: 'Masters',
@@ -13,42 +13,132 @@ const LABELS = { vehicles: 'Fleet', customers: 'Customers', rentals: 'Rentals', 
   allocations: 'Allocations', assets: 'Fixed assets', attachments: 'Documents' };
 
 // ── Team ─────────────────────────────────────────────────────────────────────
+const ROLE_INFO = {
+  admin: 'Everything, including team and settings',
+  manager: 'Fleet, rentals, fines, reports, expenses; approves vouchers and journal entries',
+  agent: 'Customers, rentals, payments, maintenance',
+  accountant: 'Full access to Money and Accounting (journal entries, ledger, statements, VAT, assets, closing months) and Reports',
+  staff: 'Team member with limited access: only the areas you tick for each person. Never Reports, Accounting or Setup.',
+};
+const LEVEL_LABEL = { none: 'No access', view: 'View', edit: 'Add & edit' };
+const accKey = (a) => `acc_${a}`;
+// One select per area, shown only while the role is "staff".
+const accessFields = () => STAFF_AREAS.map((a) => ({
+  key: accKey(a.id), label: a.label, type: 'select', req: true, help: a.help,
+  options: a.levels.map((l) => [l, t(LEVEL_LABEL[l])]), show: (v) => v.role === 'staff',
+}));
+const accessRow = (access) => Object.fromEntries(STAFF_AREAS.map((a) => [accKey(a.id), (access && a.levels.includes(access[a.id]) ? access[a.id] : null) ?? STAFF_DEFAULT[a.id]]));
+const readAccess = (v) => Object.fromEntries(STAFF_AREAS.map((a) => [a.id, a.levels.includes(v[accKey(a.id)]) ? v[accKey(a.id)] : 'none']));
+const accessSummary = (p) => {
+  if (p.role !== 'staff') return html`<span class="muted small">${t('By role')}</span>`;
+  const on = STAFF_AREAS.filter((a) => staffLevel(p.access, a.id) >= 1);
+  return on.length ? html`<small>${on.map((a, i) => html`${i ? ', ' : ''}${t(a.label)}${staffLevel(p.access, a.id) === 2 ? html` <b class="pos">✎</b>` : ''}`)}</small>`
+    : html`<small class="neg">${t('Dashboard only')}</small>`;
+};
+const signUpLink = () => `${location.origin}${location.pathname}#/signup`;
+const ROLE_FIELD = { key: 'role', label: 'Role', type: 'select', req: true, options: ROLES };
+
 export function mountTeam(root) {
-  let profiles = [];
-  const load = async () => { profiles = await S.backend.list('profiles'); render(); };
+  let profiles = []; let invites = [];
+  const admin = () => S.can('profiles', 'write');
+  const load = async () => {
+    profiles = await S.backend.list('profiles');
+    invites = S.can('team_invites', 'read') ? (await S.backend.list('team_invites').catch(() => [])).filter((i) => !i.used_at) : [];
+    render();
+  };
+  const fullAccess = Object.fromEntries(STAFF_AREAS.map((a) => [a.id, a.levels[a.levels.length - 1]]));
+  const cell = (r, tb) => {
+    if (r === 'staff') {
+      if (can(r, tb, 'write', fullAccess) || (can(r, tb, 'read', fullAccess) && !can(r, tb, 'read', {}))) return html`<span class="muted">${t('Per person')}</span>`;
+      return can(r, tb, 'read', {}) ? html`<span class="muted">${t('View')}</span>` : html`<span class="neg">—</span>`;
+    }
+    return can(r, tb, 'remove') ? html`<b class="pos">${t('Full')}</b>` : can(r, tb, 'write') ? t('Add & edit') : can(r, tb, 'read') ? html`<span class="muted">${t('View')}</span>` : html`<span class="neg">—</span>`;
+  };
   const render = () => {
-    const admin = S.can('profiles', 'write');
     const pending = profiles.filter((p) => !p.active);
     root.innerHTML = html`
-      <div class="page-head"><div><h1>${icon('user-cog')} ${t('Team')}</h1><p class="muted">${profiles.length} · ${pending.length} ${t('Waiting for approval')}</p></div></div>
-      <div class="callout">${icon('info')}<div><b>How access works</b><p>New people sign up on the login page with their own email. They see nothing until an admin activates them here and picks a role. Every rule is enforced by the database, not just this screen.</p></div></div>
-      <div class="roles">${[['admin', 'Everything, including team and settings'], ['manager', 'Fleet, rentals, fines, reports, expenses; approves vouchers and journal entries'], ['agent', 'Customers, rentals, payments, maintenance'], ['accountant', 'Full access to Money and Accounting (journal entries, ledger, statements, VAT, assets, closing months) and Reports']]
-        .map(([r, d]) => html`<div>${badge(r)}<small class="muted">${d}</small></div>`)}</div>
+      <div class="page-head"><div><h1>${icon('user-cog')} ${t('Team')}</h1><p class="muted">${profiles.length} · ${pending.length} ${t('Waiting for approval')}${invites.length ? ` · ${invites.length} ${t('invited')}` : ''}</p></div>
+        ${admin() ? html`<div class="head-actions"><button class="btn primary" data-act="invite">${icon('plus')} ${t('Add person')}</button></div>` : ''}</div>
+      <div class="callout">${icon('info')}<div><b>How access works</b><p>Click <b>Add person</b>, enter their email and pick what they may use, then send them the sign-up link. When they create their account with that email and confirm it, they get exactly that access. People who sign up without an invite see nothing until an admin activates them here. Every rule is enforced by the database, not just this screen.</p></div></div>
+      <div class="roles">${ROLES.map((r) => html`<div>${badge(r)}<small class="muted">${t(ROLE_INFO[r])}</small></div>`)}</div>
       <details class="card guide"><summary>${icon('lock')} ${t('Access matrix: what each role can do')}</summary>
         <div class="table-wrap"><table class="tbl matrix"><thead><tr><th>${t('Area')}</th>${ROLES.map((r) => html`<th>${t(r)}</th>`)}</tr></thead>
-        <tbody>${ACCESS_TABLES.map((tb) => html`<tr><td>${t(LABELS[tb] || tb)}</td>${ROLES.map((r) => html`<td>${can(r, tb, 'remove') ? html`<b class="pos">${t('Full')}</b>` : can(r, tb, 'write') ? t('Add & edit') : can(r, tb, 'read') ? html`<span class="muted">${t('View')}</span>` : html`<span class="neg">—</span>`}</td>`)}</tr>`)}</tbody></table></div>
-        <p class="muted small">${t('These rules are enforced by the database for every request, not only by this screen.')}</p></details>
+        <tbody>${ACCESS_TABLES.map((tb) => html`<tr><td>${t(LABELS[tb] || tb)}</td>${ROLES.map((r) => html`<td>${cell(r, tb)}</td>`)}</tr>`)}
+          <tr><td>${t('Reports')}</td>${ROLES.map((r) => html`<td>${can(r, 'reports', 'read') ? html`<span class="muted">${t('View')}</span>` : html`<span class="neg">—</span>`}</td>`)}</tr></tbody></table></div>
+        <p class="muted small">${t('These rules are enforced by the database for every request, not only by this screen.')} ${t('"Per person": a team member gets only the level an admin picks for that area (no access, view, or add & edit).')}</p></details>
+      ${invites.length ? html`<section class="card"><header><h2>${icon('mail')} ${t('Invited, not signed up yet')}</h2>
+          <button class="btn sm ghost" data-act="copylink">${icon('link-2')} ${t('Copy sign-up link')}</button></header>
+        ${table(invites.map((i) => ({ ...i, id: i.email })), [
+          { label: 'Email', cell: (i) => html`<b>${i.email}</b>${i.full_name ? html`<small class="muted block">${i.full_name}</small>` : ''}` },
+          { label: 'Role', cell: (i) => badge(i.role) },
+          { label: 'Access', cell: (i) => accessSummary(i) },
+          { label: 'Date', cell: (i) => fmtDateTime(i.created_at) },
+        ], { actions: admin() ? (i) => html`<button class="btn sm ghost" data-act="invedit" data-id="${i.email}">${icon('pencil')} ${t('Edit')}</button>
+            <button class="btn sm ghost danger" data-act="invdel" data-id="${i.email}">${icon('trash-2')} ${t('Cancel invite')}</button>` : null })}</section>` : ''}
       ${table(profiles, [
         { label: 'Full name', cell: (p) => html`<b>${p.full_name}</b>${p.id === S.me?.id ? html` <small class="muted">(you)</small>` : ''}<small class="muted block">${p.email}</small>` },
         { label: 'Role', cell: (p) => badge(p.role) },
+        { label: 'Access', cell: (p) => accessSummary(p) },
         { label: 'Branch', cell: (p) => html`${S.data.branches.find((b) => b.id === p.branch_id)?.name || '—'}<small class="muted block">${S.data.departments.find((d) => d.id === p.department_id)?.name || ''}</small>` },
         { label: 'Status', cell: (p) => (p.active ? badge('available', t('Active')) : badge('new', t('Waiting for approval'))) },
         { label: 'Date', cell: (p) => fmtDateTime(p.created_at) },
-      ], { actions: admin ? (p) => html`<button class="btn sm ghost" data-act="edit" data-id="${p.id}">${icon('pencil')} ${t('Edit')}</button>
+      ], { actions: admin() ? (p) => html`<button class="btn sm ghost" data-act="edit" data-id="${p.id}">${icon('pencil')} ${t('Edit')}</button>
           ${!p.active ? html`<button class="btn sm primary" data-act="activate" data-id="${p.id}">${icon('check')} ${t('Activate')}</button>` : ''}` : null })}`.toString();
   };
+  const placeFields = [
+    { key: 'branch_id', label: 'Branch', type: 'ref', ref: 'branches', refLabel: (b) => b.name },
+    { key: 'department_id', label: 'Department', type: 'ref', ref: 'departments', refLabel: (d) => d.name },
+  ];
+  const copyLink = async () => {
+    try { await navigator.clipboard.writeText(signUpLink()); toast(t('Sign-up link copied')); }
+    catch { toast(signUpLink()); }
+  };
+  const inviteForm = (inv) => formModal({
+    title: inv ? `${t('Edit')} · ${inv.email}` : t('Add person'), wide: true, data: S.data,
+    row: inv ? { ...inv, ...accessRow(inv.access) } : { role: 'staff', ...accessRow(null) },
+    fields: [
+      ...(inv ? [] : [{ key: 'email', label: 'Email', type: 'email', req: true, max: 254, help: 'They must sign up with exactly this email and confirm it.' }]),
+      { key: 'full_name', label: 'Full name', max: 80 }, ROLE_FIELD, ...placeFields, ...accessFields(),
+    ],
+    extra: html`<p class="muted small">${icon('info')} ${t('After saving, send them the sign-up link:')} <code>${signUpLink()}</code></p>`,
+    submitText: inv ? t('Save') : t('Add person'),
+    onSubmit: async (v) => {
+      const row = { full_name: (v.full_name || '').trim(), role: v.role, branch_id: v.branch_id || null, department_id: v.department_id || null,
+        access: v.role === 'staff' ? readAccess(v) : {} };
+      if (inv) await S.backend.update('team_invites', inv.email, row);
+      else await S.backend.insert('team_invites', { ...row, email: String(v.email || '').trim().toLowerCase() });
+      toast(t('Saved')); await load();
+      if (!inv) copyLink();
+    },
+  });
   wireActions(root, {
-    activate: async (id) => { try { await S.backend.update('profiles', id, { active: true }); toast(t('Saved')); await load(); } catch (e) { toast(e.message, 'err'); } },
+    activate: async (id) => {
+      const p = profiles.find((x) => x.id === id);
+      // A team member activated straight away gets the usual starting areas unless the admin set some.
+      const patch = p?.role === 'staff' && !Object.keys(p.access || {}).length ? { active: true, access: { ...STAFF_DEFAULT } } : { active: true };
+      try { await S.backend.update('profiles', id, patch); toast(t('Saved')); await load(); } catch (e) { toast(e.message, 'err'); }
+    },
+    invite: () => inviteForm(null),
+    invedit: (email) => inviteForm(invites.find((i) => i.email === email)),
+    invdel: async (email) => {
+      if (!await confirmBox(`${t('Cancel the invite for')} ${email}?`, { danger: true, okText: t('Cancel invite') })) return;
+      try { await S.backend.remove('team_invites', email); toast(t('Deleted')); await load(); } catch (e) { toast(e.message, 'err'); }
+    },
+    copylink: copyLink,
     edit: (id) => {
       const p = profiles.find((x) => x.id === id);
       formModal({
-        title: `${t('Edit')} · ${p.email}`, wide: false, row: p,
+        title: `${t('Edit')} · ${p.email}`, wide: true, row: { ...p, ...accessRow(p.role === 'staff' ? p.access : null) },
         data: S.data,
-        fields: [{ key: 'full_name', label: 'Full name', req: true, max: 80 }, { key: 'role', label: 'Role', type: 'select', req: true, options: ['admin', 'manager', 'agent', 'accountant'] },
-          { key: 'branch_id', label: 'Branch', type: 'ref', ref: 'branches', refLabel: (b) => b.name },
-          { key: 'department_id', label: 'Department', type: 'ref', ref: 'departments', refLabel: (d) => d.name },
-          { key: 'active', label: 'Active', type: 'checkbox' }],
-        onSubmit: async (v) => { await S.backend.update('profiles', id, v); toast(t('Saved')); await load(); },
+        fields: [{ key: 'full_name', label: 'Full name', req: true, max: 80 }, ROLE_FIELD, ...placeFields,
+          { key: 'active', label: 'Active', type: 'checkbox' }, ...accessFields()],
+        onSubmit: async (v) => {
+          const patch = { full_name: v.full_name, role: v.role, branch_id: v.branch_id || null, department_id: v.department_id || null, active: !!v.active };
+          if (v.role === 'staff') patch.access = readAccess(v);
+          await S.backend.update('profiles', id, patch); toast(t('Saved'));
+          if (id === S.me?.id) { location.reload(); return; }
+          await load();
+        },
       });
     },
   });

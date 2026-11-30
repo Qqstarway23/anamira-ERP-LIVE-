@@ -22,12 +22,13 @@ const TABLES = {
   accounts: { order: 'code' }, gl_mappings: { order: 'sort' }, currencies: { order: 'code' }, fiscal_periods: { order: 'month', desc: true },
   journals: { order: 'entry_date', desc: true, limit: 5000 }, allocations: { order: 'created_at', desc: true }, assets: { order: 'code' },
   bill_balances: {}, invoice_balances: {}, asset_balances: {}, journal_lines: { order: 'line_no' }, attachments: { order: 'created_at', desc: true },
+  team_invites: { order: 'created_at', desc: true },
 };
 const LIVE = ['vehicles', 'customers', 'rentals', 'payments', 'fines', 'maintenance', 'expenses', 'branches', 'departments', 'masters',
   'employees', 'suppliers', 'tariff_groups', 'tariff_cards', 'movements', 'inspections', 'damages', 'invoices', 'bills', 'vouchers',
   'accounts', 'gl_mappings', 'currencies', 'fiscal_periods', 'journals', 'allocations', 'assets'];
 const BUCKET = 'inspections';
-const PK = { gl_mappings: 'key', currencies: 'code', fiscal_periods: 'month' };   // tables whose key is not "id"
+const PK = { gl_mappings: 'key', currencies: 'code', fiscal_periods: 'month', team_invites: 'email' };   // tables whose key is not "id"
 const DOCS = 'documents';   // private bucket for supporting documents (PDF and images)
 
 const FRIENDLY = [
@@ -46,6 +47,9 @@ const FRIENDLY = [
   [/assets_code_uq/i, 'This asset code is already used.'],
   [/assets_residual_chk/i, 'Residual value plus depreciation already taken cannot be more than the cost.'],
   [/tariff_cards_dates_chk/i, '"Valid to" must be on or after "valid from".'],
+  [/team_invites_pkey/i, 'This email is already invited.'],
+  [/team_invites_email_check/i, 'Enter a valid email address.'],
+  [/access_ch(ec)?k|valid_access/i, 'Pick a valid access level for each area.'],
   [/violates foreign key|still referenced/i, 'This record is used elsewhere (for example by a rental or payment), so it cannot be deleted.'],
   [/row-level security|permission denied/i, 'Your role is not allowed to do this.'],
   [/Invalid login credentials/i, 'Wrong email or password.'],

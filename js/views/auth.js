@@ -4,7 +4,8 @@ import { t, getLang, setLang } from '../i18n.js';
 import { CONFIG } from '../config.js';
 
 export function renderAuth(root, { backend, onDemo, onLang }) {
-  let mode = 'in';
+  // #/signup opens straight on "Create account" (the link an admin sends to a new team member).
+  let mode = location.hash.startsWith('#/signup') ? 'up' : 'in';
   const draw = (msg = '', kind = '') => {
     root.innerHTML = html`<div class="auth">
       <aside class="auth-art"><div class="brand big"><img class="logo" src="assets/logo.png" alt="Anamira Rent a Car" width="104" height="104"><span>Anamira<small>Rent a Car · ERP</small></span></div>

@@ -4,7 +4,7 @@ grant anon, authenticated, service_role to postgres;
 create schema auth; create schema extensions;
 grant usage on schema public, auth, extensions to anon, authenticated, service_role;
 grant create on schema public to postgres;
-create table auth.users (id uuid primary key default gen_random_uuid(), email text, raw_user_meta_data jsonb default '{}');
+create table auth.users (id uuid primary key default gen_random_uuid(), email text, raw_user_meta_data jsonb default '{}', email_confirmed_at timestamptz);
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 create function auth.role() returns text language sql stable as $$ select current_setting('request.jwt.claim.role', true) $$;
 grant execute on function auth.uid(), auth.role() to anon, authenticated, service_role;

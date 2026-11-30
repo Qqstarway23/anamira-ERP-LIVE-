@@ -34,7 +34,7 @@ export function collectAlerts() {
       const d = daysUntil(c[k]); if (d != null && d <= days) add(d < 0 ? 3 : 2, 'id-card', `${c.full_name} · ${fmtDate(c[k])}`, label, '#/customers', 'Customers');
     }
   }
-  for (const c of S.data.customers.filter((c) => c.account_type === 'credit' && num(c.credit_limit) > 0)) {
+  for (const c of S.can('reports', 'read') ? S.data.customers.filter((c) => c.account_type === 'credit' && num(c.credit_limit) > 0) : []) {
     const bal = lastBalance(customerEntries(c.id, S.data));
     if (bal > num(c.credit_limit)) add(2, 'scale', `${c.full_name} · ${money(bal)} / ${money(c.credit_limit)}`, 'Over credit limit', `#/accounts?tab=customers&open=${c.id}`, 'Money');
   }

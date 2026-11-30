@@ -46,24 +46,29 @@ The database enforces every step:
 
 ## Roles
 
-|  | Admin | Manager | Agent | Accountant |
-|---|:-:|:-:|:-:|:-:|
-| Rentals, customers, maintenance | ✓ | ✓ | ✓ | read |
-| Fleet (add/edit cars) | ✓ | ✓ | read | read |
-| Take payments | ✓ | ✓ | ✓ | ✓ |
-| Edit/delete payments | ✓ | | | ✓ |
-| Fines & Salik | ✓ | ✓ | read | ✓ |
-| Expenses | ✓ | ✓ | | ✓ |
-| Check-out / check-in, staff movements | ✓ | ✓ | ✓ | read |
-| Invoices | ✓ | ✓ | read | ✓ |
-| Supplier bills, vouchers | ✓ | ✓ | | ✓ |
-| Approve vouchers and journal entries above the limit | ✓ | ✓ | | |
-| Accounting: post, reverse, close months, depreciation | ✓ | read | | ✓ |
-| Chart of accounts, posting accounts, currencies | ✓ | read | | ✓ |
-| Reopen a closed month | ✓ | | | |
-| Suppliers | ✓ | ✓ | read | ✓ |
-| Setup (branches, masters, tariffs, employees) | ✓ | ✓ | read | read |
-| Team, settings | ✓ | read | | |
+|  | Admin | Manager | Agent | Accountant | Team member |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Rentals, customers, maintenance | ✓ | ✓ | ✓ | read | per person |
+| Fleet (add/edit cars) | ✓ | ✓ | read | read | read* |
+| Take payments | ✓ | ✓ | ✓ | ✓ | per person |
+| Edit/delete payments | ✓ | | | ✓ |  |
+| Fines & Salik | ✓ | ✓ | read | ✓ | read* |
+| Expenses | ✓ | ✓ | | ✓ |  |
+| Check-out / check-in, staff movements | ✓ | ✓ | ✓ | read | per person |
+| Invoices | ✓ | ✓ | read | ✓ | read* |
+| Supplier bills, vouchers | ✓ | ✓ | | ✓ |  |
+| Approve vouchers and journal entries above the limit | ✓ | ✓ | | |  |
+| Accounting: post, reverse, close months, depreciation | ✓ | read | | ✓ |  |
+| Chart of accounts, posting accounts, currencies | ✓ | read | | ✓ |  |
+| Reopen a closed month | ✓ | | | |  |
+| Suppliers | ✓ | ✓ | read | ✓ |  |
+| Setup (branches, masters, tariffs, employees) | ✓ | ✓ | read | read |  |
+| Team, settings | ✓ | read | | |  |
+| Reports, operational reports, revenue on the dashboard | ✓ | ✓ | ✓ | ✓ | |
+
+**Team member** (role `staff`) is for people with limited access. For each person the admin picks *no access*, *view* or *add & edit* per area (rentals, check-out / check-in, fleet, staff & custody, customers, garage, payments; invoices, fines and fleet are view only). They never see Reports, Accounting or Setup, and the database enforces every level. *read\** = only when the admin gives that area. Rentals access includes the payments, invoices and fines of each agreement.
+
+An admin can **add a person in advance** (Team → Add person): when that person signs up with the same email and confirms it, they get the chosen role and access straight away. Keep **Confirm email** switched on in Supabase (Authentication → Sign In / Providers → Email), otherwise anyone could claim an invited address.
 
 New sign-ups get **no access** until an admin activates them on the Team page.
 
@@ -107,6 +112,7 @@ psql -d <db> -f supabase/tests/02_fines_import.sql   # prints IMPORT TESTS PASSE
 psql -d <db> -f supabase/tests/03_crs_modules.sql    # prints CRS TESTS PASSED
 psql -d <db> -f supabase/tests/04_staff_accountant.sql  # prints STAFF / ACCOUNTANT TESTS PASSED
 psql -d <db> -f supabase/tests/05_accounting.sql     # prints ACCOUNTING TESTS PASSED
+psql -d <db> -f supabase/tests/06_team_access.sql    # prints TEAM ACCESS TESTS PASSED
 ```
 
 ## v1

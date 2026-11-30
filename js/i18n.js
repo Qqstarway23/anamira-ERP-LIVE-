@@ -28,6 +28,7 @@ const AR = {
   'deposit_return': 'إرجاع التأمين', 'cash': 'نقدًا', 'card': 'بطاقة', 'bank': 'تحويل بنكي', 'cheque': 'شيك', 'salik': 'سالك',
   'traffic': 'مخالفة مرورية', 'parking': 'مواقف', 'other': 'أخرى', 'service': 'خدمة دورية', 'repair': 'إصلاح', 'tyres': 'إطارات',
   'accident': 'حادث', 'inspection': 'فحص', 'admin': 'مدير النظام', 'manager': 'مدير', 'agent': 'موظف تأجير', 'accountant': 'محاسب',
+  'staff': 'عضو فريق', 'Add person': 'إضافة شخص', 'No access': 'بلا صلاحية', 'Per person': 'حسب الشخص', 'Dashboard only': 'لوحة التحكم فقط', 'Copy sign-up link': 'نسخ رابط التسجيل', 'Cancel invite': 'إلغاء الدعوة', 'invited': 'مدعو', 'Invited, not signed up yet': 'مدعوون لم يسجلوا بعد', 'Sign-up link copied': 'تم نسخ رابط التسجيل', 'By role': 'حسب الدور', 'Access': 'الصلاحيات', 'View': 'عرض', 'Add & edit': 'إضافة وتعديل',
   'economy': 'اقتصادية', 'sedan': 'سيدان', 'suv': 'دفع رباعي', 'sports': 'رياضية', 'luxury': 'فاخرة', 'van': 'فان',
   'fuel': 'وقود', 'salary': 'رواتب', 'rent': 'إيجار', 'utilities': 'خدمات', 'insurance': 'تأمين', 'registration': 'تسجيل',
   'marketing': 'تسويق', 'office': 'مكتب', 'Revenue': 'الإيرادات', 'Collected': 'المحصّل', 'Outstanding': 'المستحق',
