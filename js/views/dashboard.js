@@ -51,8 +51,8 @@ export function render(root) {
         <div class="meter"><i style="width:${util}%"></i></div><em>${t('Utilisation')} ${util}%</em></div>
       <div class="kpi"><span>${icon('key-round')} ${t('Pick-ups today')}</span><b>${S.data.rentals.filter((r) => r.status === 'booked' && sameDay(r.start_at, new Date())).length}</b>
         <em>${t('Due back today')}: ${out.filter((r) => sameDay(r.end_at, new Date())).length} · <span class="${out.some((r) => new Date(r.end_at) < new Date()) ? 'neg' : ''}">${t('Overdue')}: ${out.filter((r) => new Date(r.end_at) < new Date()).length}</span></em></div>
-      <div class="kpi"><span>${icon('chart-column')} ${t('Revenue')} · ${t('This month')}</span><b>${money(sum(monthRentals, 'total'))}</b><em>${monthRentals.length} ${t('Rentals')}</em></div>
-      <div class="kpi"><span>${icon('coins')} ${t('Collected')} · ${t('This month')}</span><b>${money(collected)}</b><em class="${outstanding > 0 ? 'neg' : ''}">${t('Outstanding')}: ${money(outstanding)}</em></div>
+      ${S.can('reports', 'read') ? html`<div class="kpi"><span>${icon('chart-column')} ${t('Revenue')} · ${t('This month')}</span><b>${money(sum(monthRentals, 'total'))}</b><em>${monthRentals.length} ${t('Rentals')}</em></div>
+      <div class="kpi"><span>${icon('coins')} ${t('Collected')} · ${t('This month')}</span><b>${money(collected)}</b><em class="${outstanding > 0 ? 'neg' : ''}">${t('Outstanding')}: ${money(outstanding)}</em></div>` : ''}
     </div>
     <div class="fleet-strip">${['available', 'rented', 'nrm', 'custody', 'maintenance'].filter((s) => s !== 'custody' || byStatus(s)).map((s) => html`<a href="#/fleet" class="pill ${s}"><b>${byStatus(s)}</b> ${t(s === 'nrm' ? 'Staff use (NRM)' : s)}</a>`)}
       ${S.can('inspections', 'write') ? html`<a href="#/checkcard" class="pill ops">${icon('clipboard-check')} ${t('Check-out / check-in')}</a>` : ''}

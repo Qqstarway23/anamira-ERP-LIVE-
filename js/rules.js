@@ -83,20 +83,20 @@ export const describeSipp = (code) => (code && /^[A-Z]{4}$/.test(code)
 const SETUP = { write: ['admin', 'manager'], remove: ['admin'] };
 const MATRIX = {
   vehicles:      { write: ['admin', 'manager'], remove: ['admin'] },
-  customers:     { write: ['admin', 'manager', 'agent'], remove: ['admin', 'manager'] },
-  rentals:       { write: ['admin', 'manager', 'agent'], remove: ['admin'] },
-  payments:      { write: ['admin', 'manager', 'agent', 'accountant'], edit: ['admin', 'accountant'], remove: ['admin', 'accountant'], cancel: ['admin', 'accountant'] },
+  customers:     { write: ['admin', 'manager', 'agent', 'staff'], remove: ['admin', 'manager'] },
+  rentals:       { write: ['admin', 'manager', 'agent', 'staff'], remove: ['admin'] },
+  payments:      { write: ['admin', 'manager', 'agent', 'accountant', 'staff'], edit: ['admin', 'accountant'], remove: ['admin', 'accountant'], cancel: ['admin', 'accountant'] },
   fines:         { write: ['admin', 'manager', 'accountant'], remove: ['admin', 'accountant'] },
-  maintenance:   { write: ['admin', 'manager', 'agent'], remove: ['admin', 'manager'] },
+  maintenance:   { write: ['admin', 'manager', 'agent', 'staff'], remove: ['admin', 'manager'] },
   expenses:      { read: ['admin', 'manager', 'accountant'], write: ['admin', 'manager', 'accountant'], remove: ['admin', 'accountant'] },
   settings:      { write: ['admin'] },
   profiles:      { read: ['admin', 'manager'], write: ['admin'], remove: ['admin'] },
   activity:      { read: ['admin', 'manager'] },
   branches: SETUP, departments: SETUP, masters: SETUP, tariff_groups: SETUP, tariff_cards: SETUP, employees: SETUP,
   suppliers:     { write: ['admin', 'manager', 'accountant'], remove: ['admin'] },
-  movements:     { write: ['admin', 'manager', 'agent'], remove: ['admin'] },
-  inspections:   { write: ['admin', 'manager', 'agent'], remove: ['admin'] },   // written through check_out_in()
-  damages:       { write: ['admin', 'manager', 'agent'], remove: ['admin'] },
+  movements:     { write: ['admin', 'manager', 'agent', 'staff'], remove: ['admin'] },
+  inspections:   { write: ['admin', 'manager', 'agent', 'staff'], remove: ['admin'] },   // written through check_out_in()
+  damages:       { write: ['admin', 'manager', 'agent', 'staff'], remove: ['admin'] },
   invoices:      { write: ['admin', 'manager', 'accountant'], remove: ['admin', 'accountant'] },
   bills:         { read: ['admin', 'manager', 'accountant'], write: ['admin', 'manager', 'accountant'], remove: ['admin', 'accountant'] },
   vouchers:      { read: ['admin', 'manager', 'accountant'], write: ['admin', 'manager', 'accountant'], remove: ['admin', 'accountant'], approve: ['admin', 'manager'], cancel: ['admin', 'accountant'] },
@@ -105,17 +105,60 @@ const MATRIX = {
   journals:      { read: ['admin', 'manager', 'accountant'], write: ['admin', 'manager', 'accountant'], post: ['admin', 'accountant'], approve: ['admin', 'manager'], remove: ['admin', 'accountant'] },
   gl_mappings:   { read: ['admin', 'manager', 'accountant'], write: ['admin', 'accountant'] },
   currencies:    { write: ['admin', 'accountant'], remove: ['admin'] },
-  fiscal_periods: { write: ['admin', 'accountant'], reopen: ['admin'] },
+  fiscal_periods: { read: ['admin', 'manager', 'agent', 'accountant'], write: ['admin', 'accountant'], reopen: ['admin'] },
   allocations:   { write: ['admin', 'manager', 'accountant'], remove: ['admin', 'manager', 'accountant'] },
   assets:        { read: ['admin', 'manager', 'accountant'], write: ['admin', 'accountant'], remove: ['admin'] },
-  attachments:   { write: ['admin', 'manager', 'agent', 'accountant'], remove: ['admin', 'accountant'] },
+  attachments:   { write: ['admin', 'manager', 'agent', 'accountant', 'staff'], remove: ['admin', 'accountant'] },
+  team_invites:  { read: ['admin'], write: ['admin'], remove: ['admin'] },
+  // Not a table: the Reports and Operational reports pages, revenue figures and statements of account.
+  reports:       { read: ['admin', 'manager', 'agent', 'accountant'] },
   rental_events: {}, vehicle_replacements: {},
 };
-export const ROLES = ['admin', 'manager', 'agent', 'accountant'];
-export function can(role, table, action) {
+export const ROLES = ['admin', 'manager', 'agent', 'accountant', 'staff'];
+
+// Team members (role "staff"): an admin picks a level per area for each person. They never get Reports,
+// Accounting or Setup. Mirrors private.staff_areas() and the *_staff_* policies in 20261130000002_team_access.sql.
+export const STAFF_AREAS = [
+  { id: 'alerts', label: 'Alerts', levels: ['none', 'view'], def: 'view' },
+  { id: 'rentals', label: 'Rentals', levels: ['none', 'view', 'edit'], def: 'edit', help: 'Includes the payments, invoices and fines of each agreement.' },
+  { id: 'checkcard', label: 'Check-out / check-in', levels: ['none', 'view', 'edit'], def: 'edit' },
+  { id: 'fleet', label: 'Fleet', levels: ['none', 'view'], def: 'view' },
+  { id: 'movements', label: 'Staff & custody', levels: ['none', 'view', 'edit'], def: 'view' },
+  { id: 'customers', label: 'Customers', levels: ['none', 'view', 'edit'], def: 'edit' },
+  { id: 'maintenance', label: 'Garage & maintenance', levels: ['none', 'view', 'edit'], def: 'view' },
+  { id: 'payments', label: 'Payments', levels: ['none', 'view', 'edit'], def: 'view' },
+  { id: 'invoices', label: 'Invoices', levels: ['none', 'view'], def: 'none' },
+  { id: 'fines', label: 'Fines & Salik', levels: ['none', 'view'], def: 'none' },
+];
+export const STAFF_DEFAULT = Object.fromEntries(STAFF_AREAS.map((a) => [a.id, a.def]));
+const LEVEL = { none: 0, view: 1, edit: 2 };
+export const staffLevel = (access, area) => LEVEL[access?.[area]] || 0;
+// Which areas let a team member read / change a table. No entry: the role matrix alone decides.
+const STAFF_TABLES = {
+  customers: { write: ['customers'] },
+  rentals: { write: ['rentals'] },
+  payments: { read: ['payments', 'rentals'], write: ['payments'] },
+  invoices: { read: ['invoices', 'rentals'] },
+  fines: { read: ['fines', 'rentals'] },
+  maintenance: { read: ['maintenance'], write: ['maintenance'] },
+  movements: { read: ['movements'], write: ['movements'] },
+  inspections: { write: ['checkcard'] },
+  damages: { write: ['checkcard'] },
+  allocations: { read: ['payments', 'rentals'] },
+  attachments: { write: ['payments'] },
+  vehicles: {},
+};
+
+export function can(role, table, action, access) {
   const m = MATRIX[table]; if (!role || !m) return false;
-  if (action === 'read') return !m.read || m.read.includes(role);
-  if (action === 'edit') return (m.edit || m.write || []).includes(role);
-  return (m[action] || []).includes(role);
+  let ok;
+  if (action === 'read') ok = !m.read || m.read.includes(role);
+  else if (action === 'edit') ok = (m.edit || m.write || []).includes(role);
+  else ok = (m[action] || []).includes(role);
+  if (!ok || role !== 'staff') return ok;
+  const areas = STAFF_TABLES[table]?.[action === 'read' ? 'read' : 'write'];
+  if (!areas) return true;
+  const need = action === 'read' ? 1 : 2;
+  return areas.some((a) => staffLevel(access, a) >= need);
 }
-export const ACCESS_TABLES = Object.keys(MATRIX).filter((k) => !['rental_events', 'vehicle_replacements', 'gl_mappings', 'attachments'].includes(k));
+export const ACCESS_TABLES = Object.keys(MATRIX).filter((k) => !['rental_events', 'vehicle_replacements', 'gl_mappings', 'attachments', 'team_invites', 'reports'].includes(k));

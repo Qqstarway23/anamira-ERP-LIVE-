@@ -22,6 +22,7 @@ import { mountOpsReports } from './views/ops-reports.js';
 import { mountAlerts } from './views/alerts.js';
 import { mountCustomers } from './views/customers.js';
 import { CONFIG } from './config.js';
+import { ROLES } from './rules.js';
 
 const app = $('#app');
 const DEMO_FLAG = 'anamira.mode';
@@ -60,30 +61,31 @@ function changePassword() {
 // ── Routes ───────────────────────────────────────────────────────────────────
 const ROUTES = [
   { id: 'dashboard', label: 'Dashboard', icon: 'layout-dashboard', group: 'Operations', mount: mountDashboard },
-  { id: 'alerts', label: 'Alerts', icon: 'bell', group: 'Operations', mount: mountAlerts },
-  { id: 'rentals', label: 'Rentals', icon: 'key-round', group: 'Operations', mount: mountRentals },
-  { id: 'checkcard', label: 'Check-out / check-in', icon: 'clipboard-check', group: 'Operations', mount: mountCheckCard },
-  { id: 'fleet', label: 'Fleet', icon: 'car', group: 'Operations', mount: fleetPage },
-  { id: 'movements', label: 'Staff & custody', icon: 'route', group: 'Operations', mount: movementsPage },
-  { id: 'customers', label: 'Customers', icon: 'users', group: 'Operations', mount: mountCustomers },
-  { id: 'maintenance', label: 'Garage & maintenance', icon: 'wrench', group: 'Operations', mount: maintenancePage },
-  { id: 'payments', label: 'Payments', icon: 'wallet', group: 'Money', mount: paymentsPage },
-  { id: 'invoices', label: 'Invoices', icon: 'file-text', group: 'Money', mount: invoicesPage },
-  { id: 'fines', label: 'Fines & Salik', icon: 'siren', group: 'Money', mount: finesPage },
+  { id: 'alerts', area: 'alerts', label: 'Alerts', icon: 'bell', group: 'Operations', mount: mountAlerts },
+  { id: 'rentals', area: 'rentals', label: 'Rentals', icon: 'key-round', group: 'Operations', mount: mountRentals },
+  { id: 'checkcard', area: 'checkcard', label: 'Check-out / check-in', icon: 'clipboard-check', group: 'Operations', mount: mountCheckCard },
+  { id: 'fleet', area: 'fleet', label: 'Fleet', icon: 'car', group: 'Operations', mount: fleetPage },
+  { id: 'movements', area: 'movements', label: 'Staff & custody', icon: 'route', group: 'Operations', mount: movementsPage },
+  { id: 'customers', area: 'customers', label: 'Customers', icon: 'users', group: 'Operations', mount: mountCustomers },
+  { id: 'maintenance', area: 'maintenance', label: 'Garage & maintenance', icon: 'wrench', group: 'Operations', mount: maintenancePage },
+  { id: 'payments', area: 'payments', label: 'Payments', icon: 'wallet', group: 'Money', mount: paymentsPage },
+  { id: 'invoices', area: 'invoices', label: 'Invoices', icon: 'file-text', group: 'Money', mount: invoicesPage },
+  { id: 'fines', area: 'fines', label: 'Fines & Salik', icon: 'siren', group: 'Money', mount: finesPage },
   { id: 'bills', label: 'Supplier bills', icon: 'scroll', group: 'Money', mount: billsPage, perm: ['bills', 'read'] },
   { id: 'vouchers', label: 'Vouchers', icon: 'banknote', group: 'Money', mount: vouchersPage, perm: ['vouchers', 'read'] },
   { id: 'expenses', label: 'Expenses', icon: 'receipt', group: 'Money', mount: expensesPage, perm: ['expenses', 'read'] },
   { id: 'accounts', label: 'Accounts', icon: 'scale', group: 'Money', mount: mountAccounts },
   { id: 'accounting', label: 'Accounting', icon: 'circle-dollar-sign', group: 'Accounting', mount: mountAccounting, perm: ['journals', 'read'] },
-  { id: 'reports', label: 'Reports', icon: 'chart-column', group: 'Reports', mount: mountReports },
-  { id: 'opsreports', label: 'Operational reports', icon: 'calendar-days', group: 'Reports', mount: mountOpsReports },
+  { id: 'reports', label: 'Reports', icon: 'chart-column', group: 'Reports', mount: mountReports, perm: ['reports', 'read'] },
+  { id: 'opsreports', label: 'Operational reports', icon: 'calendar-days', group: 'Reports', mount: mountOpsReports, perm: ['reports', 'read'] },
   { id: 'people', label: 'Employees & suppliers', icon: 'id-card', group: 'Setup', mount: mountPeople },
   { id: 'setup', label: 'Setup', icon: 'list', group: 'Setup', mount: mountSetup },
   { id: 'team', label: 'Team', icon: 'user-cog', group: 'Setup', mount: mountTeam, perm: ['profiles', 'read'] },
   { id: 'activity', label: 'Activity', icon: 'history', group: 'Setup', mount: mountActivity, perm: ['activity', 'read'] },
   { id: 'settings', label: 'Settings', icon: 'settings', group: 'Setup', mount: mountSettings },
 ];
-const allowed = (r) => !r.perm || S.can(...r.perm);
+// Team members see the dashboard plus the areas an admin gave them; never Reports, Accounting or Setup.
+const allowed = (r) => (S.role === 'staff' ? r.id === 'dashboard' || (!!r.area && S.level(r.area) >= 1) : !r.perm || S.can(...r.perm));
 
 let rerender = null;
 function route() {
@@ -128,7 +130,7 @@ function shell() {
     </aside>
     <div class="body">
       ${demo ? html`<div class="demo-bar">${icon('sparkles')} <b>${t('Demo mode')}</b><span class="muted">Sample data, stored only in this browser.</span>
-        <label>${t('View as')} <select data-ui="role">${['admin', 'manager', 'agent', 'accountant'].map((r) => html`<option value="${r}" ${r === S.role ? 'selected' : ''}>${t(r)}</option>`)}</select></label>
+        <label>${t('View as')} <select data-ui="role">${ROLES.map((r) => html`<option value="${r}" ${r === S.role ? 'selected' : ''}>${t(r)}</option>`)}</select></label>
         <button class="btn sm ghost" data-ui="reset">${icon('refresh-cw')} Reset</button><button class="btn sm ghost" data-ui="out">${t('Exit demo')}</button></div>` : ''}
       <header class="topbar"><button class="icon-btn" data-ui="menu" aria-label="Menu">${icon('menu')}</button><span class="brand-sm"><img class="logo" src="assets/logo.png" alt="" width="32" height="32">${S.settings?.company_name || 'Anamira'}</span></header>
       <main id="main" tabindex="-1"></main>

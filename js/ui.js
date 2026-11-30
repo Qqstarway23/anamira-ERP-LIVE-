@@ -153,7 +153,7 @@ const TONE = {
   available: 'green', active: 'blue', rented: 'blue', booked: 'amber', returned: 'gray', cancelled: 'gray', maintenance: 'orange',
   retired: 'gray', open: 'orange', done: 'green', new: 'amber', charged: 'blue', company: 'violet', unmatched: 'red', paid: 'green',
   disputed: 'red', payment: 'green', refund: 'red', deposit: 'violet', deposit_return: 'gray', overdue: 'red',
-  admin: 'violet', manager: 'blue', agent: 'green', accountant: 'amber',
+  admin: 'violet', manager: 'blue', agent: 'green', accountant: 'amber', staff: 'orange',
   nrm: 'violet', custody: 'violet', closed: 'gray', employee: 'violet', void: 'gray', repaired: 'green', cash: 'gray', credit: 'blue',
   checkout: 'blue', checkin: 'green', minor: 'amber', major: 'red', receipt: 'green', handed_over: 'blue', opened: 'amber', closed_ok: 'green',
   extended: 'blue', cut_short: 'amber', vehicle_replaced: 'violet', driver_replaced: 'violet', edited: 'gray',
