@@ -22,7 +22,7 @@ export function printInvoice(inv) {
     ${fines.length ? html`<table><tr><th>Date</th><th>Kind</th><th>Reference</th><th>Plate</th><th>Location</th><th class="num">Amount</th><th class="num">Admin fee</th></tr>
       ${fines.map((f) => html`<tr><td>${fmtDateTime(f.occurred_at)}</td><td>${t(f.kind)}</td><td>${f.reference}</td><td>${f.plate_code} ${f.plate_number}</td><td>${f.location}</td>
         <td class="num">${money(f.amount, false)}</td><td class="num">${money(f.admin_fee, false)}</td></tr>`)}</table>` : ''}
-    <table class="totals"><tr><th>Amount</th><td class="num">${money(inv.amount)}</td></tr><tr><th>VAT</th><td class="num">${money(inv.vat)}</td></tr>
+    <table class="totals"><tr><th>Amount before VAT</th><td class="num">${money(inv.amount)}</td></tr><tr><th>VAT${num(inv.vat) ? ` ${num(inv.vat_rate ?? S.settings?.vat_rate)}%` : ''}</th><td class="num">${money(inv.vat)}</td></tr>
       <tr><th>Total</th><td class="num"><b>${money(total)}</b></td></tr></table>
     <p class="words">${amountInWords(total, cur())}</p>
     ${inv.kind === 'fines' ? html`<p class="terms">Government fines and tolls are passed on at cost. VAT applies to the admin fee only.</p>` : ''}

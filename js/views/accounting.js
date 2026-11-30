@@ -354,6 +354,57 @@ const statementsTab = (el, params) => {
   run(); return () => {};
 };
 
+// ── VAT check: every transaction's VAT treatment, and the ones where VAT looks wrong ─────────
+const TREAT = { inclusive: 'Price includes VAT', exclusive: 'VAT added on top', none: 'No VAT', manual: 'Amount and VAT typed separately' };
+const DOC = { rental: 'Rental agreement', invoice: 'Invoice', bill: 'Supplier bill', expense: 'Expense' };
+const LINK = { rental: (id) => `#/rentals?open=${id}`, invoice: () => '#/invoices', bill: () => '#/bills', expense: () => '#/expenses' };
+const vatCheckTab = (el) => {
+  const st = { show: 'issues', source: '' };
+  let rows = null;
+  const load = async () => { try { rows = await S.backend.rpc('vat_check'); } catch (e) { fail(e); rows = []; } draw(); };
+  const list = () => (rows || []).filter((r) => (st.show === 'all' || r.issue) && (!st.source || r.source === st.source));
+  const cols = [
+    { label: 'Document', cell: (r) => html`<a class="mono" href="${LINK[r.source](r.id)}">${r.ref}</a><small class="muted block">${t(DOC[r.source])} · ${fmtDate(r.doc_date)}</small>`, csv: (r) => `${r.source} ${r.ref}` },
+    { label: 'Party', cell: (r) => html`${r.party || '—'}<small class="muted block">${t(r.status)}</small>`, csv: (r) => r.party },
+    { label: 'VAT treatment', cell: (r) => html`${badge(r.treatment === 'none' ? 'cancelled' : r.treatment === 'manual' ? 'pending' : 'available', t(TREAT[r.treatment]))}<small class="muted block">${num(r.vat_rate)}%</small>`, csv: (r) => r.treatment },
+    { label: 'Before VAT', cell: (r) => money(r.net, false), cls: 'num', csv: (r) => r.net },
+    { label: 'VAT', cell: (r) => money(r.vat, false), cls: 'num', csv: (r) => r.vat },
+    { label: 'Total', cell: (r) => html`<b>${money(r.total, false)}</b>`, cls: 'num', csv: (r) => r.total },
+    { label: 'Check', cell: (r) => (r.issue ? html`${badge(r.severity === 'error' ? 'overdue' : 'pending', t(r.severity === 'error' ? 'Wrong' : 'Check'))}<small class="block">${r.message}</small>
+        ${r.fix_mode ? html`<small class="muted block">${t('Fix')}: ${t('price includes VAT')} → ${money(r.new_net, false)} + ${t('VAT')} ${money(r.new_vat, false)} = <b>${money(r.new_total, false)}</b></small>` : ''}`
+      : html`${badge('available', t('OK'))}`), csv: (r) => r.message || 'OK' },
+  ];
+  const draw = () => {
+    const all = rows || []; const errors = all.filter((r) => r.severity === 'error').length; const checks = all.filter((r) => r.severity === 'check').length;
+    el.innerHTML = html`<p class="muted small">${icon('info')} ${t('Every rental agreement, open invoice, open supplier bill and expense with its VAT treatment. "Wrong" marks VAT that was miscalculated, for example 5% added on top of a car price that already includes VAT. "Check" marks documents to look at, for example an agreement without VAT. Fix applies the correction shown and re-posts the ledger entry.')}</p>
+      <div class="kpis sm"><div class="kpi"><span>${t('Documents')}</span><b>${all.length}</b></div><div class="kpi"><span>${t('Wrong')}</span><b class="${errors ? 'neg' : ''}">${errors}</b></div><div class="kpi"><span>${t('Check')}</span><b>${checks}</b></div>
+        ${['inclusive', 'exclusive', 'none', 'manual'].map((k) => html`<div class="kpi"><span>${t(TREAT[k])}</span><b>${all.filter((r) => r.treatment === k).length}</b></div>`)}</div>
+      <div class="toolbar wrap"><div class="chips">${[['issues', 'Wrong or to check'], ['all', 'All transactions']].map(([k, l]) => html`<button class="chip ${st.show === k ? 'on' : ''}" data-act="vshow" data-id="${k}">${t(l)}</button>`)}</div>
+        <label class="mini-select">${t('Kind')}<select data-vsrc><option value="">${t('All')}</option>${Object.entries(DOC).map(([k, l]) => html`<option value="${k}" ${st.source === k ? 'selected' : ''}>${t(l)}</option>`)}</select></label>
+        <button class="btn ghost" data-act="vreload">${icon('refresh-cw')} ${t('Refresh')}</button>
+        ${rows ? html`<button class="btn ghost" data-act="vcsv">${icon('download')} ${t('Export CSV')}</button>` : ''}</div>
+      ${rows ? table(list(), cols, { empty: st.show === 'issues' ? 'No VAT problems found' : 'Nothing here yet',
+        actions: S.can('journals', 'post') ? (r) => (r.fix_mode ? actBtn('vfix', `${r.source}:${r.id}`, 'wrench', 'Fix') : '') : null }) : html`<p class="muted">${t('Loading…')}</p>`}`.toString();
+  };
+  el.addEventListener('change', (e) => { if (e.target.matches('[data-vsrc]')) { st.source = e.target.value; draw(); } });
+  wireActions(el, {
+    vshow: (k) => { st.show = k; draw(); },
+    vreload: load,
+    vcsv: () => exportCsv(`vat-check-${todayISO()}.csv`, t('VAT check'), list(), cols.map((c) => ({ label: t(c.label), csv: c.csv }))),
+    vfix: async (key) => {
+      const [source, id] = key.split(':'); const r = rows.find((x) => x.source === source && x.id === id); if (!r) return;
+      const paid = source === 'rental' ? num(S.data.rental_balances.find((b) => b.rental_id === id)?.paid) : 0;
+      const msg = `${r.ref}: ${t('total')} ${money(r.total)} → ${money(r.new_total)}, ${t('VAT')} ${money(r.vat)} → ${money(r.new_vat)}.`
+        + (paid > r.new_total ? ` ${t('The customer has paid')} ${money(paid)}: ${money(round2(paid - r.new_total))} ${t('becomes a credit to refund or use.')}` : '')
+        + (r.status === 'returned' || source !== 'rental' ? ` ${t('The ledger entry is reversed and posted again.')}` : '');
+      if (!(await confirmBox(msg, { okText: t('Fix') }))) return;
+      try { await S.backend.rpc('vat_fix', { p_source: source, p_id: id }); toast(t('Saved')); await reload({ rental: 'rentals', invoice: 'invoices', bill: 'bills', expense: 'expenses' }[source], 'journals'); await load(); }
+      catch (e) { fail(e); }
+    },
+  });
+  draw(); load(); return () => load();
+};
+
 // ── Fixed assets ────────────────────────────────────────────────────────────
 const assetsTab = listTab('assets', {
   headerExtra: () => (S.can('journals', 'post') ? html`<button class="btn ghost" data-act="dep">${icon('calendar')} ${t('Run depreciation')}</button>` : ''),
@@ -459,6 +510,7 @@ export const mountAccounting = tabbedPage([
   { id: 'chart', label: 'Chart of accounts', icon: 'layers', mount: chartTab },
   { id: 'ledger', label: 'General ledger', icon: 'list', mount: ledgerTab },
   { id: 'statements', label: 'Financial statements', icon: 'chart-column', mount: statementsTab },
+  { id: 'vat', label: 'VAT check', icon: 'receipt', mount: vatCheckTab },
   { id: 'assets', label: 'Fixed assets', icon: 'building', perm: ['assets', 'read'], mount: (el) => { const r = assetsTab(el); wireAssetActions(el); return r; } },
   { id: 'setup', label: 'Accounting setup', icon: 'settings', mount: setupTab },
 ], { title: 'Accounting', ic: 'circle-dollar-sign', intro: 'Double-entry books: every document posts a balanced journal entry.' });

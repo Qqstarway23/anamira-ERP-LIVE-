@@ -190,7 +190,7 @@ export function createGL(db, ctx) {
       if (i && i.status === 'open' && total(i) > 0) {
         const r = find('rentals', i.rental_id); const d = { b: r?.branch_out_id, v: r?.vehicle_id };
         ln = [jl(gl('ar'), total(i), 0, `Invoice ${i.ref}`, { ...d, cu: i.customer_id }), jl(gl(`inc_invoice_${i.kind}`), 0, i.amount, i.description, d),
-          jl(gl('vat_output'), 0, i.vat, 'VAT', { ...d, t: i.amount })];
+          jl(gl('vat_output'), 0, i.vat, `VAT ${num(i.vat_rate)}%`, { ...d, t: num(i.vat) > 0 ? num(i.taxable_amount ?? i.amount) : 0 })];
       }
       sync('invoice', id, i?.issued_on, i?.ref, `Invoice ${i?.ref || ''} · ${i?.description || ''}`, ln, false);
     },

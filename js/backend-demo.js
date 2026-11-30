@@ -1,6 +1,6 @@
 // Demo backend: runs entirely in this browser with sample data, so anyone can explore the system
 // without an account. It re-implements the database rules so the demo behaves like the real thing.
-import { priceRental, RENTAL_FLOW, overlaps, balanceOf, can, TOLL_KINDS, STAFF_AREAS, STAFF_DEFAULT } from './rules.js';
+import { priceRental, RENTAL_FLOW, overlaps, balanceOf, can, TOLL_KINDS, STAFF_AREAS, STAFF_DEFAULT, applyDocVat, vatCheckRows } from './rules.js';
 import { uuid, round2, dateInput } from './util.js';
 import { createGL, seedAccounting, todayDxb } from './gl.js';
 
@@ -37,14 +37,14 @@ function seed() {
     { id: id('9', 3), name: 'Sports & luxury', description: 'Corvette, Camaro, Mustang, E-Class', active: true, created_at: at(-300) },
   ];
   const card = (i, name, g, daily, weekly, monthly, km, extra, customer_id = null) => ({ id: id('7', i), name, tariff_group_id: id('9', g), customer_id,
-    valid_from: day(-200), valid_to: null, daily_rate: daily, weekly_rate: weekly, monthly_rate: monthly, km_per_day: km, extra_km_rate: extra, active: true, notes: '', created_at: at(-200) });
+    valid_from: day(-200), valid_to: null, daily_rate: daily, weekly_rate: weekly, monthly_rate: monthly, km_per_day: km, extra_km_rate: extra, active: true, notes: '', created_at: at(-200), price_includes_vat: true });
 
   const V = (i, code, no, make, model, year, category, daily, weekly, monthly, extra = {}) => ({
     id: `a0000000-0000-4000-8000-00000000000${i}`, plate_code: code, plate_number: no, emirate: 'Dubai', make, model, year, category,
     color: '', daily_rate: daily, weekly_rate: weekly, monthly_rate: monthly, status: 'available', odometer: 12000 + i * 3150,
     insurance_expiry: day(40 + i * 37), registration_expiry: day(60 + i * 29), notes: '', created_at: at(-200),
     branch_id: id('b', i % 3 === 0 ? 2 : 1), tariff_group_id: null, vin: '', engine_capacity: '', transmission: 'automatic', fuel_type: 'petrol',
-    sipp_code: '', service_interval_km: null, last_service_km: 12000 + i * 3150 - 4000, next_service_date: null, defleeted_on: null, defleet_reason: '', defleet_price: 0, ...extra,
+    sipp_code: '', service_interval_km: null, last_service_km: 12000 + i * 3150 - 4000, next_service_date: null, defleeted_on: null, defleet_reason: '', defleet_price: 0, price_includes_vat: true, ...extra,
   });
   const vehicles = [
     V(1, 'G', '18703', 'Chevrolet', 'Corvette Stingray', 2023, 'sports', 1200, 7200, 26400, { color: 'Red', tariff_group_id: id('9', 3), sipp_code: 'XTAR', engine_capacity: '6.2L V8' }),
@@ -80,7 +80,7 @@ function seed() {
       returned_at: null, daily_rate: veh.daily_rate, extras: 0, discount: 0, vat_rate: 5, deposit: 1000,
       odometer_out: status === 'booked' ? null : veh.odometer - 400, odometer_in: null, fuel_out: 'full', fuel_in: null,
       notes: '', created_by: 'demo-admin', created_at: s, branch_out_id: veh.branch_id, branch_in_id: veh.branch_id, tariff_card_id: null,
-      km_per_day: 0, extra_km_rate: 0, extra_km_charge: 0, driver_name: '', driver_license: '', driver_phone: '', cancel_reason: '', cancelled_at: null, ...extra,
+      km_per_day: 0, extra_km_rate: 0, extra_km_charge: 0, driver_name: '', driver_license: '', driver_phone: '', cancel_reason: '', cancelled_at: null, price_includes_vat: true, ...extra,
     };
     return Object.assign(r, priceRental(r));
   };
@@ -88,8 +88,8 @@ function seed() {
     R(1, 1, 1, 'active', at(-2), at(2)), R(2, 2, 5, 'active', at(-10), at(4), { daily_rate: 214.29 }),
     R(3, 3, 9, 'active', at(-5), at(-1), { notes: 'Customer asked for 1 extra day by phone' }),
     R(4, 4, 7, 'booked', at(0, 15), at(3, 15)), R(5, 6, 3, 'booked', at(3), at(10), { daily_rate: 642.86, discount: 200, km_per_day: 300, extra_km_rate: 0.5, driver_name: 'Hana Saleh', driver_license: 'DXB-551200' }),
-    R(6, 1, 4, 'returned', at(-20), at(-15), { returned_at: at(-15), odometer_out: 15000, odometer_in: 15820, fuel_in: '3/4', extras: 150 }),
-    R(7, 2, 2, 'returned', at(-35), at(-28), { returned_at: at(-28), odometer_out: 18000, odometer_in: 18950, fuel_in: 'full', daily_rate: 514.29 }),
+    R(6, 1, 4, 'returned', at(-20), at(-15), { returned_at: at(-15), odometer_out: 15000, odometer_in: 15820, fuel_in: '3/4', extras: 150, price_includes_vat: false }),
+    R(7, 2, 2, 'returned', at(-35), at(-28), { returned_at: at(-28), odometer_out: 18000, odometer_in: 18950, fuel_in: 'full', daily_rate: 480, price_includes_vat: false }),
     R(8, 4, 6, 'cancelled', at(-6), at(-4), { cancel_reason: 'Flight cancelled', cancelled_at: at(-7) }),
   ];
   for (const r of rentals) Object.assign(r, priceRental(r));
@@ -192,7 +192,7 @@ function seed() {
     { id: 'demo-new', email: 'new.hire@demo.local', full_name: 'New hire', role: 'agent', active: false, branch_id: null, department_id: null, created_at: at(-1) },
   ];
   const settings = { id: true, company_name: 'Anamira Car Rental', company_phone: '+971 4 000 0000', company_address: 'Al Quoz, Dubai, UAE', trn: '100000000000003', currency: 'AED', vat_rate: 5, salik_fee: 1, fine_fee_pct: 10,
-    company_email: 'info@anamira.example', company_website: '', trade_license: '', default_deposit: 1000, alert_days: 30, service_interval_km: 10000, invoice_fines_on_close: true, fines_invoice_from: day(-60) };
+    company_email: 'info@anamira.example', company_website: '', trade_license: '', default_deposit: 1000, alert_days: 30, service_interval_km: 10000, invoice_fines_on_close: true, fines_invoice_from: day(-60), prices_include_vat: true };
   const db = { vehicles, customers, rentals, payments, fines, maintenance, expenses, profiles, settings, activity_log: [], branches, departments, masters, employees, suppliers,
     tariff_groups, tariff_cards, movements, invoices: [], team_invites: [], bills, vouchers, inspections, damages, vehicle_replacements: [], rental_events, photos: {},
     seq: { rental: 1009, payment: 5010, log: 1, event: rental_events.length + 1, customer: 1010, supplier: 104, employee: 104, movement: 1003, invoice: 1001, bill: 1004, voucher: 1004, inspection: 1001 + inspections.length } };
@@ -244,6 +244,29 @@ function upgradeAccounting(db, fresh) {
       customer_id: null, supplier_id: null, employee_id: null, asset_id: null, tax_base: 0 }));
 }
 
+// v3.2: VAT basis on prices and agreements, VAT treatment on invoices, bills and expenses (like 20261201000001_vat_inclusive.sql).
+function upgradeVat(db) {
+  if (db.vatUpgraded) return false;
+  const rate = +db.settings.vat_rate || 0;
+  db.settings.prices_include_vat ??= true;
+  db.vehicles.forEach((v) => { v.price_includes_vat ??= true; });
+  db.tariff_cards.forEach((c) => { c.price_includes_vat ??= true; });
+  db.rentals.forEach((r) => { r.price_includes_vat ??= false; });
+  const mark = (x, isInvoice) => {
+    if (x.vat_treatment) return;
+    x.vat_rate ??= rate; x.entered_amount = x.amount;
+    const std = Math.abs(+x.vat - round2(+x.amount * rate / 100)) <= 0.01;
+    x.vat_treatment = isInvoice ? (x.kind === 'fines' || +x.vat === 0 ? 'manual' : std ? 'exclusive' : 'manual') : (+x.vat === 0 ? 'none' : std ? 'exclusive' : 'manual');
+    if (isInvoice) {
+      const fee = db.fines.filter((f) => f.invoice_id === x.id).reduce((a, f) => a + +f.admin_fee, 0);
+      x.taxable_amount = +x.vat === 0 ? 0 : x.kind === 'fines' ? Math.min(+x.amount, round2(fee)) : +x.amount;
+    }
+  };
+  db.invoices.forEach((x) => mark(x, true)); db.bills.forEach((x) => mark(x)); db.expenses.forEach((x) => mark(x));
+  db.vatUpgraded = true;
+  return true;
+}
+
 export function createDemoBackend() {
   let db;
   try { db = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { db = null; }
@@ -291,6 +314,7 @@ export function createDemoBackend() {
   }
   const validAccess = (a) => a && typeof a === 'object' && !Array.isArray(a)
     && Object.entries(a).every(([k, v]) => STAFF_AREAS.find((x) => x.id === k)?.levels.includes(v));
+  if (upgradeVat(db)) upgraded = true;
   if (startGL(fresh) || fresh || upgraded) save();
   // Every write runs as one transaction, like in the database: on any error the data goes back to how it was.
   // After the write, each changed document is posted to the ledger (the gl_doc_after trigger in the database).
@@ -361,6 +385,11 @@ export function createDemoBackend() {
     if (!(new Date(next.end_at) > new Date(next.start_at))) throw new Error('End must be after start');
     const c = find('customers', next.customer_id); const v = find('vehicles', next.vehicle_id);
     if (!c || !v) throw new Error('Pick a customer and a car');
+    if (next.price_includes_vat == null) {
+      next.price_includes_vat = prev ? prev.price_includes_vat
+        : (find('tariff_cards', next.tariff_card_id)?.price_includes_vat ?? v.price_includes_vat ?? db.settings.prices_include_vat ?? true);
+    }
+    next.price_includes_vat = !!next.price_includes_vat;
     if (c.blacklisted && (!prev || next.status === 'active')) throw new Error(`Customer ${c.full_name} is blacklisted`);
     if (v.status === 'retired') throw new Error(`Car ${v.plate_number} is retired`);
     if (['booked', 'active'].includes(next.status) && db.rentals.some((r) => r.id !== next.id && r.vehicle_id === next.vehicle_id &&
@@ -462,6 +491,11 @@ export function createDemoBackend() {
   };
 
   function beforeWrite(table, next, prev) {
+    if (['invoices', 'bills', 'expenses'].includes(table)) {
+      if (prev?.status === 'void' && table === 'invoices') throw new Error(`Invoice ${prev.ref} is void and cannot be changed`);
+      applyDocVat(table, next, prev, db.settings.vat_rate);
+    }
+    if (['vehicles', 'tariff_cards'].includes(table) && next.price_includes_vat == null) next.price_includes_vat = db.settings.prices_include_vat ?? true;
     if (table === 'rentals') rentalRules(next, prev);
     if (table === 'maintenance') maintenanceRules(next, prev);
     if (table === 'movements') movementRules(next, prev);
@@ -543,10 +577,39 @@ export function createDemoBackend() {
       const d = (x) => x.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
       const inv = { ...DEFAULTS.invoices, id: uuid(), ref: nextRef('INV-', 'invoice'), customer_id: list[0].customer_id, rental_id: list[0].rental_id, kind: 'fines',
         issued_on: new Date().toISOString().slice(0, 10), description: `${list.length} charge(s): ${[...new Set(list.map((f) => f.kind.replace('_', ' ')))].join(', ')}, ${d(times[0])} to ${d(times[times.length - 1])}`,
-        amount: amt, vat: round2(fee * db.settings.vat_rate / 100), created_by: meId(), created_at: new Date().toISOString() };
+        amount: amt, vat: round2(fee * db.settings.vat_rate / 100), vat_treatment: 'manual', vat_rate: +db.settings.vat_rate || 0, entered_amount: amt, taxable_amount: round2(fee),
+        created_by: meId(), created_at: new Date().toISOString() };
       db.invoices.unshift(inv); list.forEach((f) => { f.invoice_id = inv.id; }); log('invoices', inv, 'insert'); n++;
     }
     return n;
+  }
+  // Mirror of private.vat_apply(): applies the fix the VAT check suggests; false when there is nothing to fix.
+  function vatFix(source, id) {
+    if (!['admin', 'accountant'].includes(role)) throw new Error('Only an admin or accountant can correct VAT');
+    const x = vatCheckRows(db, db.settings.vat_rate).find((c) => c.source === source && c.id === id);
+    if (!x) throw new Error('Document not found in the VAT check');
+    if (!x.fix_mode) return false;
+    const rate = +db.settings.vat_rate || 5;
+    if (source === 'rental') {
+      const r = find('rentals', id); const before = r.total; const basis = r.price_includes_vat;
+      const gross = r.price_includes_vat ? +r.total : +r.subtotal;
+      if (+r.vat_rate === 0) r.vat_rate = rate;
+      r.price_includes_vat = true;
+      r.vat = round2(gross * r.vat_rate / (100 + +r.vat_rate)); r.subtotal = round2(gross - r.vat); r.total = gross;
+      db.rental_events.unshift({ id: db.seq.event++, rental_id: r.id, at: new Date().toISOString(), action: 'edited', actor: meId(), actor_name: meName(),
+        details: `VAT basis: ${basis ? 'price includes VAT' : 'VAT added on top'} → price includes VAT (total ${before} → ${r.total}) · VAT correction` });
+      log('rentals', r, 'update', ' · VAT correction');
+    } else {
+      const table = { invoice: 'invoices', bill: 'bills', expense: 'expenses' }[source];
+      const doc = find(table, id); const next = { ...doc, vat_treatment: 'inclusive', vat_rate: +doc.vat_rate || rate, entered_amount: x.new_total };
+      beforeWrite(table, next, doc);
+      if (table === 'invoices') {
+        const paid = db.allocations.filter((a) => a.invoice_id === id).reduce((s, a) => s + +a.amount, 0);
+        if (paid > 0 && round2(+next.amount + +next.vat) < paid) throw new Error(`Invoice ${doc.ref} has ${paid} paid: its total cannot be lower`);
+      }
+      Object.assign(doc, next); log(table, doc, 'update', ' · VAT correction');
+    }
+    return true;
   }
   function importFines(rows) {
     need('fines', 'write');
@@ -718,7 +781,7 @@ export function createDemoBackend() {
         }
         if (table === 'movements') { next.ref = nextRef('MV-', 'movement'); next.out_at ||= new Date().toISOString(); }
         beforeWrite(table, next, null);
-        for (const k of ['amount', 'daily_rate', 'cost', 'vat']) if (k in next && next[k] != null) next[k] = round2(next[k]);
+        for (const k of ['amount', 'daily_rate', 'cost', 'vat', 'entered_amount']) if (k in next && next[k] != null) next[k] = round2(next[k]);
         db[table].unshift(next);
         if (table === 'rentals') afterRental(next, null);
         log(table, next, 'insert'); save(); listener(table);
@@ -797,6 +860,12 @@ export function createDemoBackend() {
           if (!args.p_from || !args.p_to || args.p_to < args.p_from) throw new Error('Pick a valid period');
           const a = new Date(`${args.p_from}T00:00:00+04:00`); const b = new Date(new Date(`${args.p_to}T00:00:00+04:00`).getTime() + DAY);
           out = 0; for (const f of db.fines) if (f.kind === args.p_kind && !f.reconciled_at && new Date(f.occurred_at) >= a && new Date(f.occurred_at) < b) { f.reconciled_at = new Date().toISOString(); out++; }
+        } else if (name === 'vat_check') {
+          if (!['admin', 'manager', 'accountant'].includes(role)) throw new Error('Only an admin, manager or accountant can see the VAT check');
+          return vatCheckRows(db, db.settings.vat_rate).sort((a, b) => String(b.doc_date).localeCompare(String(a.doc_date)) || String(a.ref).localeCompare(String(b.ref)));
+        } else if (name === 'vat_fix') {
+          out = vatFix(args.p_source, args.p_id);
+          save(); listener({ rental: 'rentals', invoice: 'invoices', bill: 'bills', expense: 'expenses' }[args.p_source] || 'journals'); return out;
         } else if (name === 'replace_vehicle') return replaceVehicle(args);
         else if (name === 'check_out_in') return checkOutIn(args.payload || {});
         else throw new Error('Unknown action');

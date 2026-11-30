@@ -1,11 +1,12 @@
 // One definition per business object: its form fields and its list columns. The generic list view
 // (views/records.js) turns these into search, table, CSV export, create/edit/delete — the same way everywhere.
 // Optional hooks: toForm(row) → form values, fromForm(values, row) → row to save, editFields(row), filters, extraFilters.
-import { html } from './util.js';
+import { html, round2 } from './util.js';
 import { plate, carName, fmtDate, fmtDateTime, money, daysUntil, byId, num } from './util.js';
 import { badge, plateTag } from './ui.js';
 import { t } from './i18n.js';
-import { ACRISS, describeSipp, FUEL } from './rules.js';
+import { ACRISS, describeSipp, FUEL, VAT_TREATMENTS, VAT_LABEL, splitVat } from './rules.js';
+import { S } from './store.js';
 import { customerEntries, supplierEntries, employeeEntries, lastBalance } from './ledger.js';
 
 const carLabel = (v) => `${plate(v)} · ${carName(v)}`;
@@ -28,6 +29,40 @@ export const acctLabel = (a) => (a ? `${a.code} · ${a.name}` : '');
 const postable = (a) => a.active !== false && a.postable;
 export const isCashAcct = (a) => postable(a) && ['cash', 'bank'].includes(a.subtype);
 const isCostAcct = (a) => postable(a) && (a.type === 'expense' || a.subtype === 'fixed_asset');
+
+// ── VAT (v3.2) ──
+const companyInclusive = () => S.settings?.prices_include_vat !== false;
+// A car or tariff price: does it include VAT?
+const priceVatField = { key: 'price_includes_vat', label: 'Price includes VAT', type: 'checkbox', def: companyInclusive };
+export const vatBasis = (inclusive) => html`<small class="muted block">${t(inclusive === false ? '+ VAT' : 'incl. VAT')}</small>`;
+const SHORT = { inclusive: 'incl. VAT', exclusive: '+ VAT', none: 'No VAT', manual: '' };
+// Invoices, bills, expenses: how the amount relates to VAT. The database splits it (private.doc_vat_split).
+const docVatFields = (def, min = 0) => [
+  { key: 'vat_treatment', label: 'VAT', type: 'select', req: true, def, options: VAT_TREATMENTS.map((k) => [k, t(VAT_LABEL[k])]) },
+  { key: 'entered_amount', label: 'Amount', type: 'money', req: true, min,
+    help: '"Price includes VAT": the amount as charged, VAT is taken out of it. "VAT added on top" / "Amount and VAT typed separately": the amount before VAT.' },
+  { key: 'vat', label: 'VAT', type: 'money', show: (v) => v.vat_treatment === 'manual' },
+];
+const docToForm = (r) => ({ ...r, vat_treatment: r.vat_treatment || 'manual', entered_amount: r.entered_amount ?? r.amount });
+const docFromForm = (v) => {
+  const out = { ...v };
+  if (out.vat_treatment === 'manual') out.amount = out.entered_amount; else delete out.vat;
+  return out;
+};
+// Live preview of amount before VAT, VAT and total under the form (records.js calls onFormMount).
+export function vatPreview(w, row) {
+  const form = w.querySelector('form'); if (!form) return;
+  const box = document.createElement('div'); box.className = 'quote'; form.querySelector('.grid-form').after(box);
+  const draw = () => {
+    const tr = form.elements.vat_treatment?.value || 'manual'; const p = num(form.elements.entered_amount?.value);
+    const rate = num(row?.vat_rate ?? S.settings?.vat_rate ?? 5);
+    const s = tr === 'manual' ? { amount: round2(p), vat: round2(num(form.elements.vat?.value)) } : splitVat(p, tr, rate);
+    box.innerHTML = html`<div><span>${t('Before VAT')}</span><b>${money(s.amount)}</b></div><div><span>${t('VAT')}${tr === 'manual' ? '' : ` ${tr === 'none' ? 0 : rate}%`}</span><b>${money(s.vat)}</b></div>
+      <div class="big"><span>${t('Total')}</span><b>${money(round2(s.amount + s.vat))}</b></div>`.toString();
+  };
+  form.addEventListener('input', draw); form.addEventListener('change', draw); draw();
+}
+const docTotal = (r) => html`<b>${money(+r.amount + +r.vat)}</b>${+r.vat || r.vat_treatment === 'none' ? html`<small class="muted block">${+r.vat ? `${t('VAT')} ${money(r.vat)}` : ''}${SHORT[r.vat_treatment] ? ` · ${t(SHORT[r.vat_treatment])}` : ''}</small>` : ''}`;
 const currencyOpts = (data) => (data.currencies || []).filter((c) => c.active !== false).map((c) => [c.code, `${c.code} · ${c.name}`]);
 const fxFields = [
   { key: 'currency', label: 'Currency', type: 'select', req: true, def: () => 'AED', options: (d) => currencyOpts(d) },
@@ -75,7 +110,7 @@ export const RESOURCES = {
       { key: 'branch_id', label: 'Branch', type: 'ref', ref: 'branches', refLabel: (b) => b.name, refFilter: active },
       { key: 'tariff_group_id', label: 'Tariff group', type: 'ref', ref: 'tariff_groups', refLabel: (g) => g.name, refFilter: active },
       { key: 'daily_rate', label: 'Daily rate', type: 'money', req: true }, { key: 'weekly_rate', label: 'Weekly rate', type: 'money' },
-      { key: 'monthly_rate', label: 'Monthly rate', type: 'money' }, { key: 'odometer', label: 'Odometer', type: 'int', def: 0 },
+      { key: 'monthly_rate', label: 'Monthly rate', type: 'money' }, priceVatField, { key: 'odometer', label: 'Odometer', type: 'int', def: 0 },
       { key: 'insurance_expiry', label: 'Insurance expiry', type: 'date' }, { key: 'registration_expiry', label: 'Registration expiry', type: 'date' },
       { key: 'service_interval_km', label: 'Service every (km)', type: 'int', max: 100000, help: 'Empty = the default from Settings.' },
       { key: 'last_service_km', label: 'Last service at (km)', type: 'int' }, { key: 'next_service_date', label: 'Next service date', type: 'date' },
@@ -95,7 +130,7 @@ export const RESOURCES = {
       { label: 'Plate', cell: (r) => plateTag(r), csv: plate },
       { label: 'Car', cell: (r) => html`<b>${carName(r)}</b><small class="muted block">${r.year || ''} · ${t(r.category)}${r.sipp_code ? html` · <span class="mono" title="${describeSipp(r.sipp_code)}">${r.sipp_code}</span>` : ''}</small>`, csv: carName },
       { label: 'Branch', cell: (r, x) => nameOf(x.data.branches, r.branch_id) || '—', csv: (r, x) => nameOf(x.data.branches, r.branch_id) },
-      { label: 'Daily rate', cell: (r) => money(r.daily_rate), cls: 'num', key: 'daily_rate' },
+      { label: 'Daily rate', cell: (r) => html`${money(r.daily_rate)}${vatBasis(r.price_includes_vat)}`, cls: 'num', key: 'daily_rate' },
       { label: 'Odometer', cell: (r, x) => html`${(+r.odometer || 0).toLocaleString()} km${serviceDue(r, x.settings) ? html`<small class="block">${badge('maintenance', t('Service due'))}</small>` : ''}`, cls: 'num', key: 'odometer' },
       { label: 'Insurance expiry', cell: (r) => expiry(r.insurance_expiry), key: 'insurance_expiry' },
       { label: 'Registration expiry', cell: (r) => expiry(r.registration_expiry), key: 'registration_expiry' },
@@ -232,18 +267,19 @@ export const RESOURCES = {
       { key: 'spent_on', label: 'Date', type: 'date', req: true, def: () => new Date().toISOString() },
       { key: 'category', label: 'Category', type: 'select', req: true, def: 'other', options: ['fuel', 'salary', 'rent', 'utilities', 'insurance', 'registration', 'marketing', 'office', 'other'] },
       { key: 'description', label: 'Description', max: 300, span: true },
-      { key: 'amount', label: 'Amount', type: 'money', req: true, min: 0.01 }, { key: 'vat', label: 'VAT', type: 'money' },
+      ...docVatFields(() => (companyInclusive() ? 'inclusive' : 'exclusive'), 0.01),
       { key: 'method', label: 'Method', type: 'select', req: true, def: 'cash', options: PAYMENT_METHODS },
       { key: 'vehicle_id', label: 'Car', type: 'ref', ref: 'vehicles', refLabel: carLabel },
       { key: 'account_id', label: 'Expense account', type: 'ref', ref: 'accounts', refLabel: acctLabel, refFilter: isCostAcct, help: 'Leave empty to use the account for the category.' },
       cashField('Paid from'),
     ],
+    toForm: docToForm, fromForm: docFromForm, onFormMount: vatPreview,
     columns: [
       { label: 'Date', cell: (r) => fmtDate(r.spent_on), key: 'spent_on' },
       { label: 'Category', cell: (r) => html`<b>${t(r.category)}</b><small class="muted block">${r.description}</small>`, key: 'category' },
       { label: 'Car', cell: (r, x) => (r.vehicle_id ? plateTag(x.vehicles[r.vehicle_id]) : '—'), csv: (r, x) => plate(x.vehicles[r.vehicle_id]) },
       { label: 'Method', cell: (r) => t(r.method), key: 'method' },
-      { label: 'Amount', cell: (r) => html`<b>${money(+r.amount + +r.vat)}</b>${+r.vat ? html`<small class="muted block">${t('VAT')} ${money(r.vat)}</small>` : ''}`, cls: 'num', csv: (r) => +r.amount + +r.vat },
+      { label: 'Amount', cell: docTotal, cls: 'num', csv: (r) => +r.amount + +r.vat },
     ],
   },
 
@@ -356,7 +392,7 @@ export const RESOURCES = {
       { key: 'customer_id', label: 'Allocated to customer', type: 'ref', ref: 'customers', refLabel: (c) => `${c.code} · ${c.full_name}`, help: 'Leave empty for the standard (walk-in) price of the group.' },
       { key: 'valid_from', label: 'Valid from', type: 'date', req: true, def: () => new Date().toISOString() }, { key: 'valid_to', label: 'Valid to', type: 'date' },
       { key: 'daily_rate', label: 'Daily rate', type: 'money', req: true }, { key: 'weekly_rate', label: 'Weekly rate', type: 'money' },
-      { key: 'monthly_rate', label: 'Monthly rate', type: 'money' },
+      { key: 'monthly_rate', label: 'Monthly rate', type: 'money' }, priceVatField,
       { key: 'km_per_day', label: 'Km allowed per day', type: 'int', max: 10000, def: 0, help: '0 = unlimited.' },
       { key: 'extra_km_rate', label: 'Extra km rate', type: 'money' },
       { key: 'active', label: 'Active', type: 'checkbox', def: true }, { key: 'notes', label: 'Notes', type: 'textarea', span: true },
@@ -365,7 +401,7 @@ export const RESOURCES = {
       { label: 'Name', cell: (r, x) => html`<b>${r.name}</b><small class="muted block">${nameOf(x.data.tariff_groups, r.tariff_group_id)}</small>`, key: 'name' },
       { label: 'Allocated to', cell: (r, x) => (r.customer_id ? html`${badge('credit', t('Corporate'))} ${x.customers[r.customer_id]?.full_name}` : badge('cash', t('Standard'))), csv: (r, x) => x.customers[r.customer_id]?.full_name || 'standard' },
       { label: 'Valid', cell: (r) => html`${fmtDate(r.valid_from)} → ${r.valid_to ? fmtDate(r.valid_to) : '∞'}`, csv: (r) => `${r.valid_from} - ${r.valid_to || ''}` },
-      { label: 'Daily rate', cell: (r) => html`<b>${money(r.daily_rate)}</b><small class="muted block">${+r.weekly_rate ? `${money(r.weekly_rate)}/wk` : ''} ${+r.monthly_rate ? `${money(r.monthly_rate)}/mo` : ''}</small>`, cls: 'num', key: 'daily_rate' },
+      { label: 'Daily rate', cell: (r) => html`<b>${money(r.daily_rate)}</b><small class="muted block">${+r.weekly_rate ? `${money(r.weekly_rate)}/wk` : ''} ${+r.monthly_rate ? `${money(r.monthly_rate)}/mo` : ''}</small>${vatBasis(r.price_includes_vat)}`, cls: 'num', key: 'daily_rate' },
       { label: 'Km', cell: (r) => (+r.km_per_day ? html`${r.km_per_day}/d<small class="muted block">+${money(r.extra_km_rate)}/km</small>` : t('Unlimited')), csv: (r) => r.km_per_day },
       { label: 'Status', cell: (r) => yesNo(r.active), csv: (r) => (r.active === false ? 'inactive' : 'active') },
     ],
@@ -413,14 +449,15 @@ export const RESOURCES = {
       { key: 'kind', label: 'Kind', type: 'select', req: true, def: 'other', options: ['fines', 'damage', 'fuel', 'rental', 'other'] },
       { key: 'issued_on', label: 'Date', type: 'date', req: true, def: () => new Date().toISOString() }, { key: 'due_on', label: 'Due on', type: 'date' },
       { key: 'description', label: 'Description', max: 300, span: true },
-      { key: 'amount', label: 'Amount (excl. VAT)', type: 'money', req: true }, { key: 'vat', label: 'VAT', type: 'money' },
+      ...docVatFields(() => (companyInclusive() ? 'inclusive' : 'exclusive')),
     ],
+    toForm: docToForm, fromForm: docFromForm, onFormMount: vatPreview,
     columns: [
       { label: 'Reference', cell: (r) => html`<b class="mono">${r.ref}</b>`, key: 'ref' },
       { label: 'Date', cell: (r) => html`${fmtDate(r.issued_on)}${r.due_on ? html`<small class="muted block">${t('Due on')} ${fmtDate(r.due_on)}</small>` : ''}`, key: 'issued_on' },
       { label: 'Customer', cell: (r, x) => html`${x.customers[r.customer_id]?.full_name || '—'}${r.rental_id ? html`<small class="block"><a class="mono" href="#/rentals?open=${r.rental_id}">${x.rentals[r.rental_id]?.ref}</a></small>` : ''}`, csv: (r, x) => x.customers[r.customer_id]?.full_name },
       { label: 'Kind', cell: (r) => html`<b>${t(r.kind)}</b><small class="muted block">${r.description}</small>`, key: 'kind' },
-      { label: 'Total', cell: (r) => html`<b>${money(+r.amount + +r.vat)}</b>${+r.vat ? html`<small class="muted block">${t('VAT')} ${money(r.vat)}</small>` : ''}`, cls: 'num', csv: (r) => +r.amount + +r.vat },
+      { label: 'Total', cell: docTotal, cls: 'num', csv: (r) => +r.amount + +r.vat },
       { label: 'Status', cell: (r) => badge(r.status), key: 'status' },
     ],
   },
@@ -435,18 +472,19 @@ export const RESOURCES = {
       { key: 'bill_date', label: 'Date', type: 'date', req: true, def: () => new Date().toISOString() }, { key: 'due_date', label: 'Due on', type: 'date' },
       { key: 'category', label: 'Category', type: 'select', req: true, def: 'maintenance', options: ['maintenance', 'parts', 'tyres', 'insurance', 'registration', 'leasing', 'fuel', 'rent', 'utilities', 'marketing', 'office', 'other'] },
       { key: 'description', label: 'Description', max: 300, span: true },
-      { key: 'amount', label: 'Amount (excl. VAT)', type: 'money', req: true }, { key: 'vat', label: 'VAT', type: 'money' },
+      ...docVatFields('exclusive'),
       { key: 'vehicle_id', label: 'Car', type: 'ref', ref: 'vehicles', refLabel: carLabel },
       { key: 'maintenance_id', label: 'Garage job', type: 'ref', ref: 'maintenance', refLabel: (m) => `${fmtDate(m.opened_on)} · ${t(m.kind)} · ${m.description}`.slice(0, 80) },
       { key: 'account_id', label: 'Expense account', type: 'ref', ref: 'accounts', refLabel: acctLabel, refFilter: isCostAcct, help: 'Leave empty to use the account for the category.' },
     ],
     editFields: () => [...RESOURCES.bills.fields, { key: 'status', label: 'Status', type: 'select', req: true, options: ['open', 'void'] }],
+    toForm: docToForm, fromForm: docFromForm, onFormMount: vatPreview,
     columns: [
       { label: 'Reference', cell: (r) => html`<b class="mono">${r.ref}</b><small class="muted block">${r.bill_no}</small>`, key: 'ref' },
       { label: 'Date', cell: (r) => html`${fmtDate(r.bill_date)}${r.due_date ? html`<small class="muted block">${t('Due on')} ${fmtDate(r.due_date)}</small>` : ''}`, key: 'bill_date' },
       { label: 'Supplier', cell: (r, x) => html`<b>${nameOf(x.data.suppliers, r.supplier_id)}</b><small class="muted block">${t(r.category)} · ${r.description}</small>`, csv: (r, x) => nameOf(x.data.suppliers, r.supplier_id) },
       { label: 'Car', cell: (r, x) => (r.vehicle_id ? plateTag(x.vehicles[r.vehicle_id]) : '—'), csv: (r, x) => plate(x.vehicles[r.vehicle_id]) },
-      { label: 'Total', cell: (r) => html`<b>${money(+r.amount + +r.vat)}</b>${+r.vat ? html`<small class="muted block">${t('VAT')} ${money(r.vat)}</small>` : ''}`, cls: 'num', csv: (r) => +r.amount + +r.vat },
+      { label: 'Total', cell: docTotal, cls: 'num', csv: (r) => +r.amount + +r.vat },
       { label: 'Paid', cell: (r, x) => { const b = (x.data.bill_balances || []).find((y) => y.bill_id === r.id); return b ? html`${payStatus(b.pay_status)}${b.outstanding > 0 ? html`<small class="muted block">${t('Outstanding')} ${money(b.outstanding)}</small>` : ''}` : badge(r.status); },
         csv: (r, x) => (x.data.bill_balances || []).find((y) => y.bill_id === r.id)?.outstanding },
     ],

@@ -1,5 +1,11 @@
 -- Behaviour + security tests. Run after the migrations; every block raises on failure.
 \set ON_ERROR_STOP 1
+-- 01..06 were written for prices with VAT added on top; 07_vat_inclusive.sql covers VAT-inclusive prices.
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'settings' and column_name = 'prices_include_vat') then
+    update public.settings set prices_include_vat = false; update public.vehicles set price_includes_vat = false;
+  end if;
+end $$;
 insert into auth.users (id, email) values
  ('00000000-0000-0000-0000-00000000000a','admin@x.test'),
  ('00000000-0000-0000-0000-00000000000b','agent@x.test'),

@@ -152,6 +152,7 @@ const SETTINGS_FIELDS = [
   { key: 'company_address', label: 'Address', max: 200, span: true }, { key: 'trn', label: 'TRN', max: 20 },
   { key: 'currency', label: 'Currency', type: 'select', req: true, options: ['AED', 'SAR', 'QAR', 'OMR', 'KWD', 'BHD', 'USD', 'EUR'] },
   { key: 'vat_rate', label: 'VAT %', type: 'number', req: true, max: 100 }, { key: 'salik_fee', label: 'Salik admin fee', type: 'money', req: true },
+  { key: 'prices_include_vat', label: 'Car prices include VAT (default for new cars, tariff cards, invoices and expenses)', type: 'checkbox', span: true },
   { key: 'fine_fee_pct', label: 'Fine admin fee %', type: 'number', req: true, max: 100 },
   { key: 'company_email', label: 'Email', type: 'email', max: 120 }, { key: 'company_website', label: 'Website', max: 120 },
   { key: 'trade_license', label: 'Trade licence no.', max: 40 }, { key: 'default_deposit', label: 'Default deposit', type: 'money' },

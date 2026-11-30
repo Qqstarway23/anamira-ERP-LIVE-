@@ -10,6 +10,8 @@ import { BUCKETS } from '../ledger.js';
 import { agingRows, openStatement } from './accounts.js';
 import { printDoc, exportCsv } from './doc.js';
 import { S, reload } from '../store.js';
+// The daily rate before VAT (an agreement priced VAT-inclusive has the VAT inside its rate).
+const netRate = (r) => (r.price_includes_vat ? num(r.daily_rate) * 100 / (100 + num(r.vat_rate)) : num(r.daily_rate));
 
 const DAY = 86400000;
 const dayStart = (d) => new Date(`${d}T00:00:00`);
@@ -177,7 +179,7 @@ const REPORTS = {
     label: 'Estimated revenue by car', icon: 'car-front',
     build(p) {
       const a = dayStart(p.from); const b = dayEnd(p.to);
-      const est = (r) => round2(num(r.daily_rate) * overlapMs(new Date(r.start_at), r.status === 'returned' ? new Date(r.returned_at) : new Date(Math.max(+new Date(r.end_at), r.status === 'active' ? Date.now() : 0)), a, b) / DAY);
+      const est = (r) => round2(netRate(r) * overlapMs(new Date(r.start_at), r.status === 'returned' ? new Date(r.returned_at) : new Date(Math.max(+new Date(r.end_at), r.status === 'active' ? Date.now() : 0)), a, b) / DAY);
       const rows = fleet().map((v) => {
         const rs = S.data.rentals.filter((r) => r.vehicle_id === v.id && ['booked', 'active', 'returned'].includes(r.status));
         const earned = round2(sum(rs.filter((r) => r.status === 'returned'), est)); const running = round2(sum(rs.filter((r) => r.status === 'active'), est)); const booked = round2(sum(rs.filter((r) => r.status === 'booked'), est));
@@ -196,7 +198,7 @@ const REPORTS = {
       const rows = S.data.rentals.filter((r) => ['booked', 'active', 'returned'].includes(r.status)).map((r) => {
         const end = r.status === 'returned' ? new Date(r.returned_at) : new Date(Math.max(+new Date(r.end_at), r.status === 'active' ? Date.now() : 0));
         const ms = overlapMs(new Date(r.start_at), end, a, b);
-        return { r, days: round2(ms / DAY), est: round2(num(r.daily_rate) * ms / DAY) };
+        return { r, days: round2(ms / DAY), est: round2(netRate(r) * ms / DAY) };
       }).filter((q) => q.days > 0).sort((q, w) => new Date(w.r.start_at) - new Date(q.r.start_at));
       return { rows, total: sum(rows, 'est'), cols: [
         { label: 'Reference', cell: (q) => html`<a class="mono" href="#/rentals?open=${q.r.id}">${q.r.ref}</a>`, csv: (q) => q.r.ref }, { label: 'Status', cell: (q) => badge(q.r.status), csv: (q) => q.r.status },

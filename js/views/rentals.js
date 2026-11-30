@@ -30,12 +30,13 @@ function rentalForm(row, prefill = {}) {
   const now = new Date(); now.setMinutes(0, 0, 0); now.setHours(now.getHours() + 1);
   const home = S.me?.branch_id || S.data.branches.find((b) => b.active !== false)?.id || null;
   const r = row || { start_at: now.toISOString(), end_at: new Date(now.getTime() + 3 * 86400000).toISOString(), vat_rate: S.settings?.vat_rate ?? 5, deposit: S.settings?.default_deposit ?? 1000, fuel_out: 'full', status: 'booked', extras: 0, discount: 0,
-    branch_out_id: home, branch_in_id: home, km_per_day: 0, extra_km_rate: 0, ...prefill };
+    branch_out_id: home, branch_in_id: home, km_per_day: 0, extra_km_rate: 0, price_includes_vat: S.settings?.prices_include_vat !== false, ...prefill };
   let fields = [
     { key: 'customer_id', label: 'Customer', type: 'ref', ref: 'customers', req: true, refLabel: (c) => `${c.full_name}${c.phone ? ' · ' + c.phone : ''}${c.blacklisted ? ' ⛔' : ''}`, refFilter: (c) => !c.blacklisted },
     { key: 'start_at', label: 'Start', type: 'datetime', req: true }, { key: 'end_at', label: 'End', type: 'datetime', req: true },
-    { key: 'vehicle_id', label: 'Car', type: 'ref', ref: 'vehicles', req: true, refLabel: (v) => `${carLabel(v)} · ${money(v.daily_rate)}`, refFilter: (v) => v.status !== 'retired' },
+    { key: 'vehicle_id', label: 'Car', type: 'ref', ref: 'vehicles', req: true, refLabel: (v) => `${carLabel(v)} · ${money(v.daily_rate)} ${t(v.price_includes_vat === false ? '+ VAT' : 'incl. VAT')}`, refFilter: (v) => v.status !== 'retired' },
     { key: 'daily_rate', label: 'Daily rate', type: 'money', req: true }, { key: 'extras', label: 'Extras', type: 'money' },
+    { key: 'price_includes_vat', label: 'Price includes VAT', type: 'checkbox' },
     { key: 'discount', label: 'Discount', type: 'money' }, { key: 'vat_rate', label: 'VAT %', type: 'number', max: 100 },
     { key: 'deposit', label: 'Deposit', type: 'money' }, { key: 'fuel_out', label: 'Fuel out', type: 'select', req: true, options: FUEL },
     { key: 'km_per_day', label: 'Km allowed per day', type: 'int', max: 10000, help: '0 = unlimited.' }, { key: 'extra_km_rate', label: 'Extra km rate', type: 'money' },
@@ -65,6 +66,8 @@ function rentalForm(row, prefill = {}) {
     const car = S.data.vehicles.find((c) => c.id === (v.vehicle_id || row?.vehicle_id)); if (!car) return;
     card = pickTariff(S.data.tariff_cards, car, v.customer_id || row?.customer_id, v.start_at);
     form.elements.daily_rate.value = suggestDailyRate(car, v.start_at, v.end_at, card);
+    // the agreement takes the price's VAT basis: the tariff card's, else the car's
+    form.elements.price_includes_vat.checked = (card ? card.price_includes_vat : car.price_includes_vat) !== false;
     if (form.elements.km_per_day) { form.elements.km_per_day.value = card ? card.km_per_day : 0; form.elements.extra_km_rate.value = card ? card.extra_km_rate : 0; }
   };
   if (isNew && prefill.vehicle_id) applyTariff(readForm(form, fields));
@@ -77,8 +80,9 @@ function rentalForm(row, prefill = {}) {
     const owed = cust ? lastBalance(customerEntries(cust.id, S.data)) : 0;
     const over = cust && cust.account_type === 'credit' && num(cust.credit_limit) > 0 && owed + p.total - (row ? num(row.total) : 0) > num(cust.credit_limit);
     $('[data-quote]', w).innerHTML = html`
-      <div><span>${t('Days')}</span><b>${p.days}</b></div><div><span>${t('Subtotal')}</span><b>${money(p.subtotal)}</b></div>
-      <div><span>${t('VAT')}</span><b>${money(p.vat)}</b></div><div class="big"><span>${t('Total')}</span><b>${money(p.total)}</b></div>
+      <div><span>${t('Days')}</span><b>${p.days}</b></div><div><span>${t('Before VAT')}</span><b>${money(p.subtotal)}</b></div>
+      <div><span>${t('VAT')} ${num(v.vat_rate ?? r.vat_rate)}%</span><b>${money(p.vat)}</b></div><div class="big"><span>${t('Total')}</span><b>${money(p.total)}</b></div>
+      <div class="wide"><span>${icon('receipt')} ${t(v.price_includes_vat ? 'The price includes VAT' : 'VAT is added on top of the price')}</span></div>
       ${card ? html`<div class="wide"><span>${icon('tag')} ${t('Tariff card')}</span><b>${card.name}${card.customer_id ? ` · ${t('Corporate')}` : ''}</b></div>` : ''}
       ${cust && owed > 0.009 ? html`<div class="wide"><span>${t('Customer already owes')}</span><b class="neg">${money(owed)}</b></div>` : ''}
       ${over ? html`<div class="wide warn">${icon('triangle-alert')} ${t('Over credit limit')} (${money(cust.credit_limit)})</div>` : ''}`.toString();
@@ -220,7 +224,7 @@ function detail(r) {
         ${r.driver_name ? html`<p class="muted">${t('Additional driver')}: ${r.driver_name} ${r.driver_license ? `· ${r.driver_license}` : ''}</p>` : ''}</section>
       <section><h3>${icon('calendar')} ${t('Days')}</h3><p>${fmtDateTime(r.start_at)} → ${fmtDateTime(r.end_at)}</p>
         ${r.returned_at ? html`<p class="muted">${t('returned')}: ${fmtDateTime(r.returned_at)}</p>` : ''}<p><b>${r.days}</b> × ${money(r.daily_rate)}</p></section>
-      <section class="money-box"><div><span>${t('Subtotal')}</span><b>${money(r.subtotal)}</b></div><div><span>${t('VAT')}</span><b>${money(r.vat)}</b></div>
+      <section class="money-box"><div><span>${t('Before VAT')}</span><b>${money(r.subtotal)}</b></div><div><span>${t('VAT')} ${num(r.vat_rate)}% · ${t(r.price_includes_vat ? 'incl. VAT' : '+ VAT')}</span><b>${money(r.vat)}</b></div>
         ${num(r.extra_km_charge) ? html`<div><span>${t('Extra km')}</span><b>${money(r.extra_km_charge)}</b></div>` : ''}
         <div><span>${t('Total')}</span><b>${money(r.total)}</b></div>${num(b.invoiced) ? html`<div><span>${t('Invoiced')}</span><b>${money(b.invoiced)}</b></div>` : ''}<div><span>${t('Paid')}</span><b>${money(b.paid)}</b></div>
         <div class="big"><span>${t('Balance')}</span><b class="${num(b.balance) > 0 ? 'neg' : 'pos'}">${money(b.balance)}</b></div>
@@ -287,10 +291,11 @@ function printContract(r) {
     ${r.driver_name ? html`<p><b>Additional driver · سائق إضافي:</b> ${r.driver_name}${r.driver_license ? ` · Licence ${r.driver_license}` : ''}${r.driver_phone ? ` · ${r.driver_phone}` : ''}</p>` : ''}
     <p>Pick-up ${nameOf(S.data.branches, r.branch_out_id) || '—'} · Return ${nameOf(S.data.branches, r.branch_in_id) || '—'}</p>
     <table><tr><th>From</th><td>${fmtDateTime(r.start_at)}</td><th>To</th><td>${fmtDateTime(r.end_at)}</td></tr>
-      <tr><th>Days</th><td>${r.days}</td><th>Daily rate</th><td>${money(r.daily_rate)}</td></tr>
+      <tr><th>Days</th><td>${r.days}</td><th>Daily rate</th><td>${money(r.daily_rate)}${r.price_includes_vat ? ' incl. VAT' : ' + VAT'}</td></tr>
       <tr><th>Extras</th><td>${money(r.extras)}</td><th>Discount</th><td>${money(r.discount)}</td></tr>
       ${num(r.extra_km_charge) ? html`<tr><th>Extra km</th><td colspan="3">${money(r.extra_km_charge)}</td></tr>` : ''}
-      <tr><th>VAT ${r.vat_rate}%</th><td>${money(r.vat)}</td><th>Total</th><td><b>${money(r.total)}</b></td></tr>
+      <tr><th>Amount before VAT</th><td>${money(r.subtotal)}</td><th>VAT ${num(r.vat_rate)}%${r.price_includes_vat ? ' (included)' : ''}</th><td>${money(r.vat)}</td></tr>
+      <tr><th>Total</th><td colspan="3"><b>${money(r.total)}</b></td></tr>
       ${num(b.invoiced) ? html`<tr><th>Invoiced (fines etc.)</th><td colspan="3">${money(b.invoiced)}</td></tr>` : ''}
       <tr><th>Paid</th><td>${money(b.paid)}</td><th>Balance</th><td><b>${money(b.balance)}</b></td></tr>
       <tr><th>Deposit</th><td colspan="3">${money(r.deposit)}</td></tr></table>

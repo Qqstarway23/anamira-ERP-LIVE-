@@ -20,12 +20,89 @@ export function extraKmCharge(r, days, priorKm = 0) {
   return round2(Math.max(0, driven - num(r.km_per_day) * days) * num(r.extra_km_rate));
 }
 
+// gross = days × daily rate + extras + extra km − discount, all on the agreement's VAT basis.
+// VAT on top: subtotal = gross, total = gross + VAT. Price includes VAT: total = gross, VAT = gross × r / (100 + r).
 export function priceRental(r, { priorKm = 0, withKm = r.status === 'returned' } = {}) {
   const days = billedDays(r.start_at, r.end_at, r.returned_at);
   const km = withKm ? extraKmCharge(r, days, priorKm) : 0;
-  const subtotal = round2(days * num(r.daily_rate) + num(r.extras) + km - num(r.discount));
-  const vat = round2(subtotal * num(r.vat_rate) / 100);
+  const gross = round2(days * num(r.daily_rate) + num(r.extras) + km - num(r.discount));
+  const { amount: subtotal, vat } = splitVat(gross, r.price_includes_vat ? 'inclusive' : 'exclusive', r.vat_rate);
   return { days, extra_km_charge: km, subtotal, vat, total: round2(subtotal + vat) };
+}
+
+// ── VAT (mirrors private.doc_vat_split and private.vat_check_rows in 20261201000001_vat_inclusive.sql) ──
+export const VAT_TREATMENTS = ['inclusive', 'exclusive', 'none', 'manual'];
+export const VAT_LABEL = { inclusive: 'Price includes VAT', exclusive: 'VAT added on top', none: 'No VAT', manual: 'Amount and VAT typed separately' };
+// Split an entered amount: returns the amount before VAT and the VAT.
+export function splitVat(entered, treatment, rate) {
+  const p = round2(num(entered)); const r = num(rate);
+  if (treatment === 'none') return { amount: p, vat: 0 };
+  if (treatment === 'inclusive') { const vat = round2(p * r / (100 + r)); return { amount: round2(p - vat), vat }; }
+  return { amount: p, vat: round2(p * r / 100) };
+}
+// Invoices, bills, expenses: fill amount, VAT and taxable part from the entered amount and the treatment.
+export function applyDocVat(table, next, prev, companyRate) {
+  next.vat_treatment ||= 'manual';
+  if (next.vat_rate == null || next.vat_rate === '') next.vat_rate = num(companyRate);
+  next.vat_rate = num(next.vat_rate);
+  const same = (a, b) => String(a ?? '') === String(b ?? '');
+  if (prev && next.vat_treatment !== 'manual' && (!same(next.amount, prev.amount) || !same(next.vat, prev.vat))
+      && same(next.entered_amount, prev.entered_amount) && same(next.vat_treatment, prev.vat_treatment) && same(next.vat_rate, prev.vat_rate)) next.vat_treatment = 'manual';
+  if (next.vat_treatment === 'manual') { next.vat = round2(num(next.vat)); next.amount = round2(num(next.amount)); next.entered_amount = next.amount; }
+  else {
+    const p = next.entered_amount ?? (prev ? prev.entered_amount : null) ?? next.amount;
+    if (p == null || p === '') throw new Error('Enter the amount');
+    next.entered_amount = round2(num(p));
+    Object.assign(next, splitVat(next.entered_amount, next.vat_treatment, next.vat_rate));
+  }
+  if (table === 'invoices') {
+    const t = num(next.taxable_amount);
+    next.taxable_amount = num(next.vat) === 0 ? 0 : next.vat_treatment !== 'manual' || next.kind !== 'fines' || t <= 0 || t > num(next.amount) ? num(next.amount) : t;
+  }
+  return next;
+}
+// The VAT check: every rental, open invoice, open bill and expense with its VAT treatment and any issue.
+export function vatCheckRows(d, companyRate = 5) {
+  const near = (a, b) => Math.abs(round2(a) - round2(b)) <= 0.01;
+  const inside = (gross, r) => round2(gross * r / (100 + r));
+  const out = [];
+  for (const x of d.rentals.filter((k) => k.status !== 'cancelled')) {
+    const rate = num(x.vat_rate); const fixRate = rate === 0 ? num(companyRate) : rate;
+    const gross = x.price_includes_vat ? num(x.total) : num(x.subtotal);
+    const want = x.price_includes_vat ? inside(gross, rate) : round2(gross * rate / 100);
+    const v = d.vehicles.find((y) => y.id === x.vehicle_id); const c = d.tariff_cards?.find((y) => y.id === x.tariff_card_id);
+    const listed = (src) => src && src.price_includes_vat && [num(src.daily_rate), round2(num(src.weekly_rate) / 7), round2(num(src.monthly_rate) / 30)].includes(num(x.daily_rate));
+    const onTop = rate > 0 && !x.price_includes_vat && num(x.daily_rate) > 0 && (listed(v) || listed(c));
+    const row = { source: 'rental', id: x.id, ref: x.ref, doc_date: String(x.start_at).slice(0, 10), party: d.customers.find((y) => y.id === x.customer_id)?.full_name || '',
+      status: x.status, treatment: rate === 0 || (num(x.vat) === 0 && num(x.subtotal) > 0) ? 'none' : x.price_includes_vat ? 'inclusive' : 'exclusive',
+      vat_rate: rate, net: num(x.subtotal), vat: num(x.vat), total: num(x.total), issue: null, severity: null, message: null, fix_mode: null, new_net: null, new_vat: null, new_total: null };
+    if (!near(num(x.vat), want) || !near(num(x.total), num(x.subtotal) + num(x.vat))) Object.assign(row, { issue: 'vat_mismatch', severity: 'error', message: `VAT ${num(x.vat).toFixed(2)} does not match the agreement (should be ${want.toFixed(2)})` });
+    else if (onTop) Object.assign(row, { issue: 'vat_on_top_of_inclusive', severity: 'error', message: `The daily rate ${num(x.daily_rate).toFixed(2)} is a VAT-inclusive price, but ${rate}% VAT was added on top: the customer is charged ${num(x.total).toFixed(2)} instead of ${num(x.subtotal).toFixed(2)}` });
+    else if (rate === 0 && num(x.subtotal) > 0) Object.assign(row, { issue: 'no_vat', severity: 'check', message: `No VAT on this agreement. If the price included VAT, the total ${num(x.total).toFixed(2)} holds ${inside(gross, fixRate).toFixed(2)} VAT` });
+    if (['vat_on_top_of_inclusive', 'no_vat'].includes(row.issue)) Object.assign(row, { fix_mode: 'inclusive', new_vat: inside(gross, fixRate), new_net: round2(gross - inside(gross, fixRate)), new_total: gross });
+    out.push(row);
+  }
+  const docs = [
+    ...(d.invoices || []).filter((i) => i.status === 'open').map((i) => ({ source: 'invoice', x: i, ref: i.ref, date: i.issued_on, party: d.customers.find((y) => y.id === i.customer_id)?.full_name || '', status: i.status, taxable: num(i.taxable_amount ?? i.amount), kind: i.kind })),
+    ...(d.bills || []).filter((b) => b.status === 'open').map((b) => ({ source: 'bill', x: b, ref: `${b.ref}${b.bill_no ? ` / ${b.bill_no}` : ''}`, date: b.bill_date, party: d.suppliers?.find((y) => y.id === b.supplier_id)?.name || '', status: b.status, taxable: num(b.amount), kind: b.category })),
+    ...(d.expenses || []).map((e) => ({ source: 'expense', x: e, ref: `EXP ${e.category}`, date: e.spent_on, party: e.description || '', status: 'posted', taxable: num(e.amount), kind: e.category })),
+  ];
+  for (const k of docs) {
+    const x = k.x; const amt = num(x.amount); const vat = num(x.vat); const r0 = num(x.vat_rate) || num(companyRate); const tr = x.vat_treatment || 'manual';
+    const row = { source: k.source, id: x.id, ref: k.ref, doc_date: k.date, party: k.party, status: k.status, treatment: tr, vat_rate: num(x.vat_rate), net: amt, vat, total: round2(amt + vat),
+      issue: null, severity: null, message: null, fix_mode: null, new_net: null, new_vat: null, new_total: null };
+    if (tr === 'manual' && vat > 0 && k.kind !== 'fines' && near(vat, inside(amt, r0)) && !near(vat, amt * r0 / 100)) {
+      Object.assign(row, { issue: 'vat_counted_twice', severity: 'error', message: `VAT ${vat.toFixed(2)} is the VAT inside ${amt.toFixed(2)}, but ${amt.toFixed(2)} is still entered as the amount before VAT: the total ${round2(amt + vat).toFixed(2)} counts the VAT twice (should be ${amt.toFixed(2)})`,
+        fix_mode: 'inclusive', new_net: round2(amt - vat), new_vat: vat, new_total: amt });
+    } else if (tr === 'manual' && vat > 0 && !near(vat, k.taxable * r0 / 100)) {
+      Object.assign(row, { issue: 'vat_not_standard', severity: 'check', message: `VAT ${vat.toFixed(2)} is not ${r0}% of ${k.taxable.toFixed(2)} (that would be ${round2(k.taxable * r0 / 100).toFixed(2)})` });
+    } else if (k.source === 'invoice' && ['damage', 'fuel', 'rental', 'other'].includes(k.kind) && vat === 0 && amt > 0 && tr === 'manual') {
+      Object.assign(row, { issue: 'no_vat', severity: 'check', message: `No VAT on this ${k.kind} invoice. If the amount included VAT, ${inside(amt, r0).toFixed(2)} of it is VAT`,
+        fix_mode: 'inclusive', new_net: round2(amt - inside(amt, r0)), new_vat: inside(amt, r0), new_total: amt });
+    }
+    out.push(row);
+  }
+  return out;
 }
 
 const inRange = (card, at) => {
