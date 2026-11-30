@@ -368,3 +368,21 @@ ul.cl { list-style: none; padding: 0; margin: 0; columns: 2; font-size: .85rem; 
   .contract .lh-bar { width: 14pt; border-radius: 0 7pt 0 0; background: linear-gradient(#f0975f 0 30%, #1e2228 30% 100%); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .contract .lh-foot p { display: flex; flex-wrap: wrap; gap: 2pt 14pt; margin: 0; padding: 3pt 0; border-top: 1px solid #bbb; flex: 1; }
 }
+
+/* ── Accounting (v3) ── */
+.strike { text-decoration: line-through; opacity: .6; }
+.strong { font-weight: 700; }
+.void-stamp { color: var(--red); font-weight: 800; letter-spacing: .1em; }
+.toolbar.wrap { align-items: flex-end; }
+.sub-tabs { margin: 0 0 1rem; }
+.file-btn { cursor: pointer; margin-top: .8rem; }
+.je-lines td { padding: .35rem .4rem; }
+.je-lines select, .je-lines input { width: 100%; min-width: 0; }
+.je-lines td:nth-child(1) { min-width: 210px; } .je-lines td:nth-child(5), .je-lines td:nth-child(6) { min-width: 100px; }
+.je-lines tfoot td { border-bottom: 0; padding-top: .6rem; }
+.statement tr.head td { font-weight: 800; background: var(--surface-2); }
+.statement tr.head2 td { font-weight: 700; color: var(--muted); }
+.statement tr.sub td { font-weight: 700; border-top: 1px solid var(--line); }
+.statement tr.total td { font-weight: 800; border-top: 2px solid var(--text, currentColor); border-bottom: 3px double var(--text, currentColor); }
+section.card { margin-bottom: 1rem; }
+@media print { .contract .statement tr.head td { background: #eee; } }

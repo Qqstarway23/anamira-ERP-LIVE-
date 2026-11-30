@@ -1,5 +1,5 @@
 // Reports: monthly P&L-style summary and per-car performance. Everything exports to CSV.
-import { html, icon, money, sum, num, plate, carName, todayISO, round2, groupBy } from '../util.js';
+import { html, icon, money, sum, num, plate, carName, todayISO, round2, groupBy, payBase } from '../util.js';
 import { t } from '../i18n.js';
 import { table, plateTag, wireActions } from '../ui.js';
 import { lookups } from '../schema.js';
@@ -18,7 +18,7 @@ function monthly() {
   const maint = groupBy(S.data.maintenance, (m) => monthKey(m.opened_on));
   return keys.map((k) => {
     const revenue = sum(rentals[k], 'subtotal');
-    const collected = sum(pays[k], (p) => (p.kind === 'payment' ? p.amount : p.kind === 'refund' ? -p.amount : 0));
+    const collected = sum(pays[k], (p) => (['payment', 'advance'].includes(p.kind) ? payBase(p) : p.kind === 'refund' ? -payBase(p) : 0));
     const costs = round2(sum(exps[k], 'amount') + sum(maint[k], 'cost'));
     return { k, count: (rentals[k] || []).length, revenue, collected, costs, net: round2(revenue - costs) };
   });

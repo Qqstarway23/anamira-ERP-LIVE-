@@ -23,6 +23,25 @@ const active = (r) => r.active !== false;
 const yesNo = (v) => (v === false ? badge('retired', t('Inactive')) : badge('available', t('Active')));
 
 export const PAYMENT_METHODS = ['cash', 'card', 'bank', 'cheque'];
+// Accounting pickers
+export const acctLabel = (a) => (a ? `${a.code} · ${a.name}` : '');
+const postable = (a) => a.active !== false && a.postable;
+export const isCashAcct = (a) => postable(a) && ['cash', 'bank'].includes(a.subtype);
+const isCostAcct = (a) => postable(a) && (a.type === 'expense' || a.subtype === 'fixed_asset');
+const currencyOpts = (data) => (data.currencies || []).filter((c) => c.active !== false).map((c) => [c.code, `${c.code} · ${c.name}`]);
+const fxFields = [
+  { key: 'currency', label: 'Currency', type: 'select', req: true, def: () => 'AED', options: (d) => currencyOpts(d) },
+  { key: 'fx_rate', label: 'Exchange rate', type: 'number', step: '0.000001', min: 0, help: 'Leave 1 to use the rate in the currency list.', def: 1, show: (v) => v.currency && v.currency !== 'AED' },
+];
+const cashField = (label) => ({ key: 'cash_account_id', label, type: 'ref', ref: 'accounts', refLabel: acctLabel, refFilter: isCashAcct, help: 'Leave empty to use the account set for the method.' });
+const fxNote = (r) => (r.currency && r.currency !== 'AED' ? html`<small class="muted block">${r.currency} ${money(r.amount, false)} @ ${r.fx_rate}</small>` : '');
+export const VOUCHER_PURPOSES = ['bill', 'advance', 'salary', 'recovery', 'reimbursement', 'refund', 'expense', 'rent', 'loan', 'asset', 'income', 'deposit', 'other'];
+export const ACCOUNT_TYPES = ['asset', 'liability', 'equity', 'income', 'expense'];
+export const ACCOUNT_SUBTYPES = { asset: ['cash', 'bank', 'receivable', 'current_asset', 'vat_input', 'fixed_asset', 'accumulated_depreciation', 'other'],
+  liability: ['payable', 'current_liability', 'vat_output', 'long_term_liability', 'other'], equity: ['equity', 'retained_earnings', 'other'],
+  income: ['income', 'other_income', 'other'], expense: ['expense', 'other'] };
+export const ASSET_CATEGORIES = ['vehicle', 'furniture', 'equipment', 'computer', 'leasehold', 'other'];
+const payStatus = (st) => (st ? badge(st === 'paid' ? 'paid' : st === 'part_paid' ? 'booked' : st === 'void' ? 'void' : 'open', t(st)) : '');
 export const FINE_KINDS = ['salik', 'darb', 'mall_parking', 'traffic', 'parking', 'other'];
 export const FINE_STATUS = ['new', 'charged', 'company', 'employee', 'unmatched', 'paid', 'disputed'];
 export const MASTER_KINDS = ['make', 'model', 'engine', 'color', 'service_type', 'defect_type', 'checklist'];
@@ -123,14 +142,19 @@ export const RESOURCES = {
   payments: {
     title: 'Payments', icon: 'wallet', singular: 'payment', permEdit: 'edit',
     search: ['ref', 'note', (r, x) => x.customers[r.customer_id]?.full_name, (r, x) => x.rentals[r.rental_id]?.ref],
-    filters: { key: 'kind', values: ['payment', 'deposit', 'refund', 'deposit_return'] },
+    filters: { key: 'kind', values: ['payment', 'advance', 'deposit', 'refund', 'deposit_return'] },
+    extraFilters: { key: 'status', label: 'Status', values: ['posted', 'cancelled'] },
+    canEditRow: (r) => r.status !== 'cancelled',
     fields: [
       { key: 'rental_id', label: 'Rental', type: 'ref', ref: 'rentals', refLabel: (r) => `${r.ref} · ${t(r.status)}`, refFilter: (r) => r.status !== 'cancelled' },
       { key: 'customer_id', label: 'Customer', type: 'ref', ref: 'customers', req: true, refLabel: (c) => `${c.code ? c.code + ' · ' : ''}${c.full_name}`, help: 'Filled from the rental when one is picked.' },
-      { key: 'kind', label: 'Kind', type: 'select', req: true, def: 'payment', options: ['payment', 'deposit', 'refund', 'deposit_return'] },
+      { key: 'kind', label: 'Kind', type: 'select', req: true, def: 'payment', options: [['payment', t('payment')], ['advance', `${t('advance')} · ${t('money before an invoice')}`], ['deposit', t('deposit')], ['refund', t('refund')], ['deposit_return', t('deposit_return')]] },
       { key: 'method', label: 'Method', type: 'select', req: true, def: 'cash', options: PAYMENT_METHODS },
       { key: 'amount', label: 'Amount', type: 'money', req: true, min: 0.01 },
+      ...fxFields,
       { key: 'paid_at', label: 'Date', type: 'datetime', req: true, def: () => new Date().toISOString() },
+      cashField('Received into / paid from'),
+      { key: 'reference', label: 'Cheque / transfer / card ref.', max: 60 },
       { key: 'note', label: 'Notes', type: 'textarea', span: true },
     ],
     columns: [
@@ -140,7 +164,8 @@ export const RESOURCES = {
       { label: 'Rental', cell: (r, x) => (r.rental_id ? html`<a href="#/rentals?open=${r.rental_id}" class="mono">${x.rentals[r.rental_id]?.ref || ''}</a>` : '—'), csv: (r, x) => x.rentals[r.rental_id]?.ref },
       { label: 'Kind', cell: (r) => badge(r.kind), key: 'kind' },
       { label: 'Method', cell: (r) => t(r.method), key: 'method' },
-      { label: 'Amount', cell: (r) => html`<b class="${['refund', 'deposit_return'].includes(r.kind) ? 'neg' : ''}">${money(r.amount)}</b>`, cls: 'num', key: 'amount' },
+      { label: 'Amount', cell: (r) => html`<b class="${['refund', 'deposit_return'].includes(r.kind) ? 'neg' : ''} ${r.status === 'cancelled' ? 'strike' : ''}">${money(r.amount_base ?? r.amount)}</b>${fxNote(r)}`, cls: 'num', csv: (r) => r.amount_base ?? r.amount },
+      { label: 'Status', cell: (r) => (r.status === 'cancelled' ? html`${badge('cancelled')}<small class="muted block">${r.cancel_reason}</small>` : badge('posted', t('posted'))), key: 'status' },
     ],
   },
 
@@ -210,6 +235,8 @@ export const RESOURCES = {
       { key: 'amount', label: 'Amount', type: 'money', req: true, min: 0.01 }, { key: 'vat', label: 'VAT', type: 'money' },
       { key: 'method', label: 'Method', type: 'select', req: true, def: 'cash', options: PAYMENT_METHODS },
       { key: 'vehicle_id', label: 'Car', type: 'ref', ref: 'vehicles', refLabel: carLabel },
+      { key: 'account_id', label: 'Expense account', type: 'ref', ref: 'accounts', refLabel: acctLabel, refFilter: isCostAcct, help: 'Leave empty to use the account for the category.' },
+      cashField('Paid from'),
     ],
     columns: [
       { label: 'Date', cell: (r) => fmtDate(r.spent_on), key: 'spent_on' },
@@ -411,6 +438,7 @@ export const RESOURCES = {
       { key: 'amount', label: 'Amount (excl. VAT)', type: 'money', req: true }, { key: 'vat', label: 'VAT', type: 'money' },
       { key: 'vehicle_id', label: 'Car', type: 'ref', ref: 'vehicles', refLabel: carLabel },
       { key: 'maintenance_id', label: 'Garage job', type: 'ref', ref: 'maintenance', refLabel: (m) => `${fmtDate(m.opened_on)} · ${t(m.kind)} · ${m.description}`.slice(0, 80) },
+      { key: 'account_id', label: 'Expense account', type: 'ref', ref: 'accounts', refLabel: acctLabel, refFilter: isCostAcct, help: 'Leave empty to use the account for the category.' },
     ],
     editFields: () => [...RESOURCES.bills.fields, { key: 'status', label: 'Status', type: 'select', req: true, options: ['open', 'void'] }],
     columns: [
@@ -419,25 +447,34 @@ export const RESOURCES = {
       { label: 'Supplier', cell: (r, x) => html`<b>${nameOf(x.data.suppliers, r.supplier_id)}</b><small class="muted block">${t(r.category)} · ${r.description}</small>`, csv: (r, x) => nameOf(x.data.suppliers, r.supplier_id) },
       { label: 'Car', cell: (r, x) => (r.vehicle_id ? plateTag(x.vehicles[r.vehicle_id]) : '—'), csv: (r, x) => plate(x.vehicles[r.vehicle_id]) },
       { label: 'Total', cell: (r) => html`<b>${money(+r.amount + +r.vat)}</b>${+r.vat ? html`<small class="muted block">${t('VAT')} ${money(r.vat)}</small>` : ''}`, cls: 'num', csv: (r) => +r.amount + +r.vat },
-      { label: 'Status', cell: (r) => badge(r.status), key: 'status' },
+      { label: 'Paid', cell: (r, x) => { const b = (x.data.bill_balances || []).find((y) => y.bill_id === r.id); return b ? html`${payStatus(b.pay_status)}${b.outstanding > 0 ? html`<small class="muted block">${t('Outstanding')} ${money(b.outstanding)}</small>` : ''}` : badge(r.status); },
+        csv: (r, x) => (x.data.bill_balances || []).find((y) => y.bill_id === r.id)?.outstanding },
     ],
   },
   vouchers: {
     title: 'Payment & receipt vouchers', icon: 'banknote', singular: 'voucher',
     search: ['ref', 'party_name', 'note', 'cheque_no', (r, x) => nameOf(x.data.suppliers, r.supplier_id), (r, x) => nameOf(x.data.employees, r.employee_id, (e) => e.full_name)],
-    filters: { key: 'direction', values: ['payment', 'receipt'] },
-    extraFilters: { key: 'party_type', values: ['supplier', 'employee', 'other'] },
+    filters: { key: 'status', values: ['draft', 'pending', 'posted', 'cancelled'] },
+    extraFilters: { key: 'direction', label: 'Voucher', values: ['payment', 'receipt'] },
+    canEditRow: (r) => r.status !== 'cancelled',
+    // After it is posted or sent for approval only the note and cheque number can change.
+    editFields: (r) => (r.status === 'draft' ? RESOURCES.vouchers.fields.filter((f) => f.key !== 'status') : RESOURCES.vouchers.fields.filter((f) => ['cheque_no', 'note'].includes(f.key))),
+    fromForm: (v, row) => { const o = { ...v }; if (row || o.status !== 'draft') delete o.status; return o; },
     fields: [
       { key: 'direction', label: 'Voucher', type: 'select', req: true, def: 'payment', options: [['payment', 'Payment voucher (money out)'], ['receipt', 'Receipt voucher (money in)']] },
       { key: 'party_type', label: 'Paid to / received from', type: 'select', req: true, def: 'supplier', options: [['supplier', 'Supplier'], ['employee', 'Employee'], ['other', 'Other']] },
       { key: 'supplier_id', label: 'Supplier', type: 'ref', ref: 'suppliers', req: true, refLabel: (s) => `${s.code} · ${s.name}`, show: (v) => v.party_type === 'supplier' },
       { key: 'employee_id', label: 'Employee', type: 'ref', ref: 'employees', req: true, refLabel: (e) => `${e.code} · ${e.full_name}`, show: (v) => v.party_type === 'employee' },
       { key: 'party_name', label: 'Name', req: true, max: 120, show: (v) => v.party_type === 'other' },
-      { key: 'purpose', label: 'Purpose', type: 'select', req: true, def: 'bill', options: ['bill', 'advance', 'salary', 'recovery', 'reimbursement', 'refund', 'other'] },
+      { key: 'purpose', label: 'Purpose', type: 'select', req: true, def: 'bill', options: VOUCHER_PURPOSES },
       { key: 'method', label: 'Method', type: 'select', req: true, def: 'bank', options: PAYMENT_METHODS },
       { key: 'cheque_no', label: 'Cheque / transfer no.', max: 40 },
       { key: 'amount', label: 'Amount', type: 'money', req: true, min: 0.01 },
+      ...fxFields,
       { key: 'paid_on', label: 'Date', type: 'date', req: true, def: () => new Date().toISOString() },
+      cashField('Paid from / received into'),
+      { key: 'account_id', label: 'Account (other side)', type: 'ref', ref: 'accounts', refLabel: acctLabel, refFilter: (a) => postable(a) && !['cash', 'bank'].includes(a.subtype), help: 'Leave empty to use the posting account for the purpose.' },
+      { key: 'status', label: 'Save as', type: 'select', req: true, def: 'post', options: [['post', 'Post now (or send for approval)'], ['draft', 'Draft']] },
       { key: 'note', label: 'Notes', type: 'textarea', span: true },
     ],
     columns: [
@@ -446,10 +483,89 @@ export const RESOURCES = {
       { label: 'Party', cell: (r, x) => html`<b>${r.party_type === 'supplier' ? nameOf(x.data.suppliers, r.supplier_id) : r.party_type === 'employee' ? nameOf(x.data.employees, r.employee_id, (e) => e.full_name) : r.party_name}</b><small class="muted block">${t(r.party_type)} · ${t(r.purpose)}</small>`,
         csv: (r, x) => (r.party_type === 'supplier' ? nameOf(x.data.suppliers, r.supplier_id) : r.party_type === 'employee' ? nameOf(x.data.employees, r.employee_id, (e) => e.full_name) : r.party_name) },
       { label: 'Method', cell: (r) => html`${t(r.method)}${r.cheque_no ? html`<small class="muted block">${r.cheque_no}</small>` : ''}`, key: 'method' },
-      { label: 'Amount', cell: (r) => html`<b class="${r.direction === 'payment' ? 'neg' : 'pos'}">${r.direction === 'payment' ? '−' : '+'} ${money(r.amount)}</b>`, cls: 'num', key: 'amount' },
+      { label: 'Amount', cell: (r) => html`<b class="${r.direction === 'payment' ? 'neg' : 'pos'} ${r.status === 'cancelled' ? 'strike' : ''}">${r.direction === 'payment' ? '−' : '+'} ${money(r.amount_base ?? r.amount)}</b>${fxNote(r)}`, cls: 'num', csv: (r) => r.amount_base ?? r.amount },
+      { label: 'Status', cell: (r) => html`${badge(r.status || 'posted')}${r.status === 'cancelled' ? html`<small class="muted block">${r.cancel_reason}</small>` : ''}`, key: 'status' },
+    ],
+  },
+
+  // ── Accounting ─────────────────────────────────────────────────────────────
+  accounts: {
+    title: 'Chart of accounts', icon: 'layers', singular: 'account',
+    search: ['code', 'name', 'name_ar', 'bank_name', 'account_number'],
+    filters: { key: 'type', values: ACCOUNT_TYPES },
+    fields: [
+      { key: 'code', label: 'Code', req: true, max: 12, pattern: '[0-9A-Za-z.\\-]{1,12}' },
+      { key: 'name', label: 'Name', req: true, max: 120 }, { key: 'name_ar', label: 'Arabic name', max: 120 },
+      { key: 'type', label: 'Type', type: 'select', req: true, def: 'expense', options: ACCOUNT_TYPES },
+      { key: 'subtype', label: 'Sub-type', type: 'select', req: true, def: 'expense', options: [...new Set(Object.values(ACCOUNT_SUBTYPES).flat())], help: 'Cash and bank accounts feed the cash flow; receivable, payable and VAT accounts are used by the system.' },
+      { key: 'parent_id', label: 'Heading', type: 'ref', ref: 'accounts', refLabel: acctLabel, refFilter: (a, row) => !a.postable && a.id !== row.id },
+      { key: 'postable', label: 'Can be posted to (not a heading)', type: 'checkbox', def: true },
+      { key: 'active', label: 'Active', type: 'checkbox', def: true },
+      { key: 'bank_name', label: 'Bank name', max: 80, show: (v) => v.subtype === 'bank' }, { key: 'account_number', label: 'Account no. / IBAN', max: 40, show: (v) => v.subtype === 'bank' },
+      { key: 'description', label: 'Description', type: 'textarea', span: true },
+    ],
+    columns: [
+      { label: 'Code', cell: (r) => html`<b class="mono">${r.code}</b>`, key: 'code' },
+      { label: 'Account', cell: (r, x) => html`<span class="${r.postable ? '' : 'strong'}" style="padding-inline-start:${(depthOf(r, x.data.accounts)) * 14}px">${r.name}</span>${r.name_ar ? html`<small class="muted block" dir="rtl">${r.name_ar}</small>` : ''}`, key: 'name' },
+      { label: 'Type', cell: (r) => html`${t(r.type)}<small class="muted block">${t(r.subtype)}${r.postable ? '' : ` · ${t('Heading')}`}</small>`, key: 'type' },
+      { label: 'Balance', cell: (r, x) => { const b = x.data.gl_balance?.[r.id]; return b == null ? '' : html`<a href="#/accounting?tab=ledger&account=${r.id}">${money(b)}</a>`; }, cls: 'num', csv: (r, x) => x.data.gl_balance?.[r.id] },
+      { label: 'Status', cell: (r) => yesNo(r.active), csv: (r) => (r.active ? 'active' : 'inactive') },
+    ],
+  },
+  currencies: {
+    title: 'Currencies', icon: 'coins', singular: 'currency', search: ['code', 'name'],
+    fields: [
+      { key: 'code', label: 'Code', req: true, max: 3, pattern: '[A-Z]{3}', help: 'Three capital letters, e.g. USD.' },
+      { key: 'name', label: 'Name', req: true, max: 60 },
+      { key: 'rate', label: 'Rate to the base currency', type: 'number', step: '0.000001', min: 0.000001, req: true, help: 'How much one unit is worth in the base currency.' },
+      { key: 'active', label: 'Active', type: 'checkbox', def: true },
+    ],
+    editFields: () => RESOURCES.currencies.fields.filter((f) => f.key !== 'code'),
+    columns: [
+      { label: 'Code', cell: (r) => html`<b class="mono">${r.code}</b>`, key: 'code' }, { label: 'Name', cell: (r) => r.name, key: 'name' },
+      { label: 'Rate', cell: (r) => num(r.rate).toFixed(6).replace(/0+$/, '').replace(/\.$/, ''), cls: 'num', key: 'rate' },
+      { label: 'Status', cell: (r) => yesNo(r.active), csv: (r) => (r.active ? 'active' : 'inactive') },
+    ],
+  },
+  gl_mappings: {
+    title: 'Posting accounts', icon: 'link-2', singular: 'posting account', noCreate: true, search: ['label', 'key', (r, x) => acctLabel(x.data.accounts.find((a) => a.id === r.account_id))],
+    fields: [{ key: 'account_id', label: 'Account', type: 'ref', ref: 'accounts', req: true, refLabel: acctLabel, refFilter: postable }],
+    columns: [
+      { label: 'Used for', cell: (r) => html`<b>${t(r.label)}</b><small class="muted block mono">${r.key}</small>`, key: 'label' },
+      { label: 'Account', cell: (r, x) => acctLabel(x.data.accounts.find((a) => a.id === r.account_id)), csv: (r, x) => acctLabel(x.data.accounts.find((a) => a.id === r.account_id)) },
+    ],
+  },
+  assets: {
+    title: 'Fixed assets', icon: 'building', singular: 'asset', search: ['code', 'name', 'notes', (r, x) => plate(x.vehicles[r.vehicle_id])],
+    filters: { key: 'status', values: ['active', 'disposed'] },
+    extraFilters: { key: 'category', label: 'Category', values: ASSET_CATEGORIES },
+    canEditRow: (r) => r.status !== 'disposed',
+    fields: [
+      { key: 'code', label: 'Code', max: 20, help: 'Leave empty for the next number.' }, { key: 'name', label: 'Name', req: true, max: 120 },
+      { key: 'category', label: 'Category', type: 'select', req: true, def: 'vehicle', options: ASSET_CATEGORIES },
+      { key: 'vehicle_id', label: 'Car', type: 'ref', ref: 'vehicles', refLabel: carLabel, show: (v) => v.category === 'vehicle' },
+      { key: 'branch_id', label: 'Branch', type: 'ref', ref: 'branches', refLabel: (b) => `${b.code} · ${b.name}` },
+      { key: 'asset_account_id', label: 'Asset account', type: 'ref', ref: 'accounts', refLabel: acctLabel, refFilter: (a) => postable(a) && a.subtype === 'fixed_asset', help: 'Leave empty to use the account for the category.' },
+      { key: 'supplier_id', label: 'Supplier', type: 'ref', ref: 'suppliers', refLabel: (s) => `${s.code} · ${s.name}` },
+      { key: 'purchase_date', label: 'Purchase date', type: 'date', req: true, def: () => new Date().toISOString() },
+      { key: 'cost', label: 'Cost', type: 'money', req: true, min: 0.01 }, { key: 'residual', label: 'Residual value', type: 'money', help: 'What it will still be worth at the end of its life.' },
+      { key: 'life_months', label: 'Useful life (months)', type: 'int', req: true, def: 60, min: 1, max: 600 },
+      { key: 'depreciation_start', label: 'Depreciation starts', type: 'date', help: 'Leave empty to start the month after purchase.' },
+      { key: 'accumulated_opening', label: 'Depreciation already taken', type: 'money', help: 'Only for assets bought before you started using the system.' },
+      { key: 'notes', label: 'Notes', type: 'textarea', span: true, max: 500 },
+    ],
+    columns: [
+      { label: 'Code', cell: (r) => html`<b class="mono">${r.code}</b>`, key: 'code' },
+      { label: 'Asset', cell: (r, x) => html`<b>${r.name}</b><small class="muted block">${t(r.category)}${r.vehicle_id ? ` · ${plate(x.vehicles[r.vehicle_id])}` : ''}</small>`, key: 'name' },
+      { label: 'Purchased', cell: (r) => fmtDate(r.purchase_date), key: 'purchase_date' },
+      { label: 'Cost', cell: (r) => money(r.cost), cls: 'num', key: 'cost' },
+      { label: 'Depreciated', cell: (r, x) => money((x.data.asset_balances || []).find((b) => b.asset_id === r.id)?.depreciated ?? r.accumulated_opening), cls: 'num', csv: (r, x) => (x.data.asset_balances || []).find((b) => b.asset_id === r.id)?.depreciated },
+      { label: 'Book value', cell: (r, x) => html`<b>${money((x.data.asset_balances || []).find((b) => b.asset_id === r.id)?.book_value ?? r.cost)}</b>`, cls: 'num', csv: (r, x) => (x.data.asset_balances || []).find((b) => b.asset_id === r.id)?.book_value },
+      { label: 'Status', cell: (r) => html`${badge(r.status === 'active' ? 'available' : 'retired', t(r.status))}${r.disposed_on ? html`<small class="muted block">${fmtDate(r.disposed_on)} · ${money(r.disposal_amount)}</small>` : ''}`, key: 'status' },
     ],
   },
 };
+const depthOf = (a, all) => { let n = 0; for (let p = a.parent_id; p && n < 8; n++) p = (all || []).find((x) => x.id === p)?.parent_id; return n; };
 
 const memo = (fn) => { const m = new Map(); return (id) => { if (!m.has(id)) m.set(id, fn(id)); return m.get(id); }; };
 export const lookups = (data) => ({

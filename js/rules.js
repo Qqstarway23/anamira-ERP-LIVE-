@@ -57,11 +57,12 @@ export const overlaps = (aStart, aEnd, bStart, bEnd) =>
 export function balanceOf(rental, payments, invoices = []) {
   let paid = 0, deposit = 0, invoiced = 0;
   for (const p of payments) {
-    if (p.rental_id !== rental.id) continue;
-    if (p.kind === 'payment') paid += num(p.amount);
-    else if (p.kind === 'refund') paid -= num(p.amount);
-    else if (p.kind === 'deposit') deposit += num(p.amount);
-    else if (p.kind === 'deposit_return') deposit -= num(p.amount);
+    if (p.rental_id !== rental.id || p.status === 'cancelled') continue;
+    const a = num(p.amount_base ?? p.amount);
+    if (p.kind === 'payment') paid += a;
+    else if (p.kind === 'refund') paid -= a;
+    else if (p.kind === 'deposit') deposit += a;
+    else if (p.kind === 'deposit_return') deposit -= a;
   }
   for (const i of invoices) if (i.rental_id === rental.id && i.status === 'open') invoiced += num(i.amount) + num(i.vat);
   return { rental_id: rental.id, total: num(rental.total), paid: round2(paid), deposit_held: round2(deposit),
@@ -84,7 +85,7 @@ const MATRIX = {
   vehicles:      { write: ['admin', 'manager'], remove: ['admin'] },
   customers:     { write: ['admin', 'manager', 'agent'], remove: ['admin', 'manager'] },
   rentals:       { write: ['admin', 'manager', 'agent'], remove: ['admin'] },
-  payments:      { write: ['admin', 'manager', 'agent', 'accountant'], edit: ['admin', 'accountant'], remove: ['admin', 'accountant'] },
+  payments:      { write: ['admin', 'manager', 'agent', 'accountant'], edit: ['admin', 'accountant'], remove: ['admin', 'accountant'], cancel: ['admin', 'accountant'] },
   fines:         { write: ['admin', 'manager', 'accountant'], remove: ['admin', 'accountant'] },
   maintenance:   { write: ['admin', 'manager', 'agent'], remove: ['admin', 'manager'] },
   expenses:      { read: ['admin', 'manager', 'accountant'], write: ['admin', 'manager', 'accountant'], remove: ['admin', 'accountant'] },
@@ -98,7 +99,16 @@ const MATRIX = {
   damages:       { write: ['admin', 'manager', 'agent'], remove: ['admin'] },
   invoices:      { write: ['admin', 'manager', 'accountant'], remove: ['admin', 'accountant'] },
   bills:         { read: ['admin', 'manager', 'accountant'], write: ['admin', 'manager', 'accountant'], remove: ['admin', 'accountant'] },
-  vouchers:      { read: ['admin', 'manager', 'accountant'], write: ['admin', 'manager', 'accountant'], remove: ['admin', 'accountant'] },
+  vouchers:      { read: ['admin', 'manager', 'accountant'], write: ['admin', 'manager', 'accountant'], remove: ['admin', 'accountant'], approve: ['admin', 'manager'], cancel: ['admin', 'accountant'] },
+  // Accounting (v3). Posting, approving, reversing and closing are also checked by the database functions.
+  accounts:      { write: ['admin', 'accountant'], remove: ['admin'] },
+  journals:      { read: ['admin', 'manager', 'accountant'], write: ['admin', 'manager', 'accountant'], post: ['admin', 'accountant'], approve: ['admin', 'manager'], remove: ['admin', 'accountant'] },
+  gl_mappings:   { read: ['admin', 'manager', 'accountant'], write: ['admin', 'accountant'] },
+  currencies:    { write: ['admin', 'accountant'], remove: ['admin'] },
+  fiscal_periods: { write: ['admin', 'accountant'], reopen: ['admin'] },
+  allocations:   { write: ['admin', 'manager', 'accountant'], remove: ['admin', 'manager', 'accountant'] },
+  assets:        { read: ['admin', 'manager', 'accountant'], write: ['admin', 'accountant'], remove: ['admin'] },
+  attachments:   { write: ['admin', 'manager', 'agent', 'accountant'], remove: ['admin', 'accountant'] },
   rental_events: {}, vehicle_replacements: {},
 };
 export const ROLES = ['admin', 'manager', 'agent', 'accountant'];
@@ -108,4 +118,4 @@ export function can(role, table, action) {
   if (action === 'edit') return (m.edit || m.write || []).includes(role);
   return (m[action] || []).includes(role);
 }
-export const ACCESS_TABLES = Object.keys(MATRIX).filter((k) => !['rental_events', 'vehicle_replacements'].includes(k));
+export const ACCESS_TABLES = Object.keys(MATRIX).filter((k) => !['rental_events', 'vehicle_replacements', 'gl_mappings', 'attachments'].includes(k));

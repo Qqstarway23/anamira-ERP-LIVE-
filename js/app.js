@@ -10,11 +10,12 @@ import { mountDashboard } from './views/dashboard.js';
 import { mountRentals } from './views/rentals.js';
 import { mountReports } from './views/reports.js';
 import { mountTeam, mountSettings, mountActivity } from './views/admin.js';
-import { recordsView, simplePage as simple } from './views/records.js';
+import { recordsView } from './views/records.js';
 import { openFinesImport } from './views/fines-import.js';
 import { fleetPage, movementsPage, maintenancePage } from './views/fleet.js';
 import { mountCheckCard } from './views/checkcard.js';
-import { invoicesPage, billsPage, vouchersPage } from './views/money.js';
+import { invoicesPage, billsPage, vouchersPage, paymentsPage, expensesPage } from './views/money.js';
+import { mountAccounting } from './views/accounting.js';
 import { mountAccounts } from './views/accounts.js';
 import { mountSetup, mountPeople } from './views/setup.js';
 import { mountOpsReports } from './views/ops-reports.js';
@@ -66,13 +67,14 @@ const ROUTES = [
   { id: 'movements', label: 'Staff & custody', icon: 'route', group: 'Operations', mount: movementsPage },
   { id: 'customers', label: 'Customers', icon: 'users', group: 'Operations', mount: mountCustomers },
   { id: 'maintenance', label: 'Garage & maintenance', icon: 'wrench', group: 'Operations', mount: maintenancePage },
-  { id: 'payments', label: 'Payments', icon: 'wallet', group: 'Money', mount: simple('payments') },
+  { id: 'payments', label: 'Payments', icon: 'wallet', group: 'Money', mount: paymentsPage },
   { id: 'invoices', label: 'Invoices', icon: 'file-text', group: 'Money', mount: invoicesPage },
   { id: 'fines', label: 'Fines & Salik', icon: 'siren', group: 'Money', mount: finesPage },
   { id: 'bills', label: 'Supplier bills', icon: 'scroll', group: 'Money', mount: billsPage, perm: ['bills', 'read'] },
   { id: 'vouchers', label: 'Vouchers', icon: 'banknote', group: 'Money', mount: vouchersPage, perm: ['vouchers', 'read'] },
-  { id: 'expenses', label: 'Expenses', icon: 'receipt', group: 'Money', mount: simple('expenses'), perm: ['expenses', 'read'] },
+  { id: 'expenses', label: 'Expenses', icon: 'receipt', group: 'Money', mount: expensesPage, perm: ['expenses', 'read'] },
   { id: 'accounts', label: 'Accounts', icon: 'scale', group: 'Money', mount: mountAccounts },
+  { id: 'accounting', label: 'Accounting', icon: 'circle-dollar-sign', group: 'Accounting', mount: mountAccounting, perm: ['journals', 'read'] },
   { id: 'reports', label: 'Reports', icon: 'chart-column', group: 'Reports', mount: mountReports },
   { id: 'opsreports', label: 'Operational reports', icon: 'calendar-days', group: 'Reports', mount: mountOpsReports },
   { id: 'people', label: 'Employees & suppliers', icon: 'id-card', group: 'Setup', mount: mountPeople },
@@ -105,7 +107,7 @@ function $$nav() {
 }
 
 function shell() {
-  const groups = ['Operations', 'Money', 'Reports', 'Setup'];
+  const groups = ['Operations', 'Money', 'Accounting', 'Reports', 'Setup'];
   const demo = S.backend.mode === 'demo';
   mount(app, html`<div id="shell" class="shell">
     <aside class="side">

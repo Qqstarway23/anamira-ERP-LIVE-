@@ -1,4 +1,4 @@
-# Anamira Car Rental · ERP v2.1
+# Anamira Car Rental · ERP v3.0
 
 A simple, systematic ERP for a car rental business in the UAE. It runs as a static site on GitHub Pages, and the data lives in Supabase (Postgres, Auth and Realtime).
 
@@ -17,9 +17,10 @@ Press **Try the demo** on the login page to look around with sample data. The de
 | Staff & custody | Non-revenue movements (NRM) and custody cars handed to employees. Fines during these go to the employee |
 | Customers | Walk-in (cash) and corporate (credit) accounts with credit limit, codes, passport, ID and licence, statement of account. **Read passport or ID** fills the form from the machine-readable lines |
 | Garage & maintenance | Jobs per car with supplier, job type and expected date. Closing a job can mark the car's damages repaired |
-| Payments, Invoices | Receipts against agreements; invoices for fines, damage, fuel and other charges. Charged fines and tolls are invoiced automatically when a car comes back and every night (switch in Settings) |
+| Payments, Invoices | Receipts against agreements, customer advances allocated to invoices, cancellation with a reason, official printed receipts, foreign currency with an exchange rate; invoices for fines, damage, fuel and other charges with the amount still outstanding. Charged fines and tolls are invoiced automatically when a car comes back and every night (switch in Settings) |
 | Fines & Salik | Import Salik, Darb, mall parking, Police or RTA statements. Each row is linked to the agreement that had the car at that time, also after a vehicle replacement; tolls are reconciled per period |
-| Supplier bills, Vouchers | Bills from garages, tyre shops, insurers…; payment and receipt vouchers for suppliers, employees and others, printed with the amount in words |
+| Supplier bills, Vouchers | Bills from garages, tyre shops, insurers… with paid / part-paid / outstanding; **Pay** makes the voucher and links it to the bill. Payment and receipt vouchers for suppliers, employees and others: draft, approval above a limit (by someone other than the author), cancel with a reason, allocation to bills, printed with the amount in words |
+| Accounting | Double-entry general ledger. Every rental (on return), invoice, payment, advance, bill, expense, voucher, staff fine, depreciation and asset sale posts its own balanced journal entry, once (the database refuses a second one). Manual journal entries with approval, reversal and print. Chart of accounts (UAE starter chart, English and Arabic), general ledger by account or by customer / supplier / employee, trial balance, profit & loss, balance sheet, cash flow, VAT return (FTA boxes), fixed assets with monthly depreciation and disposal, month closing, posting accounts and currencies. Supporting documents (PDF or image) on journals, payments, vouchers, bills, expenses, invoices and assets |
 | Accounts | Balances and 0-30 / 31-60 / 61-90 / 90+ day age analysis for customers (receivable), suppliers (payable) and employees, with printable statements of account |
 | Reports | 6-month summary and revenue per car |
 | Operational reports | Day summary, daily business report, fleet utilisation, monthly daily-status grid, vehicle movement log, missing mileage, estimated revenue by car and by agreement, agreements incl. cancelled, receivables and payables aging, tolls and mall parking with reconciliation. All print and export to CSV |
@@ -56,6 +57,10 @@ The database enforces every step:
 | Check-out / check-in, staff movements | ✓ | ✓ | ✓ | read |
 | Invoices | ✓ | ✓ | read | ✓ |
 | Supplier bills, vouchers | ✓ | ✓ | | ✓ |
+| Approve vouchers and journal entries above the limit | ✓ | ✓ | | |
+| Accounting: post, reverse, close months, depreciation | ✓ | read | | ✓ |
+| Chart of accounts, posting accounts, currencies | ✓ | read | | ✓ |
+| Reopen a closed month | ✓ | | | |
 | Suppliers | ✓ | ✓ | read | ✓ |
 | Setup (branches, masters, tariffs, employees) | ✓ | ✓ | read | read |
 | Team, settings | ✓ | read | | |
@@ -73,6 +78,7 @@ js/importer.js             reads fines/Salik statements (CSV, .xlsx, pasted rows
 js/schema.js               one definition per business object (fields + columns)
 js/rules.js                pricing, tariff, SIPP and permission rules (mirrors the database)
 js/ledger.js               statements of account and age analysis
+js/gl.js                   the accounting engine for demo mode (mirrors the accounting migration)
 js/backend-live.js         Supabase backend
 js/backend-demo.js         in-browser demo backend with sample data
 js/views/*.js              pages
@@ -99,6 +105,8 @@ for f in supabase/migrations/*.sql; do psql -d <db> -v ON_ERROR_STOP=1 -f $f; do
 psql -d <db> -f supabase/tests/01_behaviour.sql   # prints ALL TESTS PASSED
 psql -d <db> -f supabase/tests/02_fines_import.sql   # prints IMPORT TESTS PASSED
 psql -d <db> -f supabase/tests/03_crs_modules.sql    # prints CRS TESTS PASSED
+psql -d <db> -f supabase/tests/04_staff_accountant.sql  # prints STAFF / ACCOUNTANT TESTS PASSED
+psql -d <db> -f supabase/tests/05_accounting.sql     # prints ACCOUNTING TESTS PASSED
 ```
 
 ## v1

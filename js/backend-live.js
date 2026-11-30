@@ -19,10 +19,16 @@ const TABLES = {
   vehicle_replacements: { order: 'replaced_at', desc: true }, rental_events: { order: 'at', desc: true, limit: 5000 },
   // Signatures are large: the list leaves them out, get() fetches them for one check card.
   inspections: { order: 'at', desc: true, select: 'id,ref,kind,context,rental_id,movement_id,vehicle_id,at,odometer,fuel,checklist,photos,notes,staff_name,created_by,created_at' },
+  accounts: { order: 'code' }, gl_mappings: { order: 'sort' }, currencies: { order: 'code' }, fiscal_periods: { order: 'month', desc: true },
+  journals: { order: 'entry_date', desc: true, limit: 5000 }, allocations: { order: 'created_at', desc: true }, assets: { order: 'code' },
+  bill_balances: {}, invoice_balances: {}, asset_balances: {}, journal_lines: { order: 'line_no' }, attachments: { order: 'created_at', desc: true },
 };
 const LIVE = ['vehicles', 'customers', 'rentals', 'payments', 'fines', 'maintenance', 'expenses', 'branches', 'departments', 'masters',
-  'employees', 'suppliers', 'tariff_groups', 'tariff_cards', 'movements', 'inspections', 'damages', 'invoices', 'bills', 'vouchers'];
+  'employees', 'suppliers', 'tariff_groups', 'tariff_cards', 'movements', 'inspections', 'damages', 'invoices', 'bills', 'vouchers',
+  'accounts', 'gl_mappings', 'currencies', 'fiscal_periods', 'journals', 'allocations', 'assets'];
 const BUCKET = 'inspections';
+const PK = { gl_mappings: 'key', currencies: 'code', fiscal_periods: 'month' };   // tables whose key is not "id"
+const DOCS = 'documents';   // private bucket for supporting documents (PDF and images)
 
 const FRIENDLY = [
   [/rentals_no_overlap|exclusion/i, 'This car is already booked for part of those dates.'],
@@ -33,6 +39,12 @@ const FRIENDLY = [
   [/movements_one_open_uq/i, 'This car already has an open staff movement.'],
   [/vehicles_sipp_chk/i, 'The SIPP code must be four capital letters.'],
   [/vouchers_party_chk/i, 'Pick who the voucher is paid to or received from.'],
+  [/accounts_code_uq/i, 'An account with this code already exists.'],
+  [/allocations_payment_invoice_uq|allocations_voucher_bill_uq/i, 'This payment is already allocated to that document: change the existing line instead.'],
+  [/journals_one_live_posting_uq/i, 'This document is already posted.'],
+  [/currencies_pkey/i, 'This currency is already in the list.'],
+  [/assets_code_uq/i, 'This asset code is already used.'],
+  [/assets_residual_chk/i, 'Residual value plus depreciation already taken cannot be more than the cost.'],
   [/tariff_cards_dates_chk/i, '"Valid to" must be on or after "valid from".'],
   [/violates foreign key|still referenced/i, 'This record is used elsewhere (for example by a rental or payment), so it cannot be deleted.'],
   [/row-level security|permission denied/i, 'Your role is not allowed to do this.'],
@@ -81,6 +93,30 @@ export function createLiveBackend() {
       return ok(await q);
     },
     async get(table, id) { return ok(await sb.from(table).select('*').eq('id', id).maybeSingle()); },
+    // Rows of one table that belong to one parent, e.g. the lines of a journal entry.
+    async listBy(table, column, value) {
+      const cfg = TABLES[table] || {};
+      let q = sb.from(table).select(cfg.select || '*').eq(column, value);
+      if (cfg.order) q = q.order(cfg.order, { ascending: !cfg.desc });
+      return ok(await q.limit(2000));
+    },
+    // Supporting documents: the file goes to the private "documents" bucket, then a row in attachments links it.
+    async uploadDoc(file, entity, entityId) {
+      const ext = ({ 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' })[file.type];
+      if (!ext) throw new Error('Only PDF, JPG, PNG or WEBP files can be attached.');
+      if (file.size > 10 * 1024 * 1024) throw new Error('The file is larger than 10 MB.');
+      const path = `${entity}/${entityId}/${crypto.randomUUID()}.${ext}`;
+      ok(await sb.storage.from(DOCS).upload(path, file, { contentType: file.type, upsert: false }));
+      try {
+        return ok(await sb.from('attachments').insert({ entity, entity_id: entityId, path, file_name: String(file.name || '').slice(0, 160), mime: file.type, size: file.size }).select().single());
+      } catch (e) { await sb.storage.from(DOCS).remove([path]); throw e; }
+    },
+    async docUrl(path) { return ok(await sb.storage.from(DOCS).createSignedUrl(path, 300)).signedUrl; },
+    async removeDoc(att) {
+      const rows = ok(await sb.from('attachments').delete().eq('id', att.id).select('id'));
+      if (!rows?.length) throw new Error(friendly('permission denied'));
+      await sb.storage.from(DOCS).remove([att.path]);
+    },
     // Photos for check cards live in a private Storage bucket; the app shows them through short-lived signed links.
     async uploadPhoto(blob, folder = 'misc') {
       const path = `${folder}/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}.jpg`;
@@ -93,9 +129,9 @@ export function createLiveBackend() {
       return Object.fromEntries((res || []).filter((r) => r.signedUrl).map((r) => [r.path, r.signedUrl]));
     },
     async insert(table, row) { return ok(await sb.from(table).insert(row).select().single()); },
-    async update(table, id, patch) { return ok(await sb.from(table).update(patch).eq('id', id).select().single()); },
+    async update(table, id, patch) { return ok(await sb.from(table).update(patch).eq(PK[table] || 'id', id).select().single()); },
     async remove(table, id) {
-      const rows = ok(await sb.from(table).delete().eq('id', id).select('id'));
+      const rows = ok(await sb.from(table).delete().eq(PK[table] || 'id', id).select(PK[table] || 'id'));
       if (!rows?.length) throw new Error(friendly('permission denied'));
     },
     async rpc(name, args) { return ok(await sb.rpc(name, args || {})); },

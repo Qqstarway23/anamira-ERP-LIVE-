@@ -157,6 +157,7 @@ const TONE = {
   nrm: 'violet', custody: 'violet', closed: 'gray', employee: 'violet', void: 'gray', repaired: 'green', cash: 'gray', credit: 'blue',
   checkout: 'blue', checkin: 'green', minor: 'amber', major: 'red', receipt: 'green', handed_over: 'blue', opened: 'amber', closed_ok: 'green',
   extended: 'blue', cut_short: 'amber', vehicle_replaced: 'violet', driver_replaced: 'violet', edited: 'gray',
+  draft: 'gray', pending: 'amber', posted: 'green', reversed: 'gray', unpaid: 'orange', part_paid: 'amber', disposed: 'gray', advance: 'blue',
 };
 export const badge = (s, label) => html`<span class="badge ${TONE[s] || 'gray'}">${label ?? t(s)}</span>`;
 export const plateTag = (v) => (v ? html`<span class="plate"><i>${v.plate_code || '·'}</i>${v.plate_number}</span>` : '—');
