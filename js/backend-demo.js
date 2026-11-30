@@ -1,7 +1,8 @@
 // Demo backend: runs entirely in this browser with sample data, so anyone can explore the system
 // without an account. It re-implements the database rules so the demo behaves like the real thing.
 import { priceRental, RENTAL_FLOW, overlaps, balanceOf, can, TOLL_KINDS } from './rules.js';
-import { uuid, round2 } from './util.js';
+import { uuid, round2, dateInput } from './util.js';
+import { createGL, seedAccounting, todayDxb } from './gl.js';
 
 const KEY = 'anamira.demo.v3';
 const DAY = 86400000;
@@ -197,12 +198,75 @@ function seed() {
   return db;
 }
 
+// Adds the accounting tables to demo data (new or saved before the accounting release), like the migration does.
+function upgradeAccounting(db, fresh) {
+  if (db.accounts) return;
+  const at = new Date().toISOString();
+  Object.assign(db, seedAccounting(at));
+  db.seq.journal ??= 1001; db.seq.asset ??= 1001;
+  Object.assign(db.settings, { approval_limit: db.settings.approval_limit ?? 10000, fiscal_year_start: db.settings.fiscal_year_start ?? 1, company_emirate: db.settings.company_emirate || 'Dubai' });
+  db.payments.forEach((p) => Object.assign(p, { status: p.status || 'posted', currency: p.currency || 'AED', fx_rate: p.fx_rate || 1, amount_base: p.amount_base ?? round2(p.amount),
+    cash_account_id: p.cash_account_id ?? null, reference: p.reference ?? '', cancel_reason: p.cancel_reason ?? '', cancelled_at: p.cancelled_at ?? null, cancelled_by: p.cancelled_by ?? null }));
+  db.vouchers.forEach((v) => Object.assign(v, { status: v.status || 'posted', currency: v.currency || 'AED', fx_rate: v.fx_rate || 1, amount_base: v.amount_base ?? round2(v.amount),
+    cash_account_id: v.cash_account_id ?? null, account_id: v.account_id ?? null, submitted_by: v.submitted_by ?? v.created_by ?? null, submitted_at: v.submitted_at ?? v.created_at ?? null,
+    approved_by: null, approved_at: null, cancel_reason: '', cancelled_at: null, cancelled_by: null }));
+  db.bills.forEach((b) => { b.account_id ??= null; });
+  db.expenses.forEach((e) => { e.account_id ??= null; e.cash_account_id ??= null; });
+  // Old supplier payments for bills: link each to the oldest open bill of that supplier, up to what is still owed.
+  const owed = new Map(db.bills.filter((b) => b.status === 'open').map((b) => [b.id, round2(+b.amount + +b.vat)]));
+  for (const v of [...db.vouchers].filter((x) => x.direction === 'payment' && x.party_type === 'supplier' && x.purpose === 'bill').sort((a, b) => a.paid_on.localeCompare(b.paid_on))) {
+    let left = round2(v.amount_base);
+    for (const b of db.bills.filter((x) => x.supplier_id === v.supplier_id && owed.get(x.id) > 0).sort((x, y) => x.bill_date.localeCompare(y.bill_date))) {
+      const amt = Math.min(left, owed.get(b.id)); if (amt <= 0) break;
+      db.allocations.push({ id: uuid(), payment_id: null, invoice_id: null, voucher_id: v.id, bill_id: b.id, amount: amt, allocated_on: v.paid_on, note: 'Linked automatically', created_by: v.created_by, created_at: at });
+      owed.set(b.id, round2(owed.get(b.id) - amt)); left = round2(left - amt);
+    }
+  }
+  if (!fresh) return;
+  // Sample opening balances and the fleet as fixed assets, so the statements have something to show.
+  const first = [...db.rentals].map((r) => r.start_at).sort()[0] || at;
+  const openOn = dateInput(new Date(new Date(first).getTime() - 30 * DAY));
+  const code = (c) => db.accounts.find((a) => a.code === c).id;
+  let fleet = 0;
+  db.vehicles.forEach((v, i) => {
+    const cost = round2(+v.daily_rate * 150); fleet += cost;
+    db.assets.push({ id: uuid(), code: `FA-${db.seq.asset++}`, name: `${v.make} ${v.model} ${v.plate_code} ${v.plate_number}`.trim(), category: 'vehicle', vehicle_id: v.id, branch_id: v.branch_id || null,
+      asset_account_id: code('1500'), purchase_date: openOn, cost, residual: round2(cost * 0.3), life_months: 48, depreciation_start: dateInput(new Date(new Date(`${openOn}T12:00:00`).getFullYear(), new Date(`${openOn}T12:00:00`).getMonth() + 1, 1)),
+      accumulated_opening: 0, status: 'active', disposed_on: null, disposal_amount: 0, supplier_id: null, notes: i === 0 ? 'Sample asset' : '', created_by: 'demo-admin', created_at: at });
+  });
+  const j = { id: uuid(), ref: `JV-${db.seq.journal++}`, entry_date: openOn, reference: 'OPENING', description: 'Opening balances (sample)', source_type: 'manual', source_id: null, source_ref: '',
+    status: 'posted', total: round2(fleet + 270000), reversal_of: null, reversed_by: null, reversal_reason: '', created_by: 'demo-admin', created_at: at, submitted_by: null, submitted_at: null,
+    approved_by: null, approved_at: null, posted_by: 'demo-admin', posted_at: at };
+  db.journals.unshift(j);
+  [[code('1020'), 250000, 0, 'Bank balance'], [code('1010'), 20000, 0, 'Cash in safe'], [code('1500'), fleet, 0, 'Fleet at cost'], [code('3100'), 0, round2(fleet + 270000), "Owner's capital"]]
+    .forEach(([account_id, debit, credit, memo], i) => db.journal_lines.push({ id: uuid(), journal_id: j.id, line_no: i + 1, account_id, debit, credit, memo, branch_id: null, vehicle_id: null,
+      customer_id: null, supplier_id: null, employee_id: null, asset_id: null, tax_base: 0 }));
+}
+
 export function createDemoBackend() {
   let db;
   try { db = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { db = null; }
   const fresh = !db || !db.seq || !db.movements;
   if (fresh) db = seed();
   let role = db.viewAs || 'admin';
+  const glCtx = { me: () => meId(), hasRole: (...r) => r.includes(role) };
+  let gl;
+  const startGL = (isNew) => {
+    const needs = !db.accounts;
+    upgradeAccounting(db, isNew);
+    gl = createGL(db, glCtx);
+    if (needs) {
+      const was = role; role = 'admin';
+      try {
+        gl.postAll();
+        if (isNew) { // depreciation for each month that has ended since the fleet was bought
+          const m = new Date(`${db.assets[0]?.depreciation_start || todayDxb()}T12:00:00`);
+          for (const end = todayDxb().slice(0, 7); dateInput(m).slice(0, 7) < end; m.setMonth(m.getMonth() + 1)) gl.depreciate(dateInput(m));
+        }
+      } finally { role = was; }
+    }
+    return needs;
+  };
   let listener = () => {};
   const save = () => {
     try { localStorage.setItem(KEY, JSON.stringify(db)); } catch {
@@ -210,12 +274,27 @@ export function createDemoBackend() {
       try { db.photos = {}; localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* blocked */ }
     }
   };
-  if (fresh) save();
   const meId = () => `demo-${role}`;
   const meName = () => find('profiles', meId())?.full_name || role;
   const deny = () => { throw new Error('Your role is not allowed to do this.'); };
   const need = (table, action) => { if (!can(role, table, action)) deny(); };
   const find = (table, id) => db[table].find((r) => r.id === id);
+  if (startGL(fresh) || fresh) save();
+  // Every write runs as one transaction, like in the database: on any error the data goes back to how it was.
+  // After the write, each changed document is posted to the ledger (the gl_doc_after trigger in the database).
+  const GL_DOCS = ['rentals', 'invoices', 'payments', 'bills', 'expenses', 'vouchers', 'fines', 'allocations'];
+  const sig = () => Object.fromEntries(GL_DOCS.map((t) => [t, new Map(db[t].map((r) => [r.id, JSON.stringify(r)]))]));
+  const restore = (snap) => { const keep = { photos: db.photos, docs: db.docs }; for (const k of Object.keys(db)) delete db[k]; Object.assign(db, JSON.parse(snap), keep); };
+  function tx(fn) {
+    const snap = JSON.stringify({ ...db, photos: undefined, docs: undefined }); const before = sig();
+    try {
+      const out = fn(); const after = sig();
+      for (const t of GL_DOCS) for (const id of new Set([...before[t].keys(), ...after[t].keys()])) if (before[t].get(id) !== after[t].get(id)) gl.syncDoc(t, id);
+      save(); return out;
+    } catch (e) { restore(snap); throw e; }
+  }
+  const PK = { gl_mappings: 'key', currencies: 'code', fiscal_periods: 'month' };
+  const findPk = (table, id) => db[table].find((r) => r[PK[table] || 'id'] === id);
   const plateOf = (v) => (v ? `${v.plate_code} ${v.plate_number}`.trim() : '');
   const log = (entity, row, action, extra = '', changes = '') => {
     const label = row.ref || (row.code && (row.full_name || row.name) ? `${row.code} ${row.full_name || row.name}` : '') || row.full_name || row.name
@@ -402,6 +481,7 @@ export function createDemoBackend() {
       }
       if (!(+next.amount > 0)) throw new Error('Amount must be more than zero');
     }
+    gl.before(table, next, prev);
     if (table === 'damages') { if (next.status === 'repaired') next.repaired_on ||= new Date().toISOString().slice(0, 10); else { next.repaired_on = null; next.maintenance_id = null; } }
   }
 
@@ -509,7 +589,7 @@ export function createDemoBackend() {
     if (!['checkout', 'checkin'].includes(k) || !['rental', 'nrm', 'custody'].includes(ctx)) throw new Error('Unknown check type');
     if (p.odometer == null || p.odometer === '' || +p.odometer < 0) throw new Error('Enter the odometer reading');
     if (!['empty', '1/4', '1/2', '3/4', 'full'].includes(p.fuel)) throw new Error('Enter the fuel level');
-    const snapshot = JSON.stringify(db);
+    const snapshot = JSON.stringify({ ...db, photos: undefined, docs: undefined });
     try {
       let rental = null; let mv = null; let veh;
       if (ctx === 'rental') {
@@ -545,14 +625,14 @@ export function createDemoBackend() {
       }
       save(); listener('inspections');
       return { id: ins.id, ref: ins.ref, rental_id: rental?.id || null, movement_id: mv?.id || null };
-    } catch (e) { db = JSON.parse(snapshot); throw e; }
+    } catch (e) { restore(snapshot); throw e; }
   }
 
   return {
     mode: 'demo',
     get role() { return role; },
     setRole(r) { role = r; db.viewAs = r; save(); },
-    reset() { db = seed(); db.viewAs = role; save(); },
+    reset() { db = seed(); db.viewAs = role; startGL(true); save(); },
     async session() { return { user: { id: meId() } }; },
     onAuth() {},
     async updatePassword() { /* the demo has no password */ },
@@ -562,35 +642,65 @@ export function createDemoBackend() {
     async saveSettings(patch) { need('settings', 'write'); Object.assign(db.settings, patch); save(); return { ...db.settings }; },
     async list(table) {
       if (table === 'rental_balances') return db.rentals.map((r) => balanceOf(r, db.payments, db.invoices));
+      if (table === 'bill_balances') return can(role, 'bills', 'read') ? gl.billBalances() : [];
+      if (table === 'invoice_balances') return can(role, 'invoices', 'read') ? gl.invoiceBalances(db.rentals.map((r) => balanceOf(r, db.payments, db.invoices))) : [];
+      if (table === 'asset_balances') return can(role, 'assets', 'read') ? gl.assetBalances() : [];
+      if (['journals', 'journal_lines', 'fiscal_periods'].includes(table)) return can(role, 'journals', 'read') ? structuredClone(db[table]) : [];
       if (table === 'profiles' && !can(role, 'profiles', 'read')) return db.profiles.filter((p) => p.id === meId());
       if (table === 'activity_log') return can(role, 'activity', 'read') ? structuredClone(db.activity_log) : [];
       if (!['rental_events', 'vehicle_replacements', 'profiles'].includes(table) && !can(role, table, 'read')) return [];
       return structuredClone(db[table] || []);
     },
     async get(table, id) { return structuredClone(find(table, id) || null); },
+    async listBy(table, column, value) {
+      if (table === 'journal_lines') return can(role, 'journals', 'read') ? structuredClone(gl.linesOf(value)) : [];
+      if (table === 'attachments') return structuredClone(db.attachments.filter((a) => a[column] === value && (['admin', 'manager', 'accountant'].includes(role) || a.created_by === meId())));
+      return (await this.list(table)).filter((r) => r[column] === value);
+    },
+    // Supporting documents are kept in this browser as data links (small files only, since browser storage is limited).
+    async uploadDoc(file, entity, entityId) {
+      if (!can(role, 'attachments', 'write')) deny();
+      if (!['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw new Error('Only PDF, JPG, PNG or WEBP files can be attached.');
+      if (file.size > 1024 * 1024) throw new Error('In the demo, files can be at most 1 MB (the live system takes up to 10 MB).');
+      const data = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(file); });
+      const path = `${entity}/${entityId}/${uuid()}`;
+      db.docs ||= {}; db.docs[path] = data;
+      const att = { id: uuid(), entity, entity_id: entityId, path, file_name: String(file.name || '').slice(0, 160), mime: file.type, size: file.size, created_by: meId(), created_at: new Date().toISOString() };
+      db.attachments.unshift(att); save(); return structuredClone(att);
+    },
+    async docUrl(path) { return db.docs?.[path] || ''; },
+    async removeDoc(att) {
+      if (!can(role, 'attachments', 'remove')) deny();
+      db.attachments = db.attachments.filter((a) => a.id !== att.id); if (db.docs) delete db.docs[att.path]; save();
+    },
     async uploadPhoto(blob) {
       const data = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
       const path = `demo/${uuid()}.jpg`; db.photos[path] = data; save(); return path;
     },
     async photoUrls(paths) { return Object.fromEntries((paths || []).filter((p) => db.photos[p]).map((p) => [p, db.photos[p]])); },
     async insert(table, row) {
-      if (['inspections', 'rental_events', 'vehicle_replacements'].includes(table)) deny();
+      if (['inspections', 'rental_events', 'vehicle_replacements', 'journals', 'journal_lines', 'fiscal_periods', 'attachments', 'gl_mappings'].includes(table)) deny();
       need(table, 'write');
-      const next = { ...DEFAULTS[table], ...clean(row), id: uuid(), created_at: new Date().toISOString() };
-      delete next.total;
-      if (table === 'rentals') { next.ref = `R-${db.seq.rental++}`; next.created_by = meId(); }
-      if (table === 'payments') {
-        if (!(+next.amount > 0)) throw new Error('Amount must be more than zero');
-        next.ref = `P-${db.seq.payment++}`; next.paid_at ||= new Date().toISOString(); next.created_by = meId();
-        if (next.rental_id) next.customer_id = find('rentals', next.rental_id)?.customer_id;
-      }
-      if (table === 'movements') { next.ref = nextRef('MV-', 'movement'); next.created_by = meId(); next.out_at ||= new Date().toISOString(); }
-      beforeWrite(table, next, null);
-      for (const k of ['amount', 'daily_rate', 'cost', 'vat']) if (k in next && next[k] != null) next[k] = round2(next[k]);
-      db[table].unshift(next);
-      if (table === 'rentals') afterRental(next, null);
-      log(table, next, 'insert'); save(); listener(table);
-      return structuredClone(next);
+      return tx(() => {
+        const next = { ...DEFAULTS[table], ...clean(row), created_at: new Date().toISOString() };
+        if (!PK[table]) next.id = uuid();
+        else if (findPk(table, next[PK[table]])) throw new Error('This currency is already in the list.');
+        next.created_by ||= meId();
+        delete next.total;
+        if (table === 'rentals') next.ref = `R-${db.seq.rental++}`;
+        if (table === 'payments') {
+          if (!(+next.amount > 0)) throw new Error('Amount must be more than zero');
+          next.ref = `P-${db.seq.payment++}`; next.paid_at ||= new Date().toISOString();
+          if (next.rental_id) next.customer_id = find('rentals', next.rental_id)?.customer_id;
+        }
+        if (table === 'movements') { next.ref = nextRef('MV-', 'movement'); next.out_at ||= new Date().toISOString(); }
+        beforeWrite(table, next, null);
+        for (const k of ['amount', 'daily_rate', 'cost', 'vat']) if (k in next && next[k] != null) next[k] = round2(next[k]);
+        db[table].unshift(next);
+        if (table === 'rentals') afterRental(next, null);
+        log(table, next, 'insert'); save(); listener(table);
+        return structuredClone(next);
+      });
     },
     async update(table, id, patch) {
       if (table === 'profiles') {
@@ -602,52 +712,72 @@ export function createDemoBackend() {
         }
         const ch = diff(p, n); Object.assign(p, patch); log('profiles', p, 'update', '', ch); save(); return p;
       }
-      if (['inspections', 'rental_events', 'vehicle_replacements'].includes(table)) deny();
+      if (['inspections', 'rental_events', 'vehicle_replacements', 'journals', 'journal_lines', 'fiscal_periods', 'attachments'].includes(table)) deny();
       need(table, table === 'payments' ? 'edit' : 'write');
-      const prev = find(table, id); if (!prev) throw new Error('Not found');
-      const before = { ...prev };
-      const next = { ...prev, ...clean(patch) };
-      if (table === 'damages') Object.assign(next, { x: prev.x, y: prev.y, view: prev.view, kind: prev.kind, vehicle_id: prev.vehicle_id });
-      beforeWrite(table, next, prev);
-      Object.assign(prev, next);
-      if (table === 'rentals') afterRental(prev, before);
-      log(table, prev, 'update', patch.status && patch.status !== before.status ? ` → ${patch.status}` : '', diff(before, prev)); save(); listener(table);
-      return structuredClone(prev);
+      return tx(() => {
+        const prev = findPk(table, id); if (!prev) throw new Error('Not found');
+        const before = { ...prev };
+        const next = { ...prev, ...clean(patch) };
+        if (table === 'damages') Object.assign(next, { x: prev.x, y: prev.y, view: prev.view, kind: prev.kind, vehicle_id: prev.vehicle_id });
+        if (PK[table]) next[PK[table]] = prev[PK[table]];
+        beforeWrite(table, next, prev);
+        Object.assign(prev, next);
+        if (table === 'rentals') afterRental(prev, before);
+        log(table, prev, 'update', patch.status && patch.status !== before.status ? ` → ${patch.status}` : '', diff(before, prev)); save(); listener(table);
+        return structuredClone(prev);
+      });
     },
     async remove(table, id) {
+      if (['journals', 'journal_lines', 'fiscal_periods', 'gl_mappings', 'attachments'].includes(table)) deny();
       need(table, 'remove');
-      const row = find(table, id); if (!row) throw new Error('Not found');
-      const used = {
-        vehicles: () => db.rentals.some((r) => r.vehicle_id === id) || db.maintenance.some((m) => m.vehicle_id === id) || db.movements.some((m) => m.vehicle_id === id) || db.inspections.some((m) => m.vehicle_id === id),
-        customers: () => db.rentals.some((r) => r.customer_id === id) || db.payments.some((p) => p.customer_id === id) || db.invoices.some((p) => p.customer_id === id),
-        rentals: () => db.payments.some((p) => p.rental_id === id) || db.invoices.some((p) => p.rental_id === id),
-        employees: () => db.movements.some((m) => m.employee_id === id) || db.vouchers.some((v) => v.employee_id === id),
-        suppliers: () => db.bills.some((b) => b.supplier_id === id) || db.vouchers.some((v) => v.supplier_id === id),
-        tariff_groups: () => db.tariff_cards.some((c) => c.tariff_group_id === id),
-        maintenance: () => false,
-      }[table];
-      if (used?.()) throw new Error('This record is used elsewhere (for example by a rental or payment), so it cannot be deleted.');
-      if (table === 'profiles' && id === meId()) deny();
-      if (table === 'rentals' && row.status === 'active') { const v = find('vehicles', row.vehicle_id); if (v?.status === 'rented') v.status = 'available'; }
-      if (table === 'movements' && row.status === 'open') { const v = find('vehicles', row.vehicle_id); if (v?.status === row.kind) v.status = 'available'; }
-      if (table === 'inspections') db.damages.forEach((d) => { if (d.inspection_id === id) d.inspection_id = null; });
-      if (table === 'invoices') db.fines.forEach((f) => { if (f.invoice_id === id) f.invoice_id = null; });
-      db[table] = db[table].filter((r) => r.id !== id); log(table, row, 'delete'); save(); listener(table);
+      return tx(() => {
+        const row = findPk(table, id); if (!row) throw new Error('Not found');
+        const used = {
+          vehicles: () => db.rentals.some((r) => r.vehicle_id === id) || db.maintenance.some((m) => m.vehicle_id === id) || db.movements.some((m) => m.vehicle_id === id) || db.inspections.some((m) => m.vehicle_id === id) || db.assets.some((a) => a.vehicle_id === id),
+          customers: () => db.rentals.some((r) => r.customer_id === id) || db.payments.some((p) => p.customer_id === id) || db.invoices.some((p) => p.customer_id === id),
+          rentals: () => db.payments.some((p) => p.rental_id === id) || db.invoices.some((p) => p.rental_id === id),
+          employees: () => db.movements.some((m) => m.employee_id === id) || db.vouchers.some((v) => v.employee_id === id),
+          suppliers: () => db.bills.some((b) => b.supplier_id === id) || db.vouchers.some((v) => v.supplier_id === id),
+          tariff_groups: () => db.tariff_cards.some((c) => c.tariff_group_id === id),
+          accounts: () => db.journal_lines.some((l) => l.account_id === id) || db.gl_mappings.some((m) => m.account_id === id) || db.accounts.some((a) => a.parent_id === id)
+            || ['payments', 'vouchers', 'expenses'].some((t) => db[t].some((x) => x.cash_account_id === id)) || ['bills', 'expenses', 'vouchers'].some((t) => db[t].some((x) => x.account_id === id)) || db.assets.some((a) => a.asset_account_id === id),
+          currencies: () => id === (db.settings.currency || 'AED') || db.payments.some((p) => p.currency === id) || db.vouchers.some((v) => v.currency === id),
+          assets: () => db.journal_lines.some((l) => l.asset_id === id),
+          maintenance: () => false,
+        }[table];
+        if (used?.()) throw new Error('This record is used elsewhere (for example by a rental or payment), so it cannot be deleted.');
+        if (table === 'profiles' && id === meId()) deny();
+        if (table === 'rentals' && row.status === 'active') { const v = find('vehicles', row.vehicle_id); if (v?.status === 'rented') v.status = 'available'; }
+        if (table === 'movements' && row.status === 'open') { const v = find('vehicles', row.vehicle_id); if (v?.status === row.kind) v.status = 'available'; }
+        if (table === 'inspections') db.damages.forEach((d) => { if (d.inspection_id === id) d.inspection_id = null; });
+        if (table === 'invoices') db.fines.forEach((f) => { if (f.invoice_id === id) f.invoice_id = null; });
+        // allocations go with the payment, invoice, voucher or bill (on delete cascade)
+        const col = { payments: 'payment_id', invoices: 'invoice_id', vouchers: 'voucher_id', bills: 'bill_id' }[table];
+        if (col) db.allocations = db.allocations.filter((a) => a[col] !== id);
+        db[table] = db[table].filter((r) => r !== row); log(table, row, 'delete'); save(); listener(table);
+      });
     },
     async rpc(name, args = {}) {
-      let out;
-      if (name === 'import_fines') out = importFines(args.rows || []);
-      else if (name === 'match_fines') { need('fines', 'write'); out = matchCore(); }
-      else if (name === 'invoice_fines') { need('invoices', 'write'); out = invoicePending(null); }
-      else if (name === 'reconcile_fines') {
-        need('fines', 'write');
-        if (!args.p_from || !args.p_to || args.p_to < args.p_from) throw new Error('Pick a valid period');
-        const a = new Date(`${args.p_from}T00:00:00+04:00`); const b = new Date(new Date(`${args.p_to}T00:00:00+04:00`).getTime() + DAY);
-        out = 0; for (const f of db.fines) if (f.kind === args.p_kind && !f.reconciled_at && new Date(f.occurred_at) >= a && new Date(f.occurred_at) < b) { f.reconciled_at = new Date().toISOString(); out++; }
-      } else if (name === 'replace_vehicle') return replaceVehicle(args);
-      else if (name === 'check_out_in') return checkOutIn(args.payload || {});
-      else throw new Error('Unknown action');
-      save(); listener(name === 'invoice_fines' ? 'invoices' : 'fines'); return out;
+      if (gl.RPC[name]) {
+        const out = tx(() => gl.RPC[name](args));
+        listener({ voucher_action: 'vouchers', cancel_payment: 'payments', run_depreciation: 'assets', dispose_asset: 'assets', close_period: 'fiscal_periods', reopen_period: 'fiscal_periods', gl_balances: 'none', gl_ledger: 'none', gl_cash_flow: 'none', vat_return: 'none' }[name] || 'journals');
+        return structuredClone(out ?? null);
+      }
+      return tx(() => {
+        let out;
+        if (name === 'import_fines') out = importFines(args.rows || []);
+        else if (name === 'match_fines') { need('fines', 'write'); out = matchCore(); }
+        else if (name === 'invoice_fines') { need('invoices', 'write'); out = invoicePending(null); }
+        else if (name === 'reconcile_fines') {
+          need('fines', 'write');
+          if (!args.p_from || !args.p_to || args.p_to < args.p_from) throw new Error('Pick a valid period');
+          const a = new Date(`${args.p_from}T00:00:00+04:00`); const b = new Date(new Date(`${args.p_to}T00:00:00+04:00`).getTime() + DAY);
+          out = 0; for (const f of db.fines) if (f.kind === args.p_kind && !f.reconciled_at && new Date(f.occurred_at) >= a && new Date(f.occurred_at) < b) { f.reconciled_at = new Date().toISOString(); out++; }
+        } else if (name === 'replace_vehicle') return replaceVehicle(args);
+        else if (name === 'check_out_in') return checkOutIn(args.payload || {});
+        else throw new Error('Unknown action');
+        save(); listener(name === 'invoice_fines' ? 'invoices' : 'fines'); return out;
+      });
     },
     subscribe(cb) { listener = cb; },
   };

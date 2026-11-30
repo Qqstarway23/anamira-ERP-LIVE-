@@ -45,9 +45,10 @@ export function recordsView(name, opts = {}) {
     render(root) {
       const x = lookups(S.data);
       const list = rows();
-      const canWrite = S.can(name, 'write');
+      const canWrite = S.can(name, 'write') && !R.noCreate;
       const canEdit = S.can(name, R.permEdit || 'write');
-      const canRemove = S.can(name, 'remove');
+      const showLock = !S.can(name, 'write');
+      const canRemove = S.can(name, 'remove') && !R.noDelete;
       const cols = R.columns.map((c) => ({ ...c, cell: (r) => c.cell(r, x) }));
       const chips = (F, cur, act) => {
         if (!F) return '';
@@ -61,7 +62,7 @@ export function recordsView(name, opts = {}) {
           <div><h1>${icon(R.icon)} ${t(opts.title || R.title)}</h1><p class="muted">${list.length} / ${S.data[name].length}</p></div>
           <div class="head-actions">${headerExtra?.() || ''}
             <button class="btn ghost" data-act="csv">${icon('download')} ${t('Export CSV')}</button>
-            ${canWrite ? html`<button class="btn primary" data-act="new">${icon('plus')} ${t('New')}</button>` : html`<span class="badge gray">${icon('lock')} ${t('Read only')}</span>`}
+            ${canWrite ? html`<button class="btn primary" data-act="new">${icon('plus')} ${t('New')}</button>` : showLock ? html`<span class="badge gray">${icon('lock')} ${t('Read only')}</span>` : ''}
           </div>
         </div>
         <div class="toolbar">

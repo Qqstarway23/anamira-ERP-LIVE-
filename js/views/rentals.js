@@ -235,7 +235,7 @@ function detail(r) {
     <h3 class="sub">${icon('wallet')} ${t('Payments')}</h3>
     ${table(pays, [
       { label: 'Reference', cell: (p) => html`<span class="mono">${p.ref}</span>` }, { label: 'Date', cell: (p) => fmtDateTime(p.paid_at) },
-      { label: 'Kind', cell: (p) => badge(p.kind) }, { label: 'Method', cell: (p) => t(p.method) }, { label: 'Amount', cell: (p) => money(p.amount), cls: 'num' }])}
+      { label: 'Kind', cell: (p) => badge(p.kind) }, { label: 'Method', cell: (p) => t(p.method) }, { label: 'Amount', cell: (p) => html`<span class="${p.status === 'cancelled' ? 'strike' : ''}">${money(p.amount_base ?? p.amount)}</span>${p.status === 'cancelled' ? badge('cancelled') : ''}`, cls: 'num' }])}
     ${fines.length ? html`<h3 class="sub">${icon('siren')} ${t('Fines & Salik')}</h3>${table(fines, [
       { label: 'Occurred', cell: (f) => fmtDateTime(f.occurred_at) }, { label: 'Kind', cell: (f) => t(f.kind) },
       { label: 'Amount', cell: (f) => money(+f.amount + +f.admin_fee), cls: 'num' }, { label: 'Status', cell: (f) => badge(f.status) }])}` : ''}

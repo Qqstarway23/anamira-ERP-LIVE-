@@ -1,6 +1,6 @@
 // Statements of account and age analysis for customers (receivable), suppliers (payable) and employees.
 // Pure functions over the loaded data, so the same numbers appear on screens, statements and reports.
-import { num, round2 } from './util.js';
+import { num, round2, payBase, vchBase } from './util.js';
 
 const day = (d) => (d ? String(d).slice(0, 10) : '');
 const upTo = (asOf) => (e) => !asOf || day(e.date) <= asOf;
@@ -24,15 +24,15 @@ export function customerEntries(customerId, d, asOf) {
     out.push({ date: i.issued_on, ref: i.ref, kind: 'invoice', text: i.description, debit: round2(num(i.amount) + num(i.vat)), credit: 0, order: 2 });
   }
   for (const p of d.payments || []) {
-    if (p.customer_id !== customerId) continue;
-    if (p.kind === 'payment') out.push({ date: p.paid_at, ref: p.ref, kind: 'receipt', text: p.method, debit: 0, credit: num(p.amount), order: 3 });
-    if (p.kind === 'refund') out.push({ date: p.paid_at, ref: p.ref, kind: 'refund', text: p.method, debit: num(p.amount), credit: 0, order: 4 });
+    if (p.customer_id !== customerId || p.status === 'cancelled') continue;
+    if (p.kind === 'payment' || p.kind === 'advance') out.push({ date: p.paid_at, ref: p.ref, kind: p.kind === 'advance' ? 'advance' : 'receipt', text: p.method, debit: 0, credit: payBase(p), order: 3 });
+    if (p.kind === 'refund') out.push({ date: p.paid_at, ref: p.ref, kind: 'refund', text: p.method, debit: payBase(p), credit: 0, order: 4 });
   }
   return withRunning(out.filter(upTo(asOf)));
 }
 export function depositHeld(customerId, d, asOf) {
   return round2((d.payments || []).filter((p) => p.customer_id === customerId && (!asOf || day(p.paid_at) <= asOf))
-    .reduce((a, p) => a + (p.kind === 'deposit' ? num(p.amount) : p.kind === 'deposit_return' ? -num(p.amount) : 0), 0));
+    .reduce((a, p) => a + (p.kind === 'deposit' ? payBase(p) : p.kind === 'deposit_return' ? -payBase(p) : 0), 0));
 }
 
 // Supplier: credit = bills (we owe them); debit = payment vouchers. Balance shown as amount payable.
@@ -43,9 +43,9 @@ export function supplierEntries(supplierId, d, asOf) {
     out.push({ date: b.bill_date, ref: b.ref, kind: 'bill', text: [b.bill_no, b.description].filter(Boolean).join(' · '), debit: 0, credit: round2(num(b.amount) + num(b.vat)), order: 1 });
   }
   for (const v of d.vouchers || []) {
-    if (v.party_type !== 'supplier' || v.supplier_id !== supplierId) continue;
+    if (v.party_type !== 'supplier' || v.supplier_id !== supplierId || !vchBase(v)) continue;
     const pay = v.direction === 'payment';
-    out.push({ date: v.paid_on, ref: v.ref, kind: pay ? 'payment' : 'receipt', text: [v.purpose, v.note].filter(Boolean).join(' · '), debit: pay ? num(v.amount) : 0, credit: pay ? 0 : num(v.amount), order: 2 });
+    out.push({ date: v.paid_on, ref: v.ref, kind: pay ? 'payment' : 'receipt', text: [v.purpose, v.note].filter(Boolean).join(' · '), debit: pay ? vchBase(v) : 0, credit: pay ? 0 : vchBase(v), order: 2 });
   }
   return withRunning(out.filter(upTo(asOf)), -1);
 }
@@ -59,11 +59,11 @@ export function employeeEntries(employeeId, d, asOf) {
     out.push({ date: f.occurred_at, ref: f.reference || f.kind, kind: f.kind, text: [f.location, f.description].filter(Boolean).join(' · '), debit: num(f.amount), credit: 0, order: 1 });
   }
   for (const v of d.vouchers || []) {
-    if (v.party_type !== 'employee' || v.employee_id !== employeeId) continue;
+    if (v.party_type !== 'employee' || v.employee_id !== employeeId || !vchBase(v)) continue;
     const memo = v.direction === 'payment' && ['salary', 'reimbursement'].includes(v.purpose);
     out.push({ date: v.paid_on, ref: v.ref, kind: v.purpose, text: v.note, memo,
-      debit: !memo && v.direction === 'payment' ? num(v.amount) : 0, credit: v.direction === 'receipt' ? num(v.amount) : 0,
-      memoAmount: memo ? num(v.amount) : 0, order: 2 });
+      debit: !memo && v.direction === 'payment' ? vchBase(v) : 0, credit: v.direction === 'receipt' ? vchBase(v) : 0,
+      memoAmount: memo ? vchBase(v) : 0, order: 2 });
   }
   return withRunning(out.filter(upTo(asOf)));
 }

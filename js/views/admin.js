@@ -8,7 +8,9 @@ import { ROLES, ACCESS_TABLES, can } from '../rules.js';
 const LABELS = { vehicles: 'Fleet', customers: 'Customers', rentals: 'Rentals', payments: 'Payments', fines: 'Fines & Salik', maintenance: 'Garage & maintenance',
   expenses: 'Expenses', settings: 'Settings', profiles: 'Team', activity: 'Activity', branches: 'Branches', departments: 'Departments', masters: 'Masters',
   tariff_groups: 'Tariff groups', tariff_cards: 'Tariff cards', employees: 'Employees', suppliers: 'Suppliers', movements: 'Staff & custody movements',
-  inspections: 'Check cards', damages: 'Damages', invoices: 'Invoices', bills: 'Supplier bills', vouchers: 'Payment & receipt vouchers' };
+  inspections: 'Check cards', damages: 'Damages', invoices: 'Invoices', bills: 'Supplier bills', vouchers: 'Payment & receipt vouchers',
+  accounts: 'Chart of accounts', journals: 'Journal entries', gl_mappings: 'Posting accounts', currencies: 'Currencies', fiscal_periods: 'Accounting periods',
+  allocations: 'Allocations', assets: 'Fixed assets', attachments: 'Documents' };
 
 // ── Team ─────────────────────────────────────────────────────────────────────
 export function mountTeam(root) {
@@ -20,7 +22,7 @@ export function mountTeam(root) {
     root.innerHTML = html`
       <div class="page-head"><div><h1>${icon('user-cog')} ${t('Team')}</h1><p class="muted">${profiles.length} · ${pending.length} ${t('Waiting for approval')}</p></div></div>
       <div class="callout">${icon('info')}<div><b>How access works</b><p>New people sign up on the login page with their own email. They see nothing until an admin activates them here and picks a role. Every rule is enforced by the database, not just this screen.</p></div></div>
-      <div class="roles">${[['admin', 'Everything, including team and settings'], ['manager', 'Fleet, rentals, fines, reports, expenses'], ['agent', 'Customers, rentals, payments, maintenance'], ['accountant', 'Full access to Money (payments, invoices, fines, bills, vouchers, expenses, accounts) and Reports']]
+      <div class="roles">${[['admin', 'Everything, including team and settings'], ['manager', 'Fleet, rentals, fines, reports, expenses; approves vouchers and journal entries'], ['agent', 'Customers, rentals, payments, maintenance'], ['accountant', 'Full access to Money and Accounting (journal entries, ledger, statements, VAT, assets, closing months) and Reports']]
         .map(([r, d]) => html`<div>${badge(r)}<small class="muted">${d}</small></div>`)}</div>
       <details class="card guide"><summary>${icon('lock')} ${t('Access matrix: what each role can do')}</summary>
         <div class="table-wrap"><table class="tbl matrix"><thead><tr><th>${t('Area')}</th>${ROLES.map((r) => html`<th>${t(r)}</th>`)}</tr></thead>

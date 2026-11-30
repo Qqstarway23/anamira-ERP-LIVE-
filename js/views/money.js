@@ -1,7 +1,7 @@
 // Invoices (to customers), supplier bills and payment / receipt vouchers, each printable.
-import { html, icon, money, fmtDate, fmtDateTime, plate, num, round2 } from '../util.js';
+import { html, icon, money, fmtDate, fmtDateTime, plate, num, round2, payBase, vchBase, todayISO } from '../util.js';
 import { t } from '../i18n.js';
-import { actBtn, confirmBox, toast } from '../ui.js';
+import { actBtn, confirmBox, toast, openModal, closeModal, formModal, table, empty, badge } from '../ui.js';
 import { lookups, nameOf } from '../schema.js';
 import { recordsView } from './records.js';
 import { printDoc, amountInWords } from './doc.js';
@@ -29,20 +29,179 @@ export function printInvoice(inv) {
     <div class="sign"><div>Received by</div><div>For ${S.settings?.company_name}</div></div>`, { date: inv.issued_on });
 }
 
+
+// ── Supporting documents (PDF or image) on any money document ──
+export async function openFiles(entity, id, title) {
+  const canAdd = S.can('attachments', 'write'); const canDel = S.can('attachments', 'remove');
+  const w = openModal({ title: `${t('Documents')} · ${title}`, body: html`<div data-files><p class="muted">${t('Loading…')}</p></div>
+    ${canAdd ? html`<label class="btn ghost file-btn">${icon('upload')} ${t('Attach a file')}<input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" hidden data-up></label>
+      <p class="muted small">${t('PDF, JPG, PNG or WEBP, up to 10 MB.')}</p>` : ''}` });
+  const box = w.querySelector('[data-files]');
+  const draw = async () => {
+    const rows = (await S.backend.listBy('attachments', 'entity_id', id)).filter((a) => a.entity === entity);
+    box.innerHTML = (rows.length ? table(rows, [
+      { label: 'File', cell: (a) => html`<b>${a.file_name || a.path.split('/').pop()}</b>` },
+      { label: 'Added', cell: (a) => fmtDateTime(a.created_at) },
+      { label: 'Size', cell: (a) => `${Math.max(1, Math.round(a.size / 1024))} KB`, cls: 'num' },
+    ], { actions: (a) => html`${actBtn('open', a.id, 'eye', 'Open')}${canDel ? actBtn('rm', a.id, 'trash-2', 'Delete', 'danger') : ''}` }) : empty('No documents attached yet', 'file-text')).toString();
+    box.onclick = async (e) => {
+      const b = e.target.closest('[data-act]'); if (!b) return;
+      const att = rows.find((x) => x.id === b.dataset.id);
+      try {
+        if (b.dataset.act === 'open') {
+          let url = await S.backend.docUrl(att.path);
+          if (url.startsWith('data:')) { // demo: turn the stored data link into a file the browser can show
+            const [meta, b64] = url.split(','); const bin = atob(b64); const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            url = URL.createObjectURL(new Blob([bytes], { type: meta.slice(5).split(';')[0] }));
+          }
+          window.open(url, '_blank', 'noopener');
+        }
+        if (b.dataset.act === 'rm' && await confirmBox(`${t('Delete')} ${att.file_name}?`, { okText: t('Yes, delete'), danger: true })) {
+          await S.backend.removeDoc(att); toast(t('Deleted')); openFiles(entity, id, title);
+        }
+      } catch (ex) { toast(ex.message, 'err'); }
+    };
+  };
+  w.querySelector('[data-up]')?.addEventListener('change', async (e) => {
+    const f = e.target.files?.[0]; if (!f) return;
+    try { await S.backend.uploadDoc(f, entity, id); toast(t('Saved')); await draw(); } catch (ex) { toast(ex.message, 'err'); }
+    e.target.value = '';
+  });
+  draw().catch((ex) => { box.textContent = ex.message; });
+}
+
+// Ask for a reason (cancel, reject, reverse…) and run the action with it.
+export function askReason(title, okText, run, { required = true, label = 'Reason' } = {}) {
+  formModal({ title, wide: false, submitText: okText, fields: [{ key: 'reason', label, type: 'textarea', req: required }],
+    onSubmit: async (v) => { await run(v.reason || ''); } });
+}
+
+// ── Allocations: which invoices a customer payment settles, which bills a supplier payment settles ──
+export function openAllocations(kind, doc) {
+  const pay = kind === 'payment';
+  const docs = pay
+    ? S.data.invoices.filter((i) => i.status === 'open' && i.customer_id === doc.customer_id && !i.rental_id)
+    : S.data.bills.filter((b) => b.status === 'open' && b.supplier_id === doc.supplier_id);
+  const bal = (id) => (pay ? S.data.invoice_balances.find((x) => x.invoice_id === id) : S.data.bill_balances.find((x) => x.bill_id === id));
+  const mine = S.data.allocations.filter((a) => (pay ? a.payment_id === doc.id : a.voucher_id === doc.id));
+  const used = round2(mine.reduce((s, a) => s + num(a.amount), 0));
+  const avail = round2(num(doc.amount_base ?? doc.amount) - used);
+  const ref = (a) => (pay ? S.data.invoices.find((i) => i.id === a.invoice_id)?.ref : S.data.bills.find((b) => b.id === a.bill_id)?.ref);
+  const open = docs.filter((d) => num(bal(d.id)?.outstanding) > 0 && !mine.some((a) => (pay ? a.invoice_id : a.bill_id) === d.id));
+  const canWrite = S.can('allocations', 'write');
+  const w = openModal({
+    title: `${t('Allocate')} · ${doc.ref}`, wide: true,
+    body: html`<p>${t('Amount')} <b>${money(doc.amount_base ?? doc.amount)}</b> · ${t('Allocated')} <b>${money(used)}</b> · ${t('Left to allocate')} <b class="${avail > 0 ? 'pos' : ''}">${money(avail)}</b></p>
+      ${mine.length ? html`<h3>${t('Allocated to')}</h3>${table(mine, [
+        { label: pay ? 'Invoice' : 'Bill', cell: (a) => html`<b class="mono">${ref(a)}</b>` }, { label: 'Date', cell: (a) => fmtDate(a.allocated_on) },
+        { label: 'Amount', cell: (a) => money(a.amount), cls: 'num' }], { actions: canWrite ? (a) => actBtn('unalloc', a.id, 'x', 'Remove', 'danger') : null })}` : ''}
+      ${canWrite && avail > 0 ? (open.length ? html`<h3>${pay ? t('Open invoices of this customer') : t('Open bills of this supplier')}</h3>
+        <form data-alloc class="form"><div class="table-wrap"><table class="tbl"><thead><tr><th>${t('Reference')}</th><th>${t('Date')}</th><th class="num">${t('Outstanding')}</th><th class="num">${t('Allocate')}</th></tr></thead><tbody>
+        ${open.map((d) => html`<tr><td><b class="mono">${d.ref}</b><small class="muted block">${d.description || d.bill_no || ''}</small></td><td>${fmtDate(d.issued_on || d.bill_date)}</td>
+          <td class="num">${money(bal(d.id)?.outstanding)}</td><td class="num"><input type="number" step="0.01" min="0" max="${bal(d.id)?.outstanding}" name="${d.id}" value="" inputmode="decimal" aria-label="${t('Allocate')} ${d.ref}"></td></tr>`)}
+        </tbody></table></div><div class="form-actions"><button type="button" class="btn ghost" data-fill>${t('Fill oldest first')}</button><button class="btn primary" type="submit">${icon('check')} ${t('Save')}</button></div></form>`
+        : html`<p class="muted">${pay ? t('This customer has no other open invoices. Invoices linked to an agreement are settled through the agreement.') : t('This supplier has no open bills.')}</p>`) : ''}`,
+  });
+  w.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-act=unalloc]');
+    if (b) { try { await S.backend.remove('allocations', b.dataset.id); toast(t('Saved')); await reload('allocations', pay ? 'payments' : 'vouchers'); openAllocations(kind, S.data[pay ? 'payments' : 'vouchers'].find((x) => x.id === doc.id)); } catch (ex) { toast(ex.message, 'err'); } }
+    if (e.target.closest('[data-fill]')) {
+      let left = avail;
+      [...open].sort((x, y) => String(x.issued_on || x.bill_date).localeCompare(String(y.issued_on || y.bill_date))).forEach((d) => {
+        const amt = Math.min(left, num(bal(d.id)?.outstanding)); w.querySelector(`input[name="${d.id}"]`).value = amt > 0 ? amt.toFixed(2) : ''; left = round2(left - Math.max(amt, 0));
+      });
+    }
+  });
+  w.querySelector('[data-alloc]')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const lines = open.map((d) => [d.id, round2(e.target.elements[d.id].value)]).filter(([, v]) => v > 0);
+    if (round2(lines.reduce((s, [, v]) => s + v, 0)) > avail) { toast(t('That is more than is left to allocate'), 'err'); return; }
+    try {
+      for (const [id, amount] of lines) await S.backend.insert('allocations', pay ? { payment_id: doc.id, invoice_id: id, amount } : { voucher_id: doc.id, bill_id: id, amount });
+      toast(t('Saved')); closeModal(); await reload('allocations');
+    } catch (ex) { toast(ex.message, 'err'); await reload('allocations'); }
+  });
+}
+
+// ── Customer payments and the official receipt ──
+export function printReceipt(p) {
+  const x = lookups(S.data); const c = x.customers[p.customer_id]; const r = x.rentals[p.rental_id];
+  const al = S.data.allocations.filter((a) => a.payment_id === p.id);
+  const amount = payBase(p) || num(p.amount_base ?? p.amount);
+  const title = { payment: 'Receipt · إيصال استلام', advance: 'Advance receipt · إيصال دفعة مقدمة', deposit: 'Deposit receipt · إيصال تأمين', refund: 'Refund · استرداد', deposit_return: 'Deposit return · رد التأمين' }[p.kind] || 'Receipt';
+  printDoc(title, p.ref, html`${p.status === 'cancelled' ? html`<p class="void-stamp">CANCELLED</p>` : ''}
+    <table><tr><th>${['refund', 'deposit_return'].includes(p.kind) ? 'Paid to' : 'Received from'}</th><td colspan="3"><b>${c?.full_name}</b> <span class="mono">${c?.code || ''}</span></td></tr>
+      <tr><th>Amount</th><td><b>${money(amount)}</b>${p.currency && p.currency !== cur() ? html` (${p.currency} ${money(p.amount, false)} @ ${p.fx_rate})` : ''}</td><th>Date</th><td>${fmtDateTime(p.paid_at)}</td></tr>
+      <tr><th>Method</th><td>${t(p.method)}</td><th>Reference</th><td>${p.reference || '—'}</td></tr>
+      ${r ? html`<tr><th>Agreement</th><td colspan="3"><b class="mono">${r.ref}</b> · ${plate(x.vehicles[r.vehicle_id])}</td></tr>` : ''}
+      ${al.length ? html`<tr><th>Settles</th><td colspan="3">${al.map((a) => `${S.data.invoices.find((i) => i.id === a.invoice_id)?.ref} (${money(a.amount)})`).join(', ')}</td></tr>` : ''}
+      ${p.note ? html`<tr><th>Notes</th><td colspan="3">${p.note}</td></tr>` : ''}</table>
+    <p class="words">${amountInWords(amount, cur())}</p>
+    <div class="sign"><div>Customer</div><div>For ${S.settings?.company_name}</div></div>`, { date: p.paid_at });
+}
+
+export function paymentsPage(root) {
+  const v = recordsView('payments', {
+    beforeTable: (list) => {
+      const s = (k) => list.filter((p) => p.kind === k).reduce((a, p) => a + payBase(p), 0);
+      const adv = S.data.payments.filter((p) => p.kind === 'advance' && p.status !== 'cancelled')
+        .reduce((a, p) => a + num(p.amount_base) - S.data.allocations.filter((x) => x.payment_id === p.id).reduce((q, x) => q + num(x.amount), 0), 0);
+      return html`<div class="kpis sm"><div class="kpi"><span>${t('Received')}</span><b class="pos">${money(s('payment') + s('advance'))}</b></div>
+        <div class="kpi"><span>${t('Deposits held')}</span><b>${money(s('deposit') - s('deposit_return'))}</b></div>
+        <div class="kpi"><span>${t('Refunds')}</span><b class="neg">${money(s('refund'))}</b></div>
+        <div class="kpi"><span>${t('Advances not used yet')}</span><b>${money(adv)}</b></div></div>`;
+    },
+    rowActions: (p) => html`${actBtn('receipt', p.id, 'printer', 'Print receipt')}${actBtn('files', p.id, 'file-text', 'Documents')}
+      ${p.status !== 'cancelled' && ['payment', 'advance'].includes(p.kind) && !p.rental_id && S.can('allocations', 'write') ? actBtn('alloc', p.id, 'link-2', 'Allocate to invoices') : ''}
+      ${p.status !== 'cancelled' && S.can('payments', 'cancel') ? actBtn('cancel', p.id, 'ban', 'Cancel', 'danger') : ''}`,
+  });
+  const find = (id) => S.data.payments.find((p) => p.id === id);
+  v.wire(root, {
+    receipt: (id) => printReceipt(find(id)),
+    files: (id) => openFiles('payments', id, find(id).ref),
+    alloc: (id) => openAllocations('payment', find(id)),
+    cancel: (id) => askReason(`${t('Cancel')} ${find(id).ref}`, t('Cancel payment'), async (reason) => {
+      await S.backend.rpc('cancel_payment', { p_id: id, p_reason: reason }); toast(t('Saved')); await reload('payments');
+    }),
+  });
+  const draw = () => v.render(root); draw(); return draw;
+}
+
+export function expensesPage(root) {
+  const v = recordsView('expenses', { rowActions: (e) => actBtn('files', e.id, 'file-text', 'Documents') });
+  v.wire(root, { files: (id) => openFiles('expenses', id, `${t(S.data.expenses.find((e) => e.id === id)?.category)} ${fmtDate(S.data.expenses.find((e) => e.id === id)?.spent_on)}`) });
+  const draw = () => v.render(root); draw(); return draw;
+}
+
 export function invoicesPage(root) {
   const v = recordsView('invoices', {
     headerExtra: () => (S.can('invoices', 'write') ? html`<button class="btn ghost" data-act="invfines" title="${t('One invoice per agreement for charged fines and tolls that are not invoiced yet.')}">${icon('file-check')} ${t('Invoice charged fines')}</button>` : ''),
     beforeTable: (list) => {
       const open = list.filter((i) => i.status === 'open');
+      const due = open.reduce((a, i) => a + num(S.data.invoice_balances.find((b) => b.invoice_id === i.id)?.outstanding), 0);
       const pend = S.data.fines.filter((f) => f.status === 'charged' && !f.invoice_id && f.customer_id).length;
       return html`<div class="kpis sm"><div class="kpi"><span>${t('Open')}</span><b>${money(open.reduce((a, i) => a + num(i.amount) + num(i.vat), 0))}</b><em>${open.length}</em></div>
+        <div class="kpi"><span>${t('Outstanding')}</span><b class="${due > 0 ? 'neg' : ''}">${money(due)}</b></div>
         <div class="kpi"><span>${t('Charged fines not invoiced')}</span><b>${pend}</b><em>${t('Invoice date limit')}: ${fmtDate(S.settings?.fines_invoice_from)}</em></div></div>`;
     },
-    rowActions: (i) => html`${actBtn('print', i.id, 'printer', 'Print')}${i.status === 'open' && S.can('invoices', 'write') ? actBtn('void', i.id, 'circle-x', 'Void', 'danger') : ''}`,
+    rowActions: (i) => html`${actBtn('print', i.id, 'printer', 'Print')}${actBtn('files', i.id, 'file-text', 'Documents')}
+      ${i.status === 'open' && num(S.data.invoice_balances.find((b) => b.invoice_id === i.id)?.outstanding) > 0 && S.can('payments', 'write') ? actBtn('receive', i.id, 'hand-coins', 'Receive payment') : ''}
+      ${i.status === 'open' && S.can('invoices', 'write') ? actBtn('void', i.id, 'circle-x', 'Void', 'danger') : ''}`,
   });
   const find = (id) => S.data.invoices.find((i) => i.id === id);
   v.wire(root, {
     print: (id) => printInvoice(find(id)),
+    files: (id) => openFiles('invoices', id, find(id).ref),
+    receive: (id) => {
+      const i = find(id); const out = num(S.data.invoice_balances.find((b) => b.invoice_id === id)?.outstanding);
+      recordsView('payments', {
+        afterSave: async (p) => {
+          if (i.rental_id) return; // agreement invoices are settled through the agreement balance
+          try { await S.backend.insert('allocations', { payment_id: p.id, invoice_id: i.id, amount: Math.min(out, num(p.amount_base ?? p.amount)) }); await reload('allocations'); } catch (e) { toast(e.message, 'err'); }
+        },
+      }).openForm(null, { customer_id: i.customer_id, rental_id: i.rental_id, kind: 'payment', amount: out, note: i.ref });
+    },
     void: async (id) => {
       const i = find(id);
       if (!(await confirmBox(`${t('Void')} ${i.ref}? ${i.kind === 'fines' ? t('Its fines become available to invoice again.') : ''}`, { okText: t('Void'), danger: true }))) return;
@@ -56,28 +215,32 @@ export function invoicesPage(root) {
 }
 
 export function billsPage(root) {
+  const bal = (id) => S.data.bill_balances.find((x) => x.bill_id === id);
   const v = recordsView('bills', {
+    presets: { unpaid: { label: 'Not fully paid', fn: (b) => b.status === 'open' && num(bal(b.id)?.outstanding) > 0 } },
     beforeTable: (list) => {
       const open = list.filter((b) => b.status === 'open');
-      const overdue = open.filter((b) => b.due_date && b.due_date < new Date().toISOString().slice(0, 10));
-      const paid = S.data.vouchers.filter((p) => p.party_type === 'supplier' && p.direction === 'payment').reduce((a, p) => a + num(p.amount), 0);
+      const today = todayISO();
+      const owed = open.reduce((a, b) => a + num(bal(b.id)?.outstanding), 0);
+      const overdue = open.filter((b) => b.due_date && b.due_date < today && num(bal(b.id)?.outstanding) > 0);
       return html`<div class="kpis sm"><div class="kpi"><span>${t('Billed')}</span><b>${money(open.reduce((a, b) => a + num(b.amount) + num(b.vat), 0))}</b><em>${open.length}</em></div>
-        <div class="kpi"><span>${t('Paid to suppliers')}</span><b>${money(paid)}</b><em><a href="#/accounts?tab=suppliers">${t('Supplier statements')}</a></em></div>
+        <div class="kpi"><span>${t('Outstanding')}</span><b class="${owed > 0 ? 'neg' : ''}">${money(owed)}</b><em><a href="#/accounts?tab=suppliers">${t('Supplier statements')}</a></em></div>
         <div class="kpi"><span>${t('Past due date')}</span><b class="${overdue.length ? 'neg' : ''}">${overdue.length}</b></div></div>`;
     },
-    rowActions: (b) => (S.can('vouchers', 'write') && b.status === 'open' ? actBtn('pay', b.id, 'banknote', 'Pay') : ''),
+    rowActions: (b) => html`${actBtn('files', b.id, 'file-text', 'Documents')}${S.can('vouchers', 'write') && b.status === 'open' && num(bal(b.id)?.outstanding) > 0 ? actBtn('pay', b.id, 'banknote', 'Pay') : ''}`,
   });
   v.wire(root, {
+    files: (id) => openFiles('bills', id, S.data.bills.find((x) => x.id === id).ref),
+    // A payment voucher for what is still owed, linked to the bill when it is saved.
     pay: (id) => {
-      const b = S.data.bills.find((x) => x.id === id);
-      recordsView('vouchers').openForm(null);
-      // prefill after the form opens
-      setTimeout(() => {
-        const f = document.querySelector('#modal form'); if (!f) return;
-        const set = (k, val) => { if (f.elements[k]) { f.elements[k].value = val; f.elements[k].dispatchEvent(new Event('change', { bubbles: true })); } };
-        set('direction', 'payment'); set('party_type', 'supplier'); set('supplier_id', b.supplier_id); set('purpose', 'bill');
-        set('amount', round2(num(b.amount) + num(b.vat))); set('note', `${b.ref}${b.bill_no ? ' / ' + b.bill_no : ''}`);
-      }, 40);
+      const b = S.data.bills.find((x) => x.id === id); const out = num(bal(id)?.outstanding);
+      recordsView('vouchers', {
+        afterSave: async (vc) => {
+          try { await S.backend.insert('allocations', { voucher_id: vc.id, bill_id: b.id, amount: Math.min(out, num(vc.amount_base ?? vc.amount)) }); await reload('allocations', 'bills'); }
+          catch (e) { toast(e.message, 'err'); }
+          if (vc.status === 'pending') toast(t('The voucher is waiting for approval'));
+        },
+      }).openForm(null, { direction: 'payment', party_type: 'supplier', supplier_id: b.supplier_id, purpose: 'bill', amount: out, note: `${b.ref}${b.bill_no ? ' / ' + b.bill_no : ''}` });
     },
   });
   const draw = () => v.render(root); draw(); return draw;
@@ -86,25 +249,48 @@ export function billsPage(root) {
 export function printVoucher(vc) {
   const party = vc.party_type === 'supplier' ? nameOf(S.data.suppliers, vc.supplier_id) : vc.party_type === 'employee' ? nameOf(S.data.employees, vc.employee_id, (e) => `${e.code} · ${e.full_name}`) : vc.party_name;
   const pay = vc.direction === 'payment';
+  const who = (id) => S.data.profiles?.find((p) => p.id === id)?.full_name || '';
+  const bills = S.data.allocations.filter((a) => a.voucher_id === vc.id).map((a) => `${S.data.bills.find((b) => b.id === a.bill_id)?.ref} (${money(a.amount)})`);
   printDoc(pay ? 'Payment voucher · سند صرف' : 'Receipt voucher · سند قبض', vc.ref, html`
+    ${vc.status === 'cancelled' ? html`<p class="void-stamp">CANCELLED</p>` : ['draft', 'pending'].includes(vc.status) ? html`<p class="void-stamp">${vc.status === 'draft' ? 'DRAFT' : 'NOT APPROVED'}</p>` : ''}
     <table><tr><th>${pay ? 'Paid to' : 'Received from'}</th><td colspan="3"><b>${party}</b> (${t(vc.party_type)})</td></tr>
-      <tr><th>Amount</th><td><b>${money(vc.amount)}</b></td><th>Date</th><td>${fmtDate(vc.paid_on)}</td></tr>
+      <tr><th>Amount</th><td><b>${money(vc.amount_base ?? vc.amount)}</b>${vc.currency && vc.currency !== cur() ? html` (${vc.currency} ${money(vc.amount, false)} @ ${vc.fx_rate})` : ''}</td><th>Date</th><td>${fmtDate(vc.paid_on)}</td></tr>
       <tr><th>Method</th><td>${t(vc.method)}</td><th>Cheque / transfer no.</th><td>${vc.cheque_no || '—'}</td></tr>
-      <tr><th>Purpose</th><td colspan="3">${t(vc.purpose)}${vc.note ? ' · ' + vc.note : ''}</td></tr></table>
-    <p class="words">${amountInWords(vc.amount, cur())}</p>
-    <div class="sign three"><div>Prepared by</div><div>Approved by</div><div>${pay ? 'Received by' : 'Paid by'}</div></div>`, { date: vc.paid_on });
+      <tr><th>Purpose</th><td colspan="3">${t(vc.purpose)}${vc.note ? ' · ' + vc.note : ''}</td></tr>
+      ${bills.length ? html`<tr><th>Bills paid</th><td colspan="3">${bills.join(', ')}</td></tr>` : ''}</table>
+    <p class="words">${amountInWords(vc.amount_base ?? vc.amount, cur())}</p>
+    <div class="sign three"><div>Prepared by<br><small>${who(vc.created_by)}</small></div><div>Approved by<br><small>${who(vc.approved_by)}</small></div><div>${pay ? 'Received by' : 'Paid by'}</div></div>`, { date: vc.paid_on });
 }
 
 export function vouchersPage(root) {
   const v = recordsView('vouchers', {
+    presets: { mine: { label: 'Waiting for approval', alert: true, fn: (p) => p.status === 'pending' } },
     beforeTable: (list) => {
-      const s = (d) => list.filter((p) => p.direction === d).reduce((a, p) => a + num(p.amount), 0);
+      const s = (d) => list.filter((p) => p.direction === d).reduce((a, p) => a + vchBase(p), 0);
+      const pend = S.data.vouchers.filter((p) => p.status === 'pending');
       return html`<div class="kpis sm"><div class="kpi"><span>${t('Payments')}</span><b class="neg">${money(s('payment'))}</b></div>
-        <div class="kpi"><span>${t('Receipts')}</span><b class="pos">${money(s('receipt'))}</b></div></div>`;
+        <div class="kpi"><span>${t('Receipts')}</span><b class="pos">${money(s('receipt'))}</b></div>
+        <div class="kpi"><span>${t('Waiting for approval')}</span><b class="${pend.length ? 'neg' : ''}">${pend.length}</b><em>${S.settings?.approval_limit > 0 ? `${t('Above')} ${money(S.settings.approval_limit)}` : t('Approvals are off')}</em></div></div>`;
     },
-    rowActions: (p) => actBtn('print', p.id, 'printer', 'Print'),
+    rowActions: (p) => html`${actBtn('print', p.id, 'printer', 'Print')}${actBtn('files', p.id, 'file-text', 'Documents')}
+      ${p.status === 'draft' && S.can('vouchers', 'write') ? actBtn('submit', p.id, 'play', 'Post or send for approval') : ''}
+      ${p.status === 'pending' && S.can('vouchers', 'approve') && ![p.created_by, p.submitted_by].includes(S.me?.id) ? html`${actBtn('approve', p.id, 'circle-check', 'Approve')}${actBtn('reject', p.id, 'undo-2', 'Send back to draft')}` : ''}
+      ${p.direction === 'payment' && p.party_type === 'supplier' && p.status !== 'cancelled' && S.can('allocations', 'write') ? actBtn('alloc', p.id, 'link-2', 'Allocate to bills') : ''}
+      ${p.status !== 'cancelled' && S.can('vouchers', 'cancel') ? actBtn('cancel', p.id, 'ban', 'Cancel', 'danger') : ''}`,
   });
-  v.wire(root, { print: (id) => printVoucher(S.data.vouchers.find((p) => p.id === id)) });
+  const find = (id) => S.data.vouchers.find((p) => p.id === id);
+  const act = async (id, action, note = '') => {
+    try { const st = await S.backend.rpc('voucher_action', { p_id: id, p_action: action, p_note: note }); toast(`${find(id).ref} · ${t(st)}`); await reload('vouchers'); }
+    catch (e) { toast(e.message, 'err'); }
+  };
+  v.wire(root, {
+    print: (id) => printVoucher(find(id)),
+    files: (id) => openFiles('vouchers', id, find(id).ref),
+    alloc: (id) => openAllocations('voucher', find(id)),
+    submit: (id) => act(id, 'submit'),
+    approve: async (id) => { if (await confirmBox(`${t('Approve')} ${find(id).ref} · ${money(find(id).amount_base)}?`, { okText: t('Approve') })) act(id, 'approve'); },
+    reject: (id) => askReason(`${t('Send back to draft')} · ${find(id).ref}`, t('Send back'), (r) => act(id, 'reject', r), { required: false, label: 'Note' }),
+    cancel: (id) => askReason(`${t('Cancel')} ${find(id).ref}`, t('Cancel voucher'), (r) => act(id, 'cancel', r)),
+  });
   const draw = () => v.render(root); draw(); return draw;
 }
-

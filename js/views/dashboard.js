@@ -1,5 +1,5 @@
 // Dashboard: today at a glance, what needs attention, and a 14-day fleet timeline.
-import { html, icon, money, carName, sum, num } from '../util.js';
+import { html, icon, money, carName, sum, num, payBase } from '../util.js';
 import { t } from '../i18n.js';
 import { badge, plateTag, empty } from '../ui.js';
 import { lookups } from '../schema.js';
@@ -38,7 +38,7 @@ export function render(root) {
   const util = fleet.length ? Math.round((out.length / fleet.length) * 100) : 0;
   const m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0);
   const monthRentals = S.data.rentals.filter((r) => r.status !== 'cancelled' && new Date(r.start_at) >= m0);
-  const collected = sum(S.data.payments.filter((p) => new Date(p.paid_at) >= m0), (p) => (p.kind === 'payment' ? p.amount : p.kind === 'refund' ? -p.amount : 0));
+  const collected = sum(S.data.payments.filter((p) => new Date(p.paid_at) >= m0), (p) => (['payment', 'advance'].includes(p.kind) ? payBase(p) : p.kind === 'refund' ? -payBase(p) : 0));
   const outstanding = sum(S.data.rentals.filter((r) => ['active', 'returned'].includes(r.status)), (r) => Math.max(0, num(x.balances[r.id]?.balance)));
   const items = collectAlerts();
   const byStatus = (s) => fleet.filter((v) => v.status === s).length;

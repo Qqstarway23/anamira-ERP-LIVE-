@@ -1,7 +1,7 @@
 // Operational reports: day summary, daily business report, fleet utilisation, monthly status grid, movement log,
 // missing mileage, estimated revenue (by car and by agreement), agreements (incl. cancelled), receivables,
 // payables and tolls / mall parking with reconciliation. Every report exports to CSV and prints.
-import { html, icon, money, fmtDate, fmtDateTime, plate, carName, todayISO, num, round2, sum, dateInput } from '../util.js';
+import { html, icon, money, fmtDate, fmtDateTime, plate, carName, todayISO, num, round2, sum, dateInput, payBase, vchBase } from '../util.js';
 import { t } from '../i18n.js';
 import { table, plateTag, badge, toast, wireActions } from '../ui.js';
 import { lookups, nameOf } from '../schema.js';
@@ -20,7 +20,7 @@ const daysOf = (from, to) => { const out = []; for (let d = dayStart(from); d < 
 const inRange = (v, from, to) => { const d = new Date(v); return d >= dayStart(from) && d < dayEnd(to); };
 const fleet = () => S.data.vehicles.filter((v) => v.status !== 'retired' || v.defleeted_on);
 const empName = (id) => nameOf(S.data.employees, id, (e) => e.full_name);
-const collected = (p) => (p.kind === 'payment' ? num(p.amount) : p.kind === 'refund' ? -num(p.amount) : 0);
+const collected = (p) => (['payment', 'advance'].includes(p.kind) ? payBase(p) : p.kind === 'refund' ? -payBase(p) : 0);
 
 // Car status on one day: R rented, B booked, N staff use, C custody, M garage, X de-fleeted, A available.
 function statusOn(v, d) {
@@ -47,14 +47,14 @@ const REPORTS = {
       const cancelled = S.data.rentals.filter((r) => isDay(r.cancelled_at));
       const pays = S.data.payments.filter((q) => isDay(q.paid_at));
       const byMethod = ['cash', 'card', 'bank', 'cheque'].map((m) => ({ m, n: round2(sum(pays.filter((q) => q.method === m), collected)) }));
-      const vch = S.data.vouchers.filter((v) => v.paid_on === d);
+      const vch = S.data.vouchers.filter((v) => v.paid_on === d && vchBase(v));
       const rows = [
         ['Cars handed over', out.length, out.map((r) => r.ref).join(', ')], ['Cars returned', back.length, back.map((r) => r.ref).join(', ')],
         ['New bookings', made.length, made.map((r) => r.ref).join(', ')], ['Cancellations', cancelled.length, cancelled.map((r) => `${r.ref} (${r.cancel_reason})`).join(', ')],
         ['Billed on return', money(sum(back, 'total')), ''], ...byMethod.map((m) => [`${t('Collected')} · ${t(m.m)}`, money(m.n), '']),
-        ['Deposits taken', money(sum(pays.filter((q) => q.kind === 'deposit'), 'amount')), ''], ['Deposits returned', money(sum(pays.filter((q) => q.kind === 'deposit_return'), 'amount')), ''],
-        ['Payment vouchers', money(sum(vch.filter((v) => v.direction === 'payment'), 'amount')), vch.filter((v) => v.direction === 'payment').map((v) => v.ref).join(', ')],
-        ['Receipt vouchers', money(sum(vch.filter((v) => v.direction === 'receipt'), 'amount')), ''],
+        ['Deposits taken', money(sum(pays.filter((q) => q.kind === 'deposit'), payBase)), ''], ['Deposits returned', money(sum(pays.filter((q) => q.kind === 'deposit_return'), payBase)), ''],
+        ['Payment vouchers', money(sum(vch.filter((v) => v.direction === 'payment'), vchBase)), vch.filter((v) => v.direction === 'payment').map((v) => v.ref).join(', ')],
+        ['Receipt vouchers', money(sum(vch.filter((v) => v.direction === 'receipt'), vchBase)), ''],
         ['Fines and tolls recorded', S.data.fines.filter((f) => isDay(f.occurred_at)).length, ''],
         ['Cars out at end of day', S.data.vehicles.filter((v) => ['R', 'N', 'C'].includes(statusOn(v, d))).length, ''],
       ].map(([k, v, n]) => ({ k, v, n }));

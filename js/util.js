@@ -64,6 +64,9 @@ export const plate = (v) => (v ? `${v.plate_code ? v.plate_code + ' ' : ''}${v.p
 export const carName = (v) => (v ? `${v.make} ${v.model}` : '—');
 
 // ── Misc ─────────────────────────────────────────────────────────────────────
+// Money in the base currency. Cancelled payments and vouchers that are not posted count as nothing.
+export const payBase = (p) => (!p || p.status === 'cancelled' ? 0 : num(p.amount_base ?? p.amount));
+export const vchBase = (v) => (!v || (v.status && v.status !== 'posted') ? 0 : num(v.amount_base ?? v.amount));
 export const debounce = (fn, ms = 200) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 export const uuid = () => crypto.randomUUID();
 export const byId = (rows) => Object.fromEntries((rows || []).map((r) => [r.id, r]));

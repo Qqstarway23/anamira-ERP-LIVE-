@@ -4,11 +4,17 @@ import { setCurrency, debounce } from './util.js';
 
 export const TABLES = ['vehicles', 'customers', 'rentals', 'payments', 'fines', 'maintenance', 'expenses', 'rental_balances',
   'branches', 'departments', 'masters', 'employees', 'suppliers', 'tariff_groups', 'tariff_cards', 'movements',
-  'invoices', 'bills', 'vouchers', 'inspections', 'damages', 'vehicle_replacements', 'rental_events'];
+  'invoices', 'bills', 'vouchers', 'inspections', 'damages', 'vehicle_replacements', 'rental_events',
+  'accounts', 'gl_mappings', 'currencies', 'fiscal_periods', 'journals', 'allocations', 'assets', 'bill_balances', 'invoice_balances', 'asset_balances', 'profiles'];
+// Tables that change when another one does (database triggers), so they are reloaded together.
 const DEPENDS = {
-  rentals: ['rental_balances', 'vehicles', 'rental_events', 'vehicle_replacements', 'invoices', 'fines', 'inspections', 'damages'],
-  payments: ['rental_balances'], invoices: ['rental_balances', 'fines'], fines: ['invoices', 'rental_balances'],
+  rentals: ['rental_balances', 'vehicles', 'rental_events', 'vehicle_replacements', 'invoices', 'invoice_balances', 'fines', 'inspections', 'damages', 'journals'],
+  payments: ['rental_balances', 'invoice_balances', 'allocations', 'journals'], invoices: ['rental_balances', 'invoice_balances', 'fines', 'journals'],
+  fines: ['invoices', 'invoice_balances', 'rental_balances', 'journals'],
   maintenance: ['vehicles', 'damages'], movements: ['vehicles', 'inspections', 'damages'], inspections: ['damages'],
+  bills: ['bill_balances', 'journals'], vouchers: ['bill_balances', 'allocations', 'journals'], expenses: ['journals'],
+  allocations: ['bill_balances', 'invoice_balances', 'journals'], assets: ['asset_balances', 'journals'], journals: ['asset_balances'],
+  accounts: ['gl_mappings'],
 };
 
 export const S = {
@@ -19,7 +25,11 @@ export const S = {
   get role() { return this.me?.active ? this.me.role : null; },
   can(table, action) { return can(this.role, table, action); },
 };
-const readable = (t) => ['rental_balances'].includes(t) || S.can(t, 'read');
+// Tables whose key is not "id": rows get an id copy so the generic list can edit them.
+const PK = { gl_mappings: 'key', currencies: 'code', fiscal_periods: 'month' };
+const withId = (t, rows) => (PK[t] ? (rows || []).map((r) => ({ ...r, id: r[PK[t]] })) : rows || []);
+const VIEWS = { rental_balances: null, profiles: null, bill_balances: 'bills', invoice_balances: 'invoices', asset_balances: 'assets' };
+const readable = (t) => (t in VIEWS ? !VIEWS[t] || S.can(VIEWS[t], 'read') : S.can(t, 'read'));
 
 const listeners = new Set();
 export const onData = (fn) => listeners.add(fn);
@@ -28,7 +38,7 @@ const emit = () => listeners.forEach((fn) => fn());
 export async function loadAll() {
   const results = await Promise.all(TABLES.map((t) =>
     (!readable(t) ? Promise.resolve([]) : S.backend.list(t)).catch((e) => { console.warn(t, e); return []; })));
-  TABLES.forEach((t, i) => { S.data[t] = results[i] || []; });
+  TABLES.forEach((t, i) => { S.data[t] = withId(t, results[i]); });
   S.settings = (await S.backend.settings()) || { currency: 'AED', vat_rate: 5, company_name: 'Anamira Car Rental' };
   S.data.settings = S.settings;
   setCurrency(S.settings.currency);
@@ -39,7 +49,7 @@ export async function reload(...tables) {
   const all = new Set(tables.flatMap((t) => [t, ...(DEPENDS[t] || [])]).filter((t) => TABLES.includes(t)));
   await Promise.all([...all].map(async (t) => {
     if (!readable(t)) return;
-    try { S.data[t] = await S.backend.list(t); } catch (e) { console.warn(t, e); }
+    try { S.data[t] = withId(t, await S.backend.list(t)); } catch (e) { console.warn(t, e); }
   }));
   emit();
 }

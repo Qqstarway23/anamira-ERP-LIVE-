@@ -53,9 +53,12 @@ export function collectAlerts() {
   if (unmatched) add(2, 'siren', `${unmatched} ${t('Fines & Salik')}`, 'Not matched to a rental', '#/fines', 'Money');
   const notInv = S.data.fines.filter((f) => f.status === 'charged' && !f.invoice_id && f.customer_id && (!S.settings?.fines_invoice_from || new Date(f.occurred_at) >= new Date(`${S.settings.fines_invoice_from}T00:00:00`))).length;
   if (notInv && S.can('invoices', 'write')) add(1, 'file-check', `${notInv} ${t('charged fines not invoiced yet')}`, 'To invoice', '#/invoices', 'Money');
-  for (const b of S.data.bills.filter((b) => b.status === 'open' && b.due_date && daysUntil(b.due_date) <= 7)) {
-    add(daysUntil(b.due_date) < 0 ? 2 : 1, 'scroll', `${b.ref} · ${nameOf(S.data.suppliers, b.supplier_id)} · ${money(+b.amount + +b.vat)} · ${fmtDate(b.due_date)}`, 'Supplier bill due', '#/bills', 'Money');
+  const owed = (b) => { const x = (S.data.bill_balances || []).find((y) => y.bill_id === b.id); return x ? +x.outstanding : +b.amount + +b.vat; };
+  for (const b of S.data.bills.filter((b) => b.status === 'open' && b.due_date && daysUntil(b.due_date) <= 7 && owed(b) > 0)) {
+    add(daysUntil(b.due_date) < 0 ? 2 : 1, 'scroll', `${b.ref} · ${nameOf(S.data.suppliers, b.supplier_id)} · ${money(owed(b))} · ${fmtDate(b.due_date)}`, 'Supplier bill due', '#/bills', 'Money');
   }
+  const pv = (S.data.vouchers || []).filter((v) => v.status === 'pending').length; const pj = (S.data.journals || []).filter((j) => j.status === 'pending').length;
+  if ((pv || pj) && (S.can('vouchers', 'approve') || S.can('journals', 'approve'))) add(2, 'square-check-big', `${pv} ${t('vouchers')} · ${pj} ${t('journal entries')}`, 'Waiting for approval', pj && !pv ? '#/accounting?tab=journals' : '#/vouchers', 'Money');
   const dmg = S.data.damages.filter((d) => d.status === 'open');
   const cars = new Set(dmg.map((d) => d.vehicle_id));
   if (dmg.length) add(1, 'circle-alert', `${dmg.length} ${t('open damages on')} ${cars.size} ${t('cars')}`, 'Damages to repair', '#/fleet?preset=damaged', 'Fleet');
