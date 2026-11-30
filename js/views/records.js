@@ -30,7 +30,7 @@ export function recordsView(name, opts = {}) {
     formModal({
       title: isNew ? `${t('New')} · ${t(R.title)}` : `${t('Edit')} · ${t(R.title)}`,
       fields, row: start, data: S.data, extra: formExtra?.(row) || '',
-      onMount: (w) => onFormMount?.(w, row),
+      onMount: (w) => { R.onFormMount?.(w, row); onFormMount?.(w, row); },
       onSubmit: async (vals) => {
         const out = R.fromForm ? R.fromForm(vals, row) : vals;
         const saved = isNew ? await S.backend.insert(name, out) : await S.backend.update(name, row.id, out);

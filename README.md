@@ -1,4 +1,4 @@
-# Anamira Car Rental · ERP v3.0
+# Anamira Car Rental · ERP v3.2
 
 A simple, systematic ERP for a car rental business in the UAE. It runs as a static site on GitHub Pages, and the data lives in Supabase (Postgres, Auth and Realtime).
 
@@ -28,6 +28,15 @@ Press **Try the demo** on the login page to look around with sample data. The de
 | Team, Activity | Approve users, set role, branch and department, see the access matrix; a log of every change with the before → after values |
 
 English and Arabic (RTL), light and dark themes, and it works on phones.
+
+## VAT-inclusive prices (v3.2)
+
+Most car prices are quoted with VAT inside: a Hyundai Sonata at AED 170 a day is AED 161.90 + AED 8.10 VAT.
+
+* Each car and tariff card has **Price includes VAT** (Settings sets the default for new ones). A new agreement takes it from its tariff card, else the car, and it can be changed on the agreement while it is booked or running. The agreement then shows the amount before VAT, the VAT and the total the customer pays, and the ledger and VAT return use those figures.
+* Invoices, supplier bills and expenses have a **VAT** choice: price includes VAT, VAT added on top, no VAT, or amount and VAT typed separately. The database splits the amount.
+* Fines invoices: VAT is on the admin fee only, and only the fee counts as a standard-rated sale in the VAT return.
+* **Accounting → VAT check** lists every agreement, open invoice, open bill and expense with its VAT treatment, marks VAT that is wrong (for example 5% added on top of a price that already includes it) or worth a look (no VAT at all), and fixes one with a click. The ledger entry is reversed and posted again.
 
 ## The rental flow
 
