@@ -11,7 +11,7 @@ const TABLES = {
   expenses: { order: 'spent_on', desc: true },
   rental_balances: {},
   profiles: { order: 'created_at' },
-  activity_log: { order: 'at', desc: true, limit: 500 },
+  activity_log: { order: 'at', desc: true, limit: 2000 },
   branches: { order: 'code' }, departments: { order: 'name' }, masters: { order: 'sort' },
   employees: { order: 'full_name' }, suppliers: { order: 'name' }, tariff_groups: { order: 'name' }, tariff_cards: { order: 'valid_from', desc: true },
   movements: { order: 'out_at', desc: true }, invoices: { order: 'issued_on', desc: true }, bills: { order: 'bill_date', desc: true },

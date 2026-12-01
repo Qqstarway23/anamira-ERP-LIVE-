@@ -4,17 +4,18 @@ import { t } from '../i18n.js';
 import { table, badge, wireActions, formModal, toast, field, readForm, confirmBox } from '../ui.js';
 import { S, loadAll } from '../store.js';
 import { ROLES, ACCESS_TABLES, can, STAFF_AREAS, STAFF_DEFAULT, staffLevel } from '../rules.js';
+import { exportCsv } from './doc.js';
 
 const LABELS = { vehicles: 'Fleet', customers: 'Customers', rentals: 'Rentals', payments: 'Payments', fines: 'Fines & Salik', maintenance: 'Garage & maintenance',
-  expenses: 'Expenses', settings: 'Settings', profiles: 'Team', activity: 'Activity', branches: 'Branches', departments: 'Departments', masters: 'Masters',
+  expenses: 'Expenses', settings: 'Settings', profiles: 'Team', activity: 'Activity log (super admin only)', branches: 'Branches', departments: 'Departments', masters: 'Masters',
   tariff_groups: 'Tariff groups', tariff_cards: 'Tariff cards', employees: 'Employees', suppliers: 'Suppliers', movements: 'Staff & custody movements',
   inspections: 'Check cards', damages: 'Damages', invoices: 'Invoices', bills: 'Supplier bills', vouchers: 'Payment & receipt vouchers',
   accounts: 'Chart of accounts', journals: 'Journal entries', gl_mappings: 'Posting accounts', currencies: 'Currencies', fiscal_periods: 'Accounting periods',
-  allocations: 'Allocations', assets: 'Fixed assets', attachments: 'Documents' };
+  allocations: 'Allocations', assets: 'Fixed assets', attachments: 'Documents', team_invites: 'Team invites', journal_lines: 'Journal entry lines' };
 
 // ── Team ─────────────────────────────────────────────────────────────────────
 const ROLE_INFO = {
-  admin: 'Everything, including team and settings',
+  admin: 'Everything, including team and settings. The activity log is for the super admin only.',
   manager: 'Fleet, rentals, fines, reports, expenses; approves vouchers and journal entries',
   agent: 'Customers, rentals, payments, maintenance',
   accountant: 'Full access to Money and Accounting (journal entries, ledger, statements, VAT, assets, closing months) and Reports',
@@ -77,7 +78,7 @@ export function mountTeam(root) {
             <button class="btn sm ghost danger" data-act="invdel" data-id="${i.email}">${icon('trash-2')} ${t('Cancel invite')}</button>` : null })}</section>` : ''}
       ${table(profiles, [
         { label: 'Full name', cell: (p) => html`<b>${p.full_name}</b>${p.id === S.me?.id ? html` <small class="muted">(you)</small>` : ''}<small class="muted block">${p.email}</small>` },
-        { label: 'Role', cell: (p) => badge(p.role) },
+        { label: 'Role', cell: (p) => html`${badge(p.role)}${p.is_super_admin ? html` <span class="badge violet" title="${t('Only the super admin can read the activity log. Set in the Supabase SQL Editor.')}">${icon('shield-check')} ${t('Super admin')}</span>` : ''}` },
         { label: 'Access', cell: (p) => accessSummary(p) },
         { label: 'Branch', cell: (p) => html`${S.data.branches.find((b) => b.id === p.branch_id)?.name || '—'}<small class="muted block">${S.data.departments.find((d) => d.id === p.department_id)?.name || ''}</small>` },
         { label: 'Status', cell: (p) => (p.active ? badge('available', t('Active')) : badge('new', t('Waiting for approval'))) },
@@ -130,10 +131,13 @@ export function mountTeam(root) {
       formModal({
         title: `${t('Edit')} · ${p.email}`, wide: true, row: { ...p, ...accessRow(p.role === 'staff' ? p.access : null) },
         data: S.data,
-        fields: [{ key: 'full_name', label: 'Full name', req: true, max: 80 }, ROLE_FIELD, ...placeFields,
-          { key: 'active', label: 'Active', type: 'checkbox' }, ...accessFields()],
+        fields: p.is_super_admin ? [{ key: 'full_name', label: 'Full name', req: true, max: 80 }, ...placeFields]
+          : [{ key: 'full_name', label: 'Full name', req: true, max: 80 }, ROLE_FIELD, ...placeFields,
+            { key: 'active', label: 'Active', type: 'checkbox' }, ...accessFields()],
+        extra: p.is_super_admin ? html`<p class="muted small">${icon('shield-check')} ${t('This is the super admin: always an active admin, and the only person who can read the activity log. It can only be changed in the Supabase SQL Editor.')}</p>` : '',
         onSubmit: async (v) => {
-          const patch = { full_name: v.full_name, role: v.role, branch_id: v.branch_id || null, department_id: v.department_id || null, active: !!v.active };
+          const patch = p.is_super_admin ? { full_name: v.full_name, branch_id: v.branch_id || null, department_id: v.department_id || null }
+            : { full_name: v.full_name, role: v.role, branch_id: v.branch_id || null, department_id: v.department_id || null, active: !!v.active };
           if (v.role === 'staff') patch.access = readAccess(v);
           await S.backend.update('profiles', id, patch); toast(t('Saved'));
           if (id === S.me?.id) { location.reload(); return; }
@@ -176,7 +180,7 @@ export function mountSettings(root) {
         <li>${icon('circle-check')} New sign-ups have no access until an admin activates them.</li>
         <li>${icon('circle-check')} Prices, VAT and totals are calculated by the database and cannot be changed from the browser.</li>
         <li>${icon('circle-check')} Double bookings are impossible: the database blocks overlapping rentals for the same car.</li>
-        <li>${icon('circle-check')} Every change is written to the activity log, which nobody can edit.</li>
+        <li>${icon('circle-check')} Every add, change and delete is written to the activity log with the values before and after. Only the super admin can read it and nobody can edit or delete it.</li>
         <li>${icon('circle-check')} Only the public (publishable) key is in this app. No secret keys are shipped to browsers.</li></ul></section>`.toString();
     const form = $('[data-settings]', root);
     form?.addEventListener('submit', async (e) => {
@@ -188,17 +192,95 @@ export function mountSettings(root) {
   render(); return () => {};
 }
 
-// ── Activity log ─────────────────────────────────────────────────────────────
+// ── Activity log (super admin only) ──────────────────────────────────────────
+// Every add, change and delete in the database, with who did it and the values before and after.
+// The database lets only the super admin read it and nobody change it (20261201000002_audit_log.sql).
+const ACTIONS = { insert: ['payment', 'Added'], update: ['booked', 'Changed'], delete: ['refund', 'Deleted'] };
+const HIDE_KEYS = new Set(['id', 'created_at', 'created_by', 'updated_at']);
+const showVal = (v) => {
+  if (v === null || v === undefined || v === '') return '—';
+  const s = typeof v === 'object' ? JSON.stringify(v) : String(v);
+  return s.length > 160 ? `${s.slice(0, 160)}…` : s;
+};
+// Rows of [field, before, after] for one log entry.
+function changeRows(r) {
+  const o = r.old_data || {}; const n = r.new_data || {};
+  const keys = [...new Set([...Object.keys(o), ...Object.keys(n)])]
+    .filter((k) => r.action === 'update' || !HIDE_KEYS.has(k))
+    .filter((k) => r.action === 'update' || ![null, '', undefined].includes(r.action === 'delete' ? o[k] : n[k]));
+  return keys.map((k) => [k, r.action === 'insert' ? undefined : o[k], r.action === 'delete' ? undefined : n[k]]);
+}
+const changeText = (r) => (r.old_data || r.new_data
+  ? changeRows(r).map(([k, a, b]) => (r.action === 'update' ? `${k}: ${showVal(a)} → ${showVal(b)}` : `${k}: ${showVal(r.action === 'delete' ? a : b)}`)).join('; ')
+  : r.changes || '');
+
 export function mountActivity(root) {
-  (async () => {
-    let rows = [];
-    try { rows = await S.backend.list('activity_log'); } catch (e) { toast(e.message, 'err'); }
-    root.innerHTML = html`<div class="page-head"><div><h1>${icon('history')} ${t('Activity')}</h1><p class="muted">${rows.length}</p></div></div>
-      ${table(rows, [
-        { label: 'When', cell: (r) => fmtDateTime(r.at) }, { label: 'Who', cell: (r) => r.actor_name || '—' },
-        { label: 'What', cell: (r) => html`${badge(r.action === 'delete' ? 'refund' : r.action === 'insert' ? 'payment' : 'booked', r.action)} <b>${t(LABELS[r.entity] || r.entity)}</b>` },
-        { label: 'Description', cell: (r) => html`${r.summary}${r.changes ? html`<details class="chg"><summary>${t('Changes')}</summary><small>${r.changes}</small></details>` : ''}` },
-      ])}`.toString();
-  })();
+  const st = { q: '', who: '', area: '', act: '', from: '', to: '' };
+  let rows = []; let failed = '';
+  const pick = () => {
+    const q = st.q.trim().toLowerCase();
+    return rows.filter((r) => (!st.who || (r.actor || 'system') === st.who) && (!st.area || r.entity === st.area) && (!st.act || r.action === st.act)
+      && (!st.from || r.at.slice(0, 10) >= st.from) && (!st.to || r.at.slice(0, 10) <= st.to)
+      && (!q || [r.actor_name, r.actor_email, r.summary, r.entity, LABELS[r.entity], r.entity_id, changeText(r)].some((x) => String(x || '').toLowerCase().includes(q))));
+  };
+  const detail = (r) => {
+    const list = changeRows(r);
+    if (!list.length) return r.changes ? html`<details class="chg"><summary>${t('Changes')}</summary><small>${r.changes}</small></details>` : '';
+    const upd = r.action === 'update';
+    return html`<details class="chg"><summary>${upd ? `${list.length} ${t(list.length === 1 ? 'field changed' : 'fields changed')}` : t(r.action === 'delete' ? 'Deleted values' : 'Values entered')}</summary>
+      <table class="tbl audit-diff"><thead><tr><th>${t('Field')}</th>${upd ? html`<th>${t('Before')}</th><th>${t('After')}</th>` : html`<th>${t('Value')}</th>`}</tr></thead>
+      <tbody>${list.map(([k, a, b]) => html`<tr><td><code>${k}</code></td>${upd ? html`<td class="was">${showVal(a)}</td><td class="now">${showVal(b)}</td>` : html`<td>${showVal(r.action === 'delete' ? a : b)}</td>`}</tr>`)}</tbody></table></details>`;
+  };
+  const render = () => {
+    const list = pick();
+    const people = [...new Map(rows.map((r) => [r.actor || 'system', r.actor_name || r.actor_email || 'system'])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+    const areas = [...new Set(rows.map((r) => r.entity))].sort((a, b) => t(LABELS[a] || a).localeCompare(t(LABELS[b] || b)));
+    const count = (a) => rows.filter((r) => r.action === a).length;
+    const focus = document.activeElement?.dataset?.f; const pos = document.activeElement?.selectionStart;
+    root.innerHTML = html`<div class="page-head"><div><h1>${icon('history')} ${t('Activity log')}</h1>
+        <p class="muted">${list.length} / ${rows.length} · ${t('Super admin only')}</p></div>
+        <div class="head-actions"><button class="btn ghost" data-act="csv">${icon('download')} ${t('Export CSV')}</button>
+          <button class="btn ghost" data-act="refresh">${icon('refresh-cw')} ${t('Refresh')}</button></div></div>
+      <div class="callout">${icon('lock')}<div><b>${t('Only you can see this page')}</b><p>${t('Every add, change and delete made by anyone in the ERP is recorded here with the person, the time and the values before and after. Nobody can edit or delete these entries, including admins. Changes made by the system itself (nightly jobs, the SQL Editor) show as "system".')}</p></div></div>
+      ${failed ? html`<div class="callout warn">${icon('triangle-alert')}<div><b>${t('Could not load the log')}</b><p>${failed}</p></div></div>` : ''}
+      <div class="toolbar">
+        <label class="search">${icon('search')}<input type="search" data-f="q" placeholder="${t('Search…')}" value="${st.q}" aria-label="${t('Search…')}"></label>
+        <div class="chips"><button class="chip ${!st.act ? 'on' : ''}" data-act="act" data-id="">${t('All')} <i>${rows.length}</i></button>
+          ${Object.entries(ACTIONS).map(([a, [, label]]) => html`<button class="chip ${st.act === a ? 'on' : ''}" data-act="act" data-id="${a}">${t(label)} <i>${count(a)}</i></button>`)}</div>
+      </div>
+      <div class="toolbar sub">
+        <label class="mini-select">${t('Person')}<select data-f="who"><option value="">${t('All')}</option>
+          ${people.map(([id, name]) => html`<option value="${id}" ${st.who === id ? 'selected' : ''}>${name}</option>`)}</select></label>
+        <label class="mini-select">${t('Area')}<select data-f="area"><option value="">${t('All')}</option>
+          ${areas.map((a) => html`<option value="${a}" ${st.area === a ? 'selected' : ''}>${t(LABELS[a] || a)}</option>`)}</select></label>
+        <label class="mini-select">${t('From')}<input type="date" data-f="from" value="${st.from}"></label>
+        <label class="mini-select">${t('To')}<input type="date" data-f="to" value="${st.to}"></label>
+      </div>
+      ${table(list.slice(0, 500), [
+        { label: 'When', cell: (r) => fmtDateTime(r.at) },
+        { label: 'Who', cell: (r) => html`<b>${r.actor_name || '—'}</b>${r.actor_email ? html`<small class="muted block">${r.actor_email}${r.actor_role ? ` · ${t(r.actor_role)}` : ''}</small>` : ''}` },
+        { label: 'What', cell: (r) => html`${badge(ACTIONS[r.action]?.[0] || 'booked', t(ACTIONS[r.action]?.[1] || r.action))} <b>${t(LABELS[r.entity] || r.entity)}</b>` },
+        { label: 'Description', cell: (r) => html`${r.summary || html`<span class="muted">${r.entity_id}</span>`}${detail(r)}` },
+      ], { empty: 'No activity matches these filters' })}
+      ${list.length > 500 ? html`<p class="muted small">${t('Showing the newest 500. Narrow the filters or export CSV to see all.')}</p>` : ''}`.toString();
+    if (focus) { const el = $(`[data-f="${focus}"]`, root); el?.focus(); if (pos != null && el?.setSelectionRange && el.type === 'search') el.setSelectionRange(pos, pos); }
+  };
+  const load = async () => {
+    try { rows = await S.backend.list('activity_log'); failed = ''; } catch (e) { failed = e.message; }
+    render();
+  };
+  root.addEventListener('input', (e) => { const f = e.target.dataset?.f; if (f === 'q') { st.q = e.target.value; render(); } });
+  root.addEventListener('change', (e) => { const f = e.target.dataset?.f; if (f && f !== 'q') { st[f] = e.target.value; render(); } });
+  wireActions(root, {
+    act: (v) => { st.act = v; render(); },
+    refresh: load,
+    csv: () => exportCsv(`activity-log-${new Date().toISOString().slice(0, 10)}.csv`, 'Activity log', pick(), [
+      { label: 'When', csv: (r) => fmtDateTime(r.at) }, { label: 'Who', csv: (r) => r.actor_name }, { label: 'Email', csv: (r) => r.actor_email || '' },
+      { label: 'Role', csv: (r) => r.actor_role || '' }, { label: 'Action', csv: (r) => ACTIONS[r.action]?.[1] || r.action },
+      { label: 'Area', csv: (r) => LABELS[r.entity] || r.entity }, { label: 'Record', csv: (r) => r.summary || r.entity_id },
+      { label: 'Details', csv: (r) => changeText(r) },
+    ]),
+  });
+  load();
   return () => {};
 }
