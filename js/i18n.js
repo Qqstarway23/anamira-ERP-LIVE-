@@ -65,6 +65,18 @@ Object.assign(AR, { 'Price includes VAT': 'السعر شامل الضريبة', 
   'This car has no rental price yet. Type the daily rate for this booking.': 'لا يوجد سعر إيجار لهذه السيارة بعد. أدخل السعر اليومي لهذا الحجز.',
   'Car prices include VAT (default for new cars, tariff cards, invoices and expenses)': 'أسعار السيارات شاملة الضريبة (افتراضي للسيارات الجديدة وبطاقات التعرفة والفواتير والمصروفات)' });
 
+// v3.5 Return & settle
+Object.assign(AR, { 'Return & settle': 'استلام السيارة والتسوية', 'Settle up': 'تسوية الحساب', 'Save payment': 'حفظ الدفعة',
+  'Payment received now': 'المبلغ المستلم الآن', 'Paid by': 'طريقة الدفع', 'Leave 0 if the customer pays later.': 'اتركه 0 إذا كان العميل سيدفع لاحقاً',
+  'Take what is owed from the deposit': 'خصم المبلغ المستحق من التأمين', 'Deposit to give back': 'التأمين المُعاد للعميل',
+  'Deposit given back by': 'طريقة إعادة التأمين', 'Deposit held': 'التأمين المحتجز', 'Customer pays you': 'العميل يدفع لك',
+  'You give the customer': 'تعطي العميل', 'Still owed after this': 'المتبقي بعد ذلك', 'Returned – unpaid': 'مُعادة – غير مسددة',
+  'Taken from the deposit': 'مخصوم من التأمين', 'Used to pay the balance': 'استُخدم لسداد الرصيد',
+  'The deposit given back is more than the deposit held.': 'التأمين المُعاد أكبر من التأمين المحتجز.',
+  'The car is marked as returned, but the payment was not saved': 'تم تسجيل استلام السيارة، لكن لم تُحفظ الدفعة',
+  'Press the button again to retry the payment.': 'اضغط الزر مرة أخرى لإعادة محاولة الدفع.',
+  'Someone with access to Payments takes the payment afterwards.': 'يستلم الدفعة لاحقاً شخص لديه صلاحية المدفوعات.' });
+
 let lang = 'en';
 try { lang = localStorage.getItem('anamira.lang') || 'en'; } catch { /* storage blocked */ }
 export const getLang = () => lang;

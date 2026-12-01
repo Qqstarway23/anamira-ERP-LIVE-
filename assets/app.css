@@ -412,3 +412,4 @@ tr.row-warn > td:first-child { box-shadow: inset 3px 0 0 var(--red); }
 .check-list li.is-ok { border-inline-start-color: var(--line); opacity: .7; }
 .check-list p { margin: .25rem 0 0; }
 @media (prefers-reduced-motion: reduce) { .warn-glow, .num-warn { animation: none; } .warn-glow { box-shadow: 0 0 0 2px rgba(214, 40, 58, .35); } }
+.quote .settle b { font-size: 1.25rem; color: var(--brand); }
