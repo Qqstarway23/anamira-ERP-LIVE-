@@ -24,7 +24,7 @@ const unprefix = (v) => Object.fromEntries(Object.entries(v).filter(([k]) => k.s
 const FILTERS = {
   flagged: (r) => flagsFor('rentals').has(r.id),
   open: (r) => ['booked', 'active'].includes(r.status), booked: (r) => r.status === 'booked', active: (r) => r.status === 'active',
-  overdue: isOverdue, returned: (r) => r.status === 'returned', cancelled: (r) => r.status === 'cancelled', all: () => true,
+  overdue: isOverdue, unpaid: (r) => owes(r) || holdsDeposit(r), returned: (r) => r.status === 'returned', cancelled: (r) => r.status === 'cancelled', all: () => true,
 };
 
 function carIsFree(vehicleId, startAt, endAt, exceptId) {
@@ -135,31 +135,108 @@ async function handOver(r) {
     onSubmit: async (v) => { await S.backend.update('rentals', r.id, { ...v, status: 'active' }); toast(t('Saved')); await reload('rentals'); },
   });
 }
+// Fines and tolls that the database invoices by itself when the car comes back (see private.invoice_pending_fines).
+function finesToInvoice(r) {
+  if (S.settings?.invoice_fines_on_close === false) return 0;
+  const since = S.settings?.fines_invoice_from ? new Date(`${S.settings.fines_invoice_from}T00:00:00+04:00`) : new Date(0);
+  const rate = num(S.settings?.vat_rate);
+  return round2(S.data.fines.filter((f) => f.rental_id === r.id && f.status === 'charged' && !f.invoice_id && f.customer_id && new Date(f.occurred_at) >= since)
+    .reduce((a, f) => a + num(f.amount) + num(f.admin_fee) + round2(num(f.admin_fee) * rate / 100), 0));
+}
+const balanceOf = (r) => S.data.rental_balances.find((b) => b.rental_id === r.id) || {};
+// A returned rental is settled when nothing is owed and no deposit is still held.
+export const owes = (r) => r.status === 'returned' && num(balanceOf(r).balance) > 0.009;
+const holdsDeposit = (r) => r.status === 'returned' && num(balanceOf(r).deposit_held) > 0.009;
+
+// Return & settle: one screen records the return, shows the final bill, takes the payment and gives back the deposit.
+// For a car that is already back (returned from a check card, or paid later) the same screen opens without the return part.
 function returnCar(r) {
-  const fields = [
+  const settleOnly = r.status === 'returned';
+  const canPay = S.can('payments', 'write');
+  const bal = balanceOf(r);
+  const held = Math.max(0, num(bal.deposit_held));
+  const fines = settleOnly ? 0 : finesToInvoice(r);
+  const METHODS = ['cash', 'card', 'bank', 'cheque'];
+  const returnFields = settleOnly ? [] : [
     { key: 'returned_at', label: 'Return car', type: 'datetime', req: true }, { key: 'odometer_in', label: 'Odometer in', type: 'int', req: true, min: r.odometer_out ?? 0 },
     { key: 'fuel_in', label: 'Fuel in', type: 'select', req: true, options: FUEL }, { key: 'extras', label: 'Extras', type: 'money', help: 'Fuel, damage, cleaning…' },
-    branchRef('branch_in_id', 'Return branch'),
+    { ...branchRef('branch_in_id', 'Return branch'), span: true },
   ];
+  const payFields = !canPay ? [] : [
+    { key: 'pay_amount', label: 'Payment received now', type: 'money', help: 'Leave 0 if the customer pays later.' },
+    { key: 'pay_method', label: 'Paid by', type: 'select', req: true, options: METHODS },
+    ...(held > 0 ? [
+      { key: 'use_deposit', label: 'Take what is owed from the deposit', type: 'checkbox', span: true },
+      { key: 'dep_amount', label: 'Deposit to give back', type: 'money', max: held, help: `${t('Deposit held')}: ${money(held)}` },
+      { key: 'dep_method', label: 'Deposit given back by', type: 'select', req: true, options: METHODS },
+    ] : []),
+  ];
+  const fields = [...returnFields, ...payFields];
+  const touched = new Set();
   const w = formModal({
-    title: `${t('Return car')} · ${r.ref}`, fields, wide: false, data: S.data,
-    row: { returned_at: new Date().toISOString(), odometer_in: r.odometer_out, fuel_in: 'full', extras: r.extras, branch_in_id: r.branch_in_id },
-    extra: html`<p class="muted small">${icon('info')} ${t('For a check card with damages, photos and signatures use Check-out / check-in.')} <a href="#/checkcard?car=${r.vehicle_id}">${t('Open')}</a></p><div class="quote" data-quote></div>`,
-    submitText: t('Return car'),
-    onSubmit: async (v) => { await S.backend.update('rentals', r.id, { ...v, status: 'returned' }); toast(t('Saved')); await reload('rentals'); },
+    title: `${t(settleOnly ? 'Settle up' : canPay ? 'Return & settle' : 'Return car')} · ${r.ref}`, fields, wide: false, data: S.data,
+    row: { returned_at: new Date().toISOString(), odometer_in: r.odometer_out, fuel_in: 'full', extras: r.extras, branch_in_id: r.branch_in_id,
+      pay_method: 'cash', dep_method: 'cash', use_deposit: true },
+    extra: html`${settleOnly ? '' : html`<p class="muted small">${icon('info')} ${t('For a check card with damages, photos and signatures use Check-out / check-in.')} <a href="#/checkcard?car=${r.vehicle_id}">${t('Open')}</a></p>`}
+      ${canPay ? '' : html`<p class="muted small">${icon('info')} ${t('Someone with access to Payments takes the payment afterwards.')}</p>`}
+      <div class="quote" data-quote></div>`,
+    submitText: t(settleOnly ? 'Save payment' : canPay ? 'Return & settle' : 'Return car'),
+    onSubmit: async (v) => {
+      const s = calc(v);
+      if (canPay && held > 0 && s.cover + num(v.dep_amount) > held + 0.009) throw new Error(t('The deposit given back is more than the deposit held.'));
+      // Steps run one by one; after a failure the same button retries only the steps not done yet.
+      if (!settleOnly && !done.has('return')) {
+        const { pay_amount, pay_method, use_deposit, dep_amount, dep_method, ...ret } = v;
+        await S.backend.update('rentals', r.id, { ...ret, status: 'returned' }); done.add('return');
+      }
+      const base = { rental_id: r.id, customer_id: r.customer_id, paid_at: new Date().toISOString() };
+      const steps = !canPay ? [] : [
+        ['cover-pay', s.cover, { kind: 'payment', method: v.dep_method, note: t('Taken from the deposit') }],
+        ['cover-dep', s.cover, { kind: 'deposit_return', method: v.dep_method, note: t('Used to pay the balance') }],
+        ['pay', num(v.pay_amount), { kind: 'payment', method: v.pay_method, note: '' }],
+        ['dep', num(v.dep_amount), { kind: 'deposit_return', method: v.dep_method, note: '' }],
+      ];
+      try {
+        for (const [key, amount, rec] of steps) {
+          if (amount > 0 && !done.has(key)) { await S.backend.insert('payments', { ...base, ...rec, amount: round2(amount) }); done.add(key); }
+        }
+      } catch (ex) {
+        if (done.has('return')) { await reload('rentals'); throw new Error(`${t('The car is marked as returned, but the payment was not saved')}: ${ex.message || ex}. ${t('Press the button again to retry the payment.')}`); }
+        throw ex;
+      }
+      toast(t('Saved')); await reload('rentals');
+    },
   });
+  const done = new Set();
   const form = $('form', w);
-  const refresh = () => {
-    const v = readForm(form, fields); const p = priceRental({ ...r, ...v, status: 'returned' }, { priorKm: priorKm(r.id), withKm: true });
-    const bal = S.data.rental_balances.find((b) => b.rental_id === r.id);
-    const due = round2(p.total + num(bal?.invoiced) - num(bal?.paid));
-    $('[data-quote]', w).innerHTML = html`<div><span>${t('Days')}</span><b>${p.days}</b></div>
-      ${p.extra_km_charge ? html`<div><span>${t('Extra km')}</span><b>${money(p.extra_km_charge)}</b></div>` : ''}
-      <div><span>${t('Total')}</span><b>${money(p.total)}</b></div>${num(bal?.invoiced) ? html`<div><span>${t('Invoiced')}</span><b>${money(bal.invoiced)}</b></div>` : ''}
-      <div><span>${t('Paid')}</span><b>${money(bal?.paid)}</b></div>
-      <div class="big"><span>${t('Balance')}</span><b class="${due > 0 ? 'neg' : ''}">${money(due)}</b></div>`.toString();
+  // Bill after the return: rental total (recalculated from the return details) + open invoices + fines invoiced at return − paid.
+  const calc = (v) => {
+    const total = settleOnly ? num(r.total) : priceRental({ ...r, ...v, status: 'returned' }, { priorKm: priorKm(r.id), withKm: true }).total;
+    const due = round2(total + num(bal.invoiced) + fines - num(bal.paid));
+    const cover = canPay && held > 0 && v.use_deposit ? round2(Math.min(held, Math.max(0, due))) : 0;
+    return { total, due, cover };
   };
-  form.addEventListener('input', refresh); refresh();
+  ['pay_amount', 'dep_amount'].forEach((k) => form.elements[k]?.addEventListener('input', () => touched.add(k)));
+  const refresh = () => {
+    const v = readForm(form, fields); const s = calc(v);
+    // Fill in the amounts until the user types their own.
+    if (canPay && !touched.has('pay_amount')) form.elements.pay_amount.value = Math.max(0, round2(s.due - s.cover)).toFixed(2);
+    if (canPay && held > 0 && !touched.has('dep_amount')) form.elements.dep_amount.value = Math.max(0, round2(held - s.cover)).toFixed(2);
+    const v2 = readForm(form, fields);
+    const after = round2(s.due - s.cover - num(v2.pay_amount));
+    const net = round2(num(v2.pay_amount) - num(v2.dep_amount));
+    const p = settleOnly ? null : priceRental({ ...r, ...v, status: 'returned' }, { priorKm: priorKm(r.id), withKm: true });
+    $('[data-quote]', w).innerHTML = html`${p ? html`<div><span>${t('Days')}</span><b>${p.days}</b></div>` : ''}
+      ${p?.extra_km_charge ? html`<div><span>${t('Extra km')}</span><b>${money(p.extra_km_charge)}</b></div>` : ''}
+      <div><span>${t('Total')}</span><b>${money(s.total)}</b></div>${num(bal.invoiced) ? html`<div><span>${t('Invoiced')}</span><b>${money(bal.invoiced)}</b></div>` : ''}
+      ${fines ? html`<div><span>${t('Fines & Salik')}</span><b>${money(fines)}</b></div>` : ''}
+      <div><span>${t('Paid')}</span><b>${money(bal.paid)}</b></div>
+      ${held ? html`<div><span>${t('Deposit held')}</span><b>${money(held)}</b></div>` : ''}
+      <div class="big"><span>${t('Balance')}</span><b class="${s.due > 0 ? 'neg' : ''}">${money(s.due)}</b></div>
+      ${canPay ? html`<div class="wide settle"><span>${net >= 0 ? t('Customer pays you') : t('You give the customer')}</span><b>${money(Math.abs(net))}</b></div>
+      <div class="wide"><span>${t('Still owed after this')}</span><b class="${after > 0.009 ? 'neg' : 'pos'}">${money(after)}</b></div>` : ''}`.toString();
+  };
+  form.addEventListener('input', refresh); form.addEventListener('change', refresh); refresh();
 }
 
 // ── Agreement changes: extend / cut short, replace car, replace driver, cancel ──
@@ -293,8 +370,9 @@ function actionButtons(r, big = false) {
   const B = (act, ic, label, cls = 'ghost') => (big ? html`<button class="btn ${cls}" data-act="${act}" data-id="${r.id}">${icon(ic)} ${t(label)}</button>` : actBtn(act, r.id, ic, label));
   return html`
     ${can && r.status === 'booked' ? B('handover', 'key-round', 'Hand over car', 'primary') : ''}
-    ${can && r.status === 'active' ? B('return', 'undo-2', 'Return car', 'primary') : ''}
-    ${pay && r.status !== 'cancelled' ? B('pay', 'hand-coins', 'Take payment') : ''}
+    ${can && r.status === 'active' ? B('return', 'undo-2', pay ? 'Return & settle' : 'Return car', 'primary') : ''}
+    ${pay && (owes(r) || holdsDeposit(r)) ? B('return', 'hand-coins', 'Settle up', 'primary') : ''}
+    ${pay && r.status !== 'cancelled' && (big || !(owes(r) || holdsDeposit(r))) ? B('pay', 'hand-coins', 'Take payment') : ''}
     ${B('print', 'printer', 'Print contract')}
     ${can && ['booked', 'active'].includes(r.status) ? B('edit', 'pencil', 'Edit') : ''}
     ${big && can && ['booked', 'active'].includes(r.status) ? B('endchange', 'calendar-days', 'Extend or cut short') : ''}
@@ -376,7 +454,7 @@ export function render(root) {
       <div class="head-actions"><button class="btn ghost" data-act="csv">${icon('download')} ${t('Export CSV')}</button>
       ${S.can('rentals', 'write') ? html`<button class="btn primary" data-act="new">${icon('plus')} ${t('New rental')}</button>` : ''}</div></div>
     <div class="toolbar"><label class="search">${icon('search')}<input type="search" data-q placeholder="${t('Search…')}" value="${state.q}" aria-label="${t('Search…')}"></label>
-      <div class="chips">${['open', 'booked', 'active', 'overdue', 'returned', 'cancelled', 'all', 'flagged'].filter((f) => f !== 'flagged' || state.filter === f || count(f)).map((f) => html`<button class="chip ${state.filter === f ? 'on' : ''} ${['overdue', 'flagged'].includes(f) && count(f) ? 'alert' : ''}" data-act="filter" data-id="${f}">${t(f === 'open' ? 'Open' : f === 'all' ? 'All' : f === 'overdue' ? 'Overdue' : f === 'flagged' ? 'Needs a look' : f)} <i>${count(f)}</i></button>`)}</div></div>
+      <div class="chips">${['open', 'booked', 'active', 'overdue', 'unpaid', 'returned', 'cancelled', 'all', 'flagged'].filter((f) => f !== 'flagged' || state.filter === f || count(f)).map((f) => html`<button class="chip ${state.filter === f ? 'on' : ''} ${['overdue', 'flagged', 'unpaid'].includes(f) && count(f) ? 'alert' : ''}" data-act="filter" data-id="${f}">${t(f === 'open' ? 'Open' : f === 'all' ? 'All' : f === 'overdue' ? 'Overdue' : f === 'flagged' ? 'Needs a look' : f === 'unpaid' ? 'Returned – unpaid' : f)} <i>${count(f)}</i></button>`)}</div></div>
     ${table(rows, [
       { label: 'Reference', cell: (r) => html`<button class="link mono" data-act="open" data-id="${r.id}">${r.ref}</button>` },
       { label: 'Customer', cell: (r) => html`<b>${x.customers[r.customer_id]?.full_name}</b><small class="muted block">${x.customers[r.customer_id]?.phone}</small>` },
