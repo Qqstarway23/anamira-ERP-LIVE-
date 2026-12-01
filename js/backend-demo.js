@@ -882,6 +882,12 @@ export function createDemoBackend() {
         } else if (name === 'vat_fix') {
           out = vatFix(args.p_source, args.p_id);
           save(); listener({ rental: 'rentals', invoice: 'invoices', bill: 'bills', expense: 'expenses' }[args.p_source] || 'journals'); return out;
+        } else if (name === 'set_check_ok') {
+          if (!['admin', 'manager', 'accountant'].includes(role)) throw new Error('Only an admin, manager or accountant can mark a number check as OK');
+          const k = String(args.p_key || ''); if (!k || k.length > 400) throw new Error('Invalid check');
+          const okd = { ...(db.settings.checks_ok || {}) };
+          if (args.p_ok === false) delete okd[k]; else okd[k] = { by: db.profiles.find((p) => p.id === meId())?.full_name || '', at: new Date().toISOString() };
+          db.settings.checks_ok = okd; save(); return { ...okd };
         } else if (name === 'replace_vehicle') return replaceVehicle(args);
         else if (name === 'check_out_in') return checkOutIn(args.payload || {});
         else throw new Error('Unknown action');

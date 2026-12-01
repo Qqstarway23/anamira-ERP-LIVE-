@@ -1,10 +1,11 @@
 // Generic list page for any resource in schema.js: search, filters, table, CSV, create/edit/delete.
-import { html, icon, $, matches, todayISO } from '../util.js';
+import { html, icon, $, matches, todayISO, raw } from '../util.js';
 import { t } from '../i18n.js';
 import { table, actBtn, wireActions, formModal, confirmBox, toast } from '../ui.js';
 import { RESOURCES, lookups } from '../schema.js';
 import { S, reload } from '../store.js';
 import { exportCsv } from './doc.js';
+import { flagsFor, warnCell } from './checks.js';
 
 // opts: headerExtra, rowActions, beforeTable, viewToggle, presets {key: {label, fn}}, initial {filter, extra, preset, q},
 //       formExtra(row), onFormMount(w, row), afterSave(saved, isNew), title
@@ -12,6 +13,10 @@ export function recordsView(name, opts = {}) {
   const { headerExtra, rowActions, beforeTable, viewToggle, presets = {}, initial = {}, formExtra, onFormMount, afterSave } = opts;
   const R = RESOURCES[name];
   const state = { q: initial.q || '', filter: initial.filter || '', extra: initial.extra || '', preset: initial.preset || '' };
+  // Number checks: rows that look entered twice or do not add up get a glowing reminder and a "Needs a look" chip.
+  const FLAG = '__flag';
+  presets[FLAG] = { label: 'Needs a look', alert: true, hideEmpty: true, fn: (r) => flagsFor(name).has(r.id) };
+  if (!state.preset && new URLSearchParams(location.hash.split('?')[1] || '').get('flag')) state.preset = FLAG;
 
   function rows() {
     const x = lookups(S.data);
@@ -49,7 +54,9 @@ export function recordsView(name, opts = {}) {
       const canEdit = S.can(name, R.permEdit || 'write');
       const showLock = !S.can(name, 'write');
       const canRemove = S.can(name, 'remove') && !R.noDelete;
-      const cols = R.columns.map((c) => ({ ...c, cell: (r) => c.cell(r, x) }));
+      const flags = flagsFor(name);
+      const numCol = R.columns.findIndex((c) => c.cls === 'num');
+      const cols = R.columns.map((c, i) => ({ ...c, cell: (r) => (i === numCol ? warnCell(c.cell(r, x), flags.get(r.id)) : c.cell(r, x)) }));
       const chips = (F, cur, act) => {
         if (!F) return '';
         const counts = Object.fromEntries(F.values.map((v) => [v, S.data[name].filter((r) => String(r[F.key]) === v).length]));
@@ -70,15 +77,16 @@ export function recordsView(name, opts = {}) {
           ${chips(R.filters, state.filter, 'filter')}
           ${viewToggle?.() || ''}
         </div>
-        ${R.extraFilters || Object.keys(presets).length ? html`<div class="toolbar sub">
+        ${R.extraFilters || Object.entries(presets).some(([k, p]) => !p.hideEmpty || state.preset === k || S.data[name].some((r) => p.fn(r, x))) ? html`<div class="toolbar sub">
           ${R.extraFilters ? html`<label class="mini-select">${t(R.extraFilters.label || 'Kind')}<select data-extra><option value="">${t('All')}</option>
             ${R.extraFilters.values.map((v) => html`<option value="${v}" ${state.extra === v ? 'selected' : ''}>${t(v)}</option>`)}</select></label>` : ''}
           ${Object.keys(presets).length ? html`<div class="chips">${Object.entries(presets).map(([k, p]) => {
             const n = S.data[name].filter((r) => p.fn(r, x)).length;
+            if (p.hideEmpty && !n && state.preset !== k) return '';
             return html`<button class="chip ${state.preset === k ? 'on' : ''} ${n && p.alert ? 'alert' : ''}" data-act="preset" data-id="${state.preset === k ? '' : k}">${t(p.label)} <i>${n}</i></button>`;
           })}</div>` : ''}</div>` : ''}
         ${beforeTable?.(list) || ''}
-        <div data-body>${(viewToggle && viewToggle.custom?.(list)) || table(list, cols, {
+        <div data-body>${(viewToggle && viewToggle.custom?.(list)) || table(list, cols, { rowAttr: (r) => (flags.has(r.id) ? raw('class="row-warn"') : ''),
           actions: (canEdit || canRemove || rowActions) ? (r) => html`${rowActions?.(r) || ''}${canEdit && (!R.canEditRow || R.canEditRow(r)) ? actBtn('edit', r.id, 'pencil', 'Edit') : ''}${canRemove ? actBtn('del', r.id, 'trash-2', 'Delete', 'danger') : ''}` : null,
         })}</div>`.toString();
 

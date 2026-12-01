@@ -392,3 +392,23 @@ section.card { margin-bottom: 1rem; }
 .audit-diff { margin-top: .4rem; font-size: .78rem; } .audit-diff td { vertical-align: top; word-break: break-word; max-width: 22rem; }
 .audit-diff .was { color: var(--red); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--red) 50%, transparent); }
 .audit-diff .now { color: var(--green); font-weight: 600; }
+/* ── Number checks: gentle glowing reminders on numbers that look doubled or do not add up ── */
+@keyframes warn-glow { 0%, 100% { box-shadow: 0 0 0 0 rgba(214, 40, 58, 0), 0 0 3px rgba(214, 40, 58, .35); } 50% { box-shadow: 0 0 0 3px rgba(214, 40, 58, .16), 0 0 14px rgba(214, 40, 58, .6); } }
+@keyframes warn-text { 0%, 100% { text-shadow: 0 0 0 rgba(214, 40, 58, 0); } 50% { text-shadow: 0 0 10px rgba(214, 40, 58, .75); } }
+.warn-glow { animation: warn-glow 2.4s ease-in-out infinite; }
+.flag { display: inline-flex; align-items: center; gap: .25rem; margin-inline-start: .35rem; padding: .1rem .45rem; border: 1px solid var(--red); border-radius: 999px; background: var(--red-soft); color: var(--red); font: 700 .72rem var(--font); cursor: pointer; vertical-align: middle; white-space: nowrap; }
+.flag .ic { width: .85rem; height: .85rem; }
+.flag:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+.num-warn { color: var(--red); animation: warn-text 2.4s ease-in-out infinite; }
+tr.row-warn > td { background: color-mix(in srgb, var(--red-soft) 55%, transparent); }
+tr.row-warn > td:first-child { box-shadow: inset 3px 0 0 var(--red); }
+.checks-banner { display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; margin: 0 0 1rem; padding: .8rem 1rem; border: 1px solid var(--red); border-radius: var(--radius); background: var(--red-soft); color: var(--ink); }
+.checks-banner > .ic { width: 1.4rem; height: 1.4rem; color: var(--red); flex: none; }
+.checks-banner div { flex: 1 1 16rem; } .checks-banner b { color: var(--red); } .checks-banner small { display: block; color: var(--ink-2); }
+.nav-dot { margin-inline-start: auto; min-width: 1.3rem; padding: 0 .35rem; border-radius: 999px; background: var(--red); color: #fff; font: 700 .7rem/1.3rem var(--font); text-align: center; }
+.tabs .nav-dot { margin-inline-start: .2rem; }
+.check-list { list-style: none; margin: 0; padding: 0; display: grid; gap: .6rem; }
+.check-list li { padding: .7rem .85rem; border: 1px solid var(--line); border-inline-start: 3px solid var(--red); border-radius: var(--radius-sm); background: var(--surface); }
+.check-list li.is-ok { border-inline-start-color: var(--line); opacity: .7; }
+.check-list p { margin: .25rem 0 0; }
+@media (prefers-reduced-motion: reduce) { .warn-glow, .num-warn { animation: none; } .warn-glow { box-shadow: 0 0 0 2px rgba(214, 40, 58, .35); } }
