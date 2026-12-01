@@ -109,7 +109,7 @@ export function fleetPage(root, params) {
         return html`<article class="car-card ${c.status}">
           <header>${plateTag(c)}${badge(c.status, c.status === 'nrm' ? t('Staff use (NRM)') : null)}</header>
           <h3>${carName(c)}</h3><p class="muted">${c.year || ''} · ${t(c.category)}${c.color ? ' · ' + c.color : ''} · ${(+c.odometer).toLocaleString()} km${c.sipp_code ? ` · ${c.sipp_code}` : ''}</p>
-          <div class="price">${money(c.daily_rate)}<small>/day</small></div>
+          <div class="price">${+c.daily_rate > 0 ? html`${money(c.daily_rate)}<small>/day</small>` : html`<small>${t('Price not set')}</small>`}</div>
           ${r ? html`<p class="small">${icon('clock')} ${cust(r.customer_id)} · <a href="#/rentals?open=${r.id}">${r.ref}</a></p>`
             : mv ? html`<p class="small">${icon('route')} ${nameOf(S.data.employees, mv.employee_id, (e) => e.full_name)} · ${mv.ref}</p>`
               : next ? html`<p class="small muted">${icon('calendar')} ${t('booked')} ${new Date(next.start_at).toLocaleDateString('en-GB')}</p>` : html`<p class="small muted">&nbsp;</p>`}

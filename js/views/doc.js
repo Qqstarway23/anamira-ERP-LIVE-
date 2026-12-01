@@ -3,11 +3,11 @@
 import { html, $, fmtDate, csv, download } from '../util.js';
 import { S } from '../store.js';
 
-// The company letterhead (scanned from the printed letterhead paper). Contacts are the ones printed on that paper.
+// The company letterhead (scanned from the printed letterhead paper). Phone numbers updated 2026-12-01.
 export const LETTERHEAD = Object.freeze({
   name: 'ANAMIRA CAR RENTAL CO. L.L.C S.O.C',
   nameAr: 'شركة انميرا لتأجير السيارات ذ.م.م ش.ش.و',
-  phones: ['+971 55 542 2286', '+971 56 910 5898'],
+  phones: ['+971 54 301 0399', '+971 54 301 2799'],
   email: 'rent@anamira.ae',
   address: 'Dubai-United Arab Emirates',
 });
@@ -20,7 +20,7 @@ export function letterhead(title, ref = '', date = new Date()) {
       <div class="r">${ref ? html`<p class="mono">${ref}</p>` : ''}<p>${fmtDate(date)}</p></div></div>`;
 }
 export function letterheadFooter() {
-  return html`<footer class="lh-foot"><i class="lh-bar"></i><p><span><b>Tel</b> ${LETTERHEAD.phones[0]}</span><span><b>WhatsApp</b> ${LETTERHEAD.phones[1]}</span>
+  return html`<footer class="lh-foot"><i class="lh-bar"></i><p><span><b>Tel</b> ${LETTERHEAD.phones.join(' / ')}</span>
     <span><b>Email</b> ${LETTERHEAD.email}</span><span>${LETTERHEAD.address}</span></p></footer>`;
 }
 
