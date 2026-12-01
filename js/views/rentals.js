@@ -2,7 +2,7 @@
 import { html, icon, $, matches, money, fmtDateTime, fmtDate, plate, carName, todayISO, num, round2 } from '../util.js';
 import { t } from '../i18n.js';
 import { table, actBtn, wireActions, formModal, openModal, closeModal, toast, badge, plateTag, readForm } from '../ui.js';
-import { lookups, carLabel, nameOf } from '../schema.js';
+import { lookups, carLabel, nameOf, RESOURCES } from '../schema.js';
 import { priceRental, suggestDailyRate, overlaps, pickTariff, FUEL } from '../rules.js';
 import { customerEntries, lastBalance } from '../ledger.js';
 import { S, reload } from '../store.js';
@@ -14,6 +14,11 @@ const branchRef = (key, label) => ({ key, label, type: 'ref', ref: 'branches', r
 const isOverdue = (r) => r.status === 'active' && new Date(r.end_at) < new Date();
 const tone = (r) => (isOverdue(r) ? 'overdue' : r.status);
 const state = { q: '', filter: 'open' };
+// A car whose rental price is not decided yet is saved with a daily rate of 0.
+const noPrice = (car) => !(num(car?.daily_rate) > 0);
+// New-customer fields in the New rental form are prefixed so they do not clash with the rental's own fields.
+const NC = 'nc_';
+const unprefix = (v) => Object.fromEntries(Object.entries(v).filter(([k]) => k.startsWith(NC)).map(([k, x]) => [k.slice(NC.length), x]));
 
 const FILTERS = {
   open: (r) => ['booked', 'active'].includes(r.status), booked: (r) => r.status === 'booked', active: (r) => r.status === 'active',
@@ -31,10 +36,20 @@ function rentalForm(row, prefill = {}) {
   const home = S.me?.branch_id || S.data.branches.find((b) => b.active !== false)?.id || null;
   const r = row || { start_at: now.toISOString(), end_at: new Date(now.getTime() + 3 * 86400000).toISOString(), vat_rate: S.settings?.vat_rate ?? 5, deposit: S.settings?.default_deposit ?? 1000, fuel_out: 'full', status: 'booked', extras: 0, discount: 0,
     branch_out_id: home, branch_in_id: home, km_per_day: 0, extra_km_rate: 0, price_includes_vat: S.settings?.prices_include_vat !== false, ...prefill };
+  // A new booking can also register a new customer in the same form (same fields as Customers → Add).
+  const canNewCust = isNew && S.can('customers', 'write');
+  const custMode = canNewCust ? [{ key: 'cust_mode', label: 'Customer', type: 'select', req: true, def: 'existing',
+    options: [['existing', t('Existing customer')], ['new', t('New customer')]] }] : [];
+  const newCust = (v) => v.cust_mode === 'new';
+  const custFields = canNewCust ? RESOURCES.customers.fields.filter((f) => !['blacklisted', 'notes'].includes(f.key))
+    .map((f) => ({ ...f, key: NC + f.key, show: (v) => newCust(v) && (!f.show || f.show(unprefix(v))) })) : [];
   let fields = [
-    { key: 'customer_id', label: 'Customer', type: 'ref', ref: 'customers', req: true, refLabel: (c) => `${c.full_name}${c.phone ? ' · ' + c.phone : ''}${c.blacklisted ? ' ⛔' : ''}`, refFilter: (c) => !c.blacklisted },
+    ...custMode,
+    { key: 'customer_id', label: canNewCust ? 'Existing customer' : 'Customer', type: 'ref', ref: 'customers', req: true, refLabel: (c) => `${c.full_name}${c.phone ? ' · ' + c.phone : ''}${c.blacklisted ? ' ⛔' : ''}`, refFilter: (c) => !c.blacklisted,
+      ...(canNewCust ? { show: (v) => !newCust(v) } : {}) },
+    ...custFields,
     { key: 'start_at', label: 'Start', type: 'datetime', req: true }, { key: 'end_at', label: 'End', type: 'datetime', req: true },
-    { key: 'vehicle_id', label: 'Car', type: 'ref', ref: 'vehicles', req: true, refLabel: (v) => `${carLabel(v)} · ${money(v.daily_rate)} ${t(v.price_includes_vat === false ? '+ VAT' : 'incl. VAT')}`, refFilter: (v) => v.status !== 'retired' },
+    { key: 'vehicle_id', label: 'Car', type: 'ref', ref: 'vehicles', req: true, refLabel: (v) => `${carLabel(v)} · ${noPrice(v) ? t('Price not set') : `${money(v.daily_rate)} ${t(v.price_includes_vat === false ? '+ VAT' : 'incl. VAT')}`}`, refFilter: (v) => v.status !== 'retired' },
     { key: 'daily_rate', label: 'Daily rate', type: 'money', req: true }, { key: 'extras', label: 'Extras', type: 'money' },
     { key: 'price_includes_vat', label: 'Price includes VAT', type: 'checkbox' },
     { key: 'discount', label: 'Discount', type: 'money' }, { key: 'vat_rate', label: 'VAT %', type: 'number', max: 100 },
@@ -53,11 +68,21 @@ function rentalForm(row, prefill = {}) {
     submitText: isNew ? t('Save') : t('Save'),
     onSubmit: async (vals) => {
       vals.tariff_card_id = card?.id || null;
+      const car = S.data.vehicles.find((c) => c.id === (vals.vehicle_id || row?.vehicle_id));
+      if (car && noPrice(car) && !(num(vals.daily_rate) > 0)) throw new Error(t('This car has no rental price yet. Type the daily rate for this booking.'));
+      if (isNew && newCust(vals)) {
+        // Create (or, after a failed save, update) the customer first, then book the car for them.
+        const cust = RESOURCES.customers.fromForm(unprefix(Object.fromEntries(Object.entries(vals).filter(([k]) => k.startsWith(NC)))));
+        createdCust = createdCust ? await S.backend.update('customers', createdCust.id, cust) : await S.backend.insert('customers', cust);
+        vals.customer_id = createdCust.id;
+      }
+      for (const k of Object.keys(vals)) if (k === 'cust_mode' || k.startsWith(NC)) delete vals[k];
       if (isNew) await S.backend.insert('rentals', vals);
       else { delete vals.status; await S.backend.update('rentals', row.id, vals); }
-      toast(t('Saved')); await reload('rentals');
+      toast(t('Saved')); await reload('rentals', ...(createdCust ? ['customers'] : []));
     },
   });
+  let createdCust = null;
   const form = $('form', w);
   let rateTouched = !isNew;
   let card = row?.tariff_card_id ? S.data.tariff_cards.find((c) => c.id === row.tariff_card_id) : null;
@@ -76,7 +101,7 @@ function rentalForm(row, prefill = {}) {
     const car = S.data.vehicles.find((c) => c.id === (v.vehicle_id || row?.vehicle_id));
     if (ev && ['vehicle_id', 'start_at', 'end_at', 'customer_id'].includes(ev.target.name) && !rateTouched && car) { applyTariff(v); v = readForm(form, fields); }
     const p = priceRental({ ...r, ...v });
-    const cust = S.data.customers.find((c) => c.id === (v.customer_id || row?.customer_id));
+    const cust = newCust(v) ? null : S.data.customers.find((c) => c.id === (v.customer_id || row?.customer_id));
     const owed = cust ? lastBalance(customerEntries(cust.id, S.data)) : 0;
     const over = cust && cust.account_type === 'credit' && num(cust.credit_limit) > 0 && owed + p.total - (row ? num(row.total) : 0) > num(cust.credit_limit);
     $('[data-quote]', w).innerHTML = html`
@@ -85,7 +110,8 @@ function rentalForm(row, prefill = {}) {
       <div class="wide"><span>${icon('receipt')} ${t(v.price_includes_vat ? 'The price includes VAT' : 'VAT is added on top of the price')}</span></div>
       ${card ? html`<div class="wide"><span>${icon('tag')} ${t('Tariff card')}</span><b>${card.name}${card.customer_id ? ` · ${t('Corporate')}` : ''}</b></div>` : ''}
       ${cust && owed > 0.009 ? html`<div class="wide"><span>${t('Customer already owes')}</span><b class="neg">${money(owed)}</b></div>` : ''}
-      ${over ? html`<div class="wide warn">${icon('triangle-alert')} ${t('Over credit limit')} (${money(cust.credit_limit)})</div>` : ''}`.toString();
+      ${over ? html`<div class="wide warn">${icon('triangle-alert')} ${t('Over credit limit')} (${money(cust.credit_limit)})</div>` : ''}
+      ${car && noPrice(car) && !(num(v.daily_rate) > 0) ? html`<div class="wide warn">${icon('triangle-alert')} ${t('This car has no rental price yet. Type the daily rate for this booking.')}</div>` : ''}`.toString();
     // Show which cars are free for the chosen dates
     const free = v.start_at && v.end_at ? S.data.vehicles.filter((c) => c.status !== 'retired' && carIsFree(c.id, v.start_at, v.end_at, row?.id)) : [];
     const sel = form.elements.vehicle_id;
