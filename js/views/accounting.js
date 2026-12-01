@@ -9,6 +9,7 @@ import { tabbedPage, listTab } from './setup.js';
 import { printDoc, exportCsv } from './doc.js';
 import { openFiles, askReason } from './money.js';
 import { S, reload } from '../store.js';
+import { checksTab, checksCount } from './checks.js';
 
 const acctById = (id) => S.data.accounts.find((a) => a.id === id);
 const who = (id) => S.data.profiles?.find((p) => p.id === id)?.full_name || (id === S.me?.id ? S.me.full_name : '');
@@ -510,6 +511,7 @@ export const mountAccounting = tabbedPage([
   { id: 'chart', label: 'Chart of accounts', icon: 'layers', mount: chartTab },
   { id: 'ledger', label: 'General ledger', icon: 'list', mount: ledgerTab },
   { id: 'statements', label: 'Financial statements', icon: 'chart-column', mount: statementsTab },
+  { id: 'checks', label: 'Number checks', icon: 'triangle-alert', mount: checksTab, count: checksCount },
   { id: 'vat', label: 'VAT check', icon: 'receipt', mount: vatCheckTab },
   { id: 'assets', label: 'Fixed assets', icon: 'building', perm: ['assets', 'read'], mount: (el) => { const r = assetsTab(el); wireAssetActions(el); return r; } },
   { id: 'setup', label: 'Accounting setup', icon: 'settings', mount: setupTab },

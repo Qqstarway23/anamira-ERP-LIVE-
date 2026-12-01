@@ -22,6 +22,8 @@ import { mountOpsReports } from './views/ops-reports.js';
 import { mountAlerts } from './views/alerts.js';
 import { mountCustomers } from './views/customers.js';
 import { CONFIG } from './config.js';
+import { navDots } from './views/checks.js';
+import { onChecks } from './checks.js';
 import { ROLES } from './rules.js';
 
 const app = $('#app');
@@ -106,6 +108,7 @@ function route() {
 function $$nav() {
   const cur = (location.hash.slice(2) || 'dashboard').split('?')[0];
   document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('on', a.dataset.id === cur));
+  navDots();
 }
 
 function shell() {
@@ -184,7 +187,8 @@ async function start(backend) {
   shell();
   route();
   window.addEventListener('hashchange', route);
-  onData(() => { if (!document.querySelector('#modal')) rerender?.(); });
+  onData(() => { navDots(); if (!document.querySelector('#modal')) rerender?.(); });
+  onChecks(() => { navDots(); if (!document.querySelector('#modal')) rerender?.(); });
   startLive();
 }
 

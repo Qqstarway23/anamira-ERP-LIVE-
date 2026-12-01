@@ -5,6 +5,7 @@ import { badge, plateTag, empty } from '../ui.js';
 import { lookups } from '../schema.js';
 import { S } from '../store.js';
 import { collectAlerts, alertList } from './alerts.js';
+import { checksBanner } from './checks.js';
 
 const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
 
@@ -46,6 +47,7 @@ export function render(root) {
   root.innerHTML = html`
     <div class="page-head"><div><h1>${t('Dashboard')}</h1><p class="muted">${hello ? `👋 ${hello} · ` : ''}${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p></div>
       <div class="head-actions">${S.can('rentals', 'write') ? html`<a class="btn primary" href="#/rentals?new=1">${icon('plus')} ${t('New rental')}</a>` : ''}</div></div>
+    ${checksBanner()}
     <div class="kpis">
       <div class="kpi"><span>${icon('car')} ${t('Cars out now')}</span><b>${out.length}<small>/ ${fleet.length}</small></b>
         <div class="meter"><i style="width:${util}%"></i></div><em>${t('Utilisation')} ${util}%</em></div>

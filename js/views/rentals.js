@@ -1,5 +1,5 @@
 // Rentals: the heart of the system. Booking → hand-over → return, with live pricing, payments and a printable contract.
-import { html, icon, $, matches, money, fmtDateTime, fmtDate, plate, carName, todayISO, num, round2 } from '../util.js';
+import { html, icon, $, matches, money, fmtDateTime, fmtDate, plate, carName, todayISO, num, round2, raw } from '../util.js';
 import { t } from '../i18n.js';
 import { table, actBtn, wireActions, formModal, openModal, closeModal, toast, badge, plateTag, readForm } from '../ui.js';
 import { lookups, carLabel, nameOf, RESOURCES } from '../schema.js';
@@ -7,6 +7,7 @@ import { priceRental, suggestDailyRate, overlaps, pickTariff, FUEL } from '../ru
 import { customerEntries, lastBalance } from '../ledger.js';
 import { S, reload } from '../store.js';
 import { printDoc, exportCsv } from './doc.js';
+import { flagsFor, warnCell } from './checks.js';
 
 const priorKm = (id) => S.data.vehicle_replacements.filter((x) => x.rental_id === id)
   .reduce((a, x) => a + Math.max(0, num(x.old_odometer_in) - num(x.old_odometer_out ?? x.old_odometer_in)), 0);
@@ -21,6 +22,7 @@ const NC = 'nc_';
 const unprefix = (v) => Object.fromEntries(Object.entries(v).filter(([k]) => k.startsWith(NC)).map(([k, x]) => [k.slice(NC.length), x]));
 
 const FILTERS = {
+  flagged: (r) => flagsFor('rentals').has(r.id),
   open: (r) => ['booked', 'active'].includes(r.status), booked: (r) => r.status === 'booked', active: (r) => r.status === 'active',
   overdue: isOverdue, returned: (r) => r.status === 'returned', cancelled: (r) => r.status === 'cancelled', all: () => true,
 };
@@ -239,7 +241,8 @@ function detail(r) {
   const cards = S.data.inspections.filter((i) => i.rental_id === r.id);
   const w = openModal({
     title: html`${r.ref} ${badge(tone(r), isOverdue(r) ? t('Overdue') : null)}`, wide: true,
-    body: html`<div class="detail">
+    body: html`${(() => { const fl = flagsFor('rentals').get(r.id); return fl ? html`<div class="checks-banner warn-glow" role="status">${icon('triangle-alert')}<div><b>${t('Please check these numbers')}</b>
+        ${fl.map((i) => html`<small>${i.msg}</small>`)}</div></div>` : ''; })()}<div class="detail">
       <section><h3>${icon('users')} ${t('Customer')}</h3><p><b>${c?.full_name}</b></p><p class="muted">${c?.phone} · ${c?.id_number}</p>
         <p class="muted">${t('Licence no.')} ${c?.license_number || '—'} · ${fmtDate(c?.license_expiry)}</p></section>
       <section><h3>${icon('car')} ${t('Car')}</h3><p>${plateTag(v)} <b>${carName(v)}</b></p>
@@ -366,28 +369,29 @@ function list() {
 
 export function render(root) {
   const x = lookups(S.data);
-  const rows = list();
+  const rows = list(); const flags = flagsFor('rentals');
   const count = (f) => S.data.rentals.filter(FILTERS[f]).length;
   root.innerHTML = html`
     <div class="page-head"><div><h1>${icon('key-round')} ${t('Rentals')}</h1><p class="muted">${rows.length} / ${S.data.rentals.length}</p></div>
       <div class="head-actions"><button class="btn ghost" data-act="csv">${icon('download')} ${t('Export CSV')}</button>
       ${S.can('rentals', 'write') ? html`<button class="btn primary" data-act="new">${icon('plus')} ${t('New rental')}</button>` : ''}</div></div>
     <div class="toolbar"><label class="search">${icon('search')}<input type="search" data-q placeholder="${t('Search…')}" value="${state.q}" aria-label="${t('Search…')}"></label>
-      <div class="chips">${['open', 'booked', 'active', 'overdue', 'returned', 'cancelled', 'all'].map((f) => html`<button class="chip ${state.filter === f ? 'on' : ''} ${f === 'overdue' && count(f) ? 'alert' : ''}" data-act="filter" data-id="${f}">${t(f === 'open' ? 'Open' : f === 'all' ? 'All' : f === 'overdue' ? 'Overdue' : f)} <i>${count(f)}</i></button>`)}</div></div>
+      <div class="chips">${['open', 'booked', 'active', 'overdue', 'returned', 'cancelled', 'all', 'flagged'].filter((f) => f !== 'flagged' || state.filter === f || count(f)).map((f) => html`<button class="chip ${state.filter === f ? 'on' : ''} ${['overdue', 'flagged'].includes(f) && count(f) ? 'alert' : ''}" data-act="filter" data-id="${f}">${t(f === 'open' ? 'Open' : f === 'all' ? 'All' : f === 'overdue' ? 'Overdue' : f === 'flagged' ? 'Needs a look' : f)} <i>${count(f)}</i></button>`)}</div></div>
     ${table(rows, [
       { label: 'Reference', cell: (r) => html`<button class="link mono" data-act="open" data-id="${r.id}">${r.ref}</button>` },
       { label: 'Customer', cell: (r) => html`<b>${x.customers[r.customer_id]?.full_name}</b><small class="muted block">${x.customers[r.customer_id]?.phone}</small>` },
       { label: 'Car', cell: (r) => html`${plateTag(x.vehicles[r.vehicle_id])}<small class="muted block">${carName(x.vehicles[r.vehicle_id])}</small>` },
       { label: 'Start', cell: (r) => html`${fmtDateTime(r.start_at)}<small class="muted block">→ ${fmtDateTime(r.end_at)}</small>` },
-      { label: 'Total', cell: (r) => html`<b>${money(r.total)}</b><small class="muted block">${r.days} ${t('Days')}</small>`, cls: 'num' },
+      { label: 'Total', cell: (r) => html`${warnCell(html`<b>${money(r.total)}</b>`, flags.get(r.id))}<small class="muted block">${r.days} ${t('Days')}</small>`, cls: 'num' },
       { label: 'Balance', cell: (r) => { const b = num(x.balances[r.id]?.balance); return r.status === 'cancelled' ? '—' : html`<b class="${b > 0 ? 'neg' : 'pos'}">${money(b)}</b>`; }, cls: 'num' },
       { label: 'Status', cell: (r) => badge(tone(r), isOverdue(r) ? t('Overdue') : null) },
-    ], { actions: (r) => actionButtons(r), empty: 'Nothing here yet' })}`.toString();
+    ], { actions: (r) => actionButtons(r), rowAttr: (r) => (flags.has(r.id) ? raw('class="row-warn"') : ''), empty: 'Nothing here yet' })}`.toString();
   const input = $('[data-q]', root);
   input.addEventListener('input', () => { state.q = input.value; const p = input.selectionStart; render(root); const i = $('[data-q]', root); i.focus(); i.setSelectionRange(p, p); });
 }
 
 export function mountRentals(root, params) {
+  if (params.get('flag')) state.filter = 'flagged';
   wire(root);
   render(root);
   if (params.get('new') && S.can('rentals', 'write')) {

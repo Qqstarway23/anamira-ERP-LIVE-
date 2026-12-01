@@ -12,7 +12,7 @@ export function tabbedPage(tabs, { title, ic, intro } = {}) {
     let cur = visible.find((x) => x.id === params?.get('tab'))?.id || visible[0]?.id;
     let view = null; let body = null;
     const head = () => html`<div class="page-head"><div><h1>${icon(ic)} ${t(title)}</h1>${intro ? html`<p class="muted">${t(intro)}</p>` : ''}</div></div>
-      <div class="tabs" role="tablist">${visible.map((x) => html`<button role="tab" class="${x.id === cur ? 'on' : ''}" aria-selected="${x.id === cur}" data-tab="${x.id}">${icon(x.icon)} ${t(x.label)}</button>`)}</div>`;
+      <div class="tabs" role="tablist">${visible.map((x) => html`<button role="tab" class="${x.id === cur ? 'on' : ''}" aria-selected="${x.id === cur}" data-tab="${x.id}">${icon(x.icon)} ${t(x.label)}${x.count?.() ? html`<span class="nav-dot warn-glow">${x.count()}</span>` : ''}</button>`)}</div>`;
     const open = () => {
       root.innerHTML = head().toString();
       body = document.createElement('div'); root.append(body);
