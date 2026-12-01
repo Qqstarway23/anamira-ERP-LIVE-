@@ -59,6 +59,8 @@ Object.assign(AR, { 'Price includes VAT': 'السعر شامل الضريبة', 
   'VAT check': 'فحص الضريبة', 'The price includes VAT': 'السعر شامل ضريبة القيمة المضافة', 'VAT is added on top of the price': 'تضاف الضريبة إلى السعر',
   'Wrong': 'خطأ', 'Check': 'للمراجعة', 'Fix': 'تصحيح', 'OK': 'سليم', 'Wrong or to check': 'خطأ أو للمراجعة', 'All transactions': 'كل المعاملات',
   'Documents': 'المستندات', 'VAT treatment': 'معاملة الضريبة', 'No VAT problems found': 'لا توجد أخطاء في الضريبة', 'Refresh': 'تحديث',
+  'Activity log': 'سجل النشاط', 'Super admin': 'المشرف العام', 'Super admin only': 'للمشرف العام فقط', 'Only you can see this page': 'هذه الصفحة تظهر لك فقط',
+  'Added': 'إضافة', 'Changed': 'تعديل', 'Deleted': 'حذف', 'Person': 'الشخص', 'Area': 'القسم', 'Before': 'قبل', 'After': 'بعد', 'Field': 'الحقل',
   'Existing customer': 'عميل حالي', 'New customer': 'عميل جديد', 'Price not set': 'السعر غير محدد',
   'This car has no rental price yet. Type the daily rate for this booking.': 'لا يوجد سعر إيجار لهذه السيارة بعد. أدخل السعر اليومي لهذا الحجز.',
   'Car prices include VAT (default for new cars, tariff cards, invoices and expenses)': 'أسعار السيارات شاملة الضريبة (افتراضي للسيارات الجديدة وبطاقات التعرفة والفواتير والمصروفات)' });

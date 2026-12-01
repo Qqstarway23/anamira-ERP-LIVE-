@@ -386,3 +386,9 @@ ul.cl { list-style: none; padding: 0; margin: 0; columns: 2; font-size: .85rem; 
 .statement tr.total td { font-weight: 800; border-top: 2px solid var(--text, currentColor); border-bottom: 3px double var(--text, currentColor); }
 section.card { margin-bottom: 1rem; }
 @media print { .contract .statement tr.head td { background: #eee; } }
+
+/* v3.4 activity log */
+.callout.warn { background: var(--red-soft); } .callout.warn > .ic { color: var(--red); }
+.audit-diff { margin-top: .4rem; font-size: .78rem; } .audit-diff td { vertical-align: top; word-break: break-word; max-width: 22rem; }
+.audit-diff .was { color: var(--red); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--red) 50%, transparent); }
+.audit-diff .now { color: var(--green); font-weight: 600; }

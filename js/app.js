@@ -81,7 +81,7 @@ const ROUTES = [
   { id: 'people', label: 'Employees & suppliers', icon: 'id-card', group: 'Setup', mount: mountPeople },
   { id: 'setup', label: 'Setup', icon: 'list', group: 'Setup', mount: mountSetup },
   { id: 'team', label: 'Team', icon: 'user-cog', group: 'Setup', mount: mountTeam, perm: ['profiles', 'read'] },
-  { id: 'activity', label: 'Activity', icon: 'history', group: 'Setup', mount: mountActivity, perm: ['activity', 'read'] },
+  { id: 'activity', label: 'Activity log', icon: 'history', group: 'Setup', mount: mountActivity, perm: ['activity', 'read'] },
   { id: 'settings', label: 'Settings', icon: 'settings', group: 'Setup', mount: mountSettings },
 ];
 // Team members see the dashboard plus the areas an admin gave them; never Reports, Accounting or Setup.

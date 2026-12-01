@@ -13,6 +13,12 @@ insert into auth.users (id, email) values
  ('00000000-0000-0000-0000-00000000000d','pending@x.test');
 -- bootstrap: first admin is activated by the owner (that is how the real project is set up)
 update public.profiles set role='admin', active=true where email='admin@x.test';
+-- v3.4: the activity log is for the super admin only; this admin is it (08_audit_log.sql tests the rules).
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'profiles' and column_name = 'is_super_admin') then
+    update public.profiles set is_super_admin = true where email = 'admin@x.test';
+  end if;
+end $$;
 update public.profiles set role='agent', active=true where email='agent@x.test';
 update public.profiles set role='accountant', active=true where email='acct@x.test';
 

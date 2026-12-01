@@ -168,7 +168,7 @@ const MATRIX = {
   expenses:      { read: ['admin', 'manager', 'accountant'], write: ['admin', 'manager', 'accountant'], remove: ['admin', 'accountant'] },
   settings:      { write: ['admin'] },
   profiles:      { read: ['admin', 'manager'], write: ['admin'], remove: ['admin'] },
-  activity:      { read: ['admin', 'manager'] },
+  activity:      { read: [] },   // the super admin only: see superAdmin() below
   branches: SETUP, departments: SETUP, masters: SETUP, tariff_groups: SETUP, tariff_cards: SETUP, employees: SETUP,
   suppliers:     { write: ['admin', 'manager', 'accountant'], remove: ['admin'] },
   movements:     { write: ['admin', 'manager', 'agent', 'staff'], remove: ['admin'] },
@@ -225,6 +225,10 @@ const STAFF_TABLES = {
   attachments: { write: ['payments'] },
   vehicles: {},
 };
+
+// The activity log is readable by the super admin only (profiles.is_super_admin, set in the Supabase SQL Editor).
+// Mirrors private.is_super_admin() in 20261201000002_audit_log.sql.
+export const superAdmin = (p) => !!(p && p.active && p.role === 'admin' && p.is_super_admin);
 
 export function can(role, table, action, access) {
   const m = MATRIX[table]; if (!role || !m) return false;

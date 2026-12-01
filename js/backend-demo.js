@@ -1,6 +1,6 @@
 // Demo backend: runs entirely in this browser with sample data, so anyone can explore the system
 // without an account. It re-implements the database rules so the demo behaves like the real thing.
-import { priceRental, RENTAL_FLOW, overlaps, balanceOf, can, TOLL_KINDS, STAFF_AREAS, STAFF_DEFAULT, applyDocVat, vatCheckRows } from './rules.js';
+import { priceRental, RENTAL_FLOW, overlaps, balanceOf, can, superAdmin, TOLL_KINDS, STAFF_AREAS, STAFF_DEFAULT, applyDocVat, vatCheckRows } from './rules.js';
 import { uuid, round2, dateInput } from './util.js';
 import { createGL, seedAccounting, todayDxb } from './gl.js';
 
@@ -184,7 +184,7 @@ function seed() {
   rental_events.push({ id: 0, rental_id: recent[7].id, at: at(-7), action: 'cancelled', details: 'status: booked → cancelled; cancel_reason: — → Flight cancelled', actor: 'demo-agent', actor_name: 'Hussein' });
   rental_events.forEach((e, i) => { e.id = i + 1; });
   const profiles = [
-    { id: 'demo-admin', email: 'faisal@demo.local', full_name: 'Faisal', role: 'admin', active: true, branch_id: id('b', 1), department_id: null, created_at: at(-200) },
+    { id: 'demo-admin', email: 'faisal@demo.local', full_name: 'Faisal', role: 'admin', active: true, is_super_admin: true, branch_id: id('b', 1), department_id: null, created_at: at(-200) },
     { id: 'demo-manager', email: 'fuad@demo.local', full_name: 'Fuad', role: 'manager', active: true, branch_id: id('b', 1), department_id: id('d', 1), created_at: at(-190) },
     { id: 'demo-agent', email: 'hussein@demo.local', full_name: 'Hussein', role: 'agent', active: true, branch_id: id('b', 2), department_id: id('d', 1), created_at: at(-180) },
     { id: 'demo-accountant', email: 'abu.saed@demo.local', full_name: 'Abu Saed', role: 'accountant', active: true, branch_id: id('b', 1), department_id: id('d', 2), created_at: at(-170) },
@@ -308,6 +308,8 @@ export function createDemoBackend() {
   // Demos saved before v3.1 get the team member and the invite list.
   let upgraded = false;
   if (!db.team_invites) { db.team_invites = []; upgraded = true; }
+  // v3.4: demos saved before the super admin existed: the demo admin becomes it.
+  if (!db.profiles.some((p) => p.is_super_admin)) { const a = db.profiles.find((p) => p.id === 'demo-admin'); if (a) { a.is_super_admin = true; upgraded = true; } }
   if (!db.profiles.some((p) => p.id === 'demo-staff')) {
     db.profiles.push({ id: 'demo-staff', email: 'sara@demo.local', full_name: 'Sara', role: 'staff', active: true, access: { ...STAFF_DEFAULT }, branch_id: null, department_id: null, created_at: new Date().toISOString() });
     upgraded = true;
@@ -332,12 +334,23 @@ export function createDemoBackend() {
   const PK = { gl_mappings: 'key', currencies: 'code', fiscal_periods: 'month' };
   const findPk = (table, id) => db[table].find((r) => r[PK[table] || 'id'] === id);
   const plateOf = (v) => (v ? `${v.plate_code} ${v.plate_number}`.trim() : '');
-  const log = (entity, row, action, extra = '', changes = '') => {
+  // Like private.write_log(): who did it, and the values before and after (signatures become a marker).
+  const strip = (r) => { const o = { ...r }; delete o.updated_at; for (const k of ['customer_signature', 'staff_signature']) if (k in o) o[k] = o[k] ? '[signature]' : null; return o; };
+  const log = (entity, row, action, extra = '', changes = '', before = null) => {
+    let oldData = null; let newData = null;
+    if (action === 'insert') newData = strip(row);
+    else if (action === 'delete') oldData = strip(row);
+    else if (before) {
+      const a = strip(before); const b = strip(row); oldData = {}; newData = {};
+      for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) if (JSON.stringify(a[k] ?? null) !== JSON.stringify(b[k] ?? null)) { oldData[k] = a[k] ?? null; newData[k] = b[k] ?? null; }
+      if (!Object.keys(newData).length) return;
+    }
+    const me = db.profiles.find((x) => x.id === meId());
     const label = row.ref || (row.code && (row.full_name || row.name) ? `${row.code} ${row.full_name || row.name}` : '') || row.full_name || row.name
       || (row.plate_number ? `${row.plate_code} ${row.plate_number}` : '') || row.value || row.description || '';
-    db.activity_log.unshift({ id: db.seq.log++, at: new Date().toISOString(), actor: meId(), actor_name: meName(),
-      entity, entity_id: row.id, action, summary: (label + extra).slice(0, 200), changes: changes.slice(0, 1500) });
-    db.activity_log.length = Math.min(db.activity_log.length, 500);
+    db.activity_log.unshift({ id: db.seq.log++, at: new Date().toISOString(), actor: meId(), actor_name: meName(), actor_email: me?.email || '', actor_role: role,
+      entity, entity_id: row.id, action, summary: (label + extra).slice(0, 200), changes: changes.slice(0, 1500), old_data: oldData, new_data: newData });
+    db.activity_log.length = Math.min(db.activity_log.length, 1000);
   };
   const diff = (prev, next) => Object.keys(next).filter((k) => !['updated_at', 'customer_signature', 'staff_signature', 'photos'].includes(k)
     && JSON.stringify(prev[k] ?? null) !== JSON.stringify(next[k] ?? null))
@@ -722,7 +735,7 @@ export function createDemoBackend() {
       if (table === 'asset_balances') return canMe('assets', 'read') ? gl.assetBalances() : [];
       if (['journals', 'journal_lines', 'fiscal_periods'].includes(table)) return canMe('journals', 'read') ? structuredClone(db[table]) : [];
       if (table === 'profiles' && !canMe('profiles', 'read')) return db.profiles.filter((p) => p.id === meId());
-      if (table === 'activity_log') return canMe('activity', 'read') ? structuredClone(db.activity_log) : [];
+      if (table === 'activity_log') return superAdmin({ ...db.profiles.find((p) => p.id === meId()), role, active: true }) ? structuredClone(db.activity_log) : [];
       if (table === 'accounts' && role === 'staff') return structuredClone(db.accounts.filter((x) => ['cash', 'bank'].includes(x.subtype)));
       if (!['rental_events', 'vehicle_replacements', 'profiles'].includes(table) && !canMe(table, 'read')) return [];
       return structuredClone(db[table] || []);
@@ -797,7 +810,9 @@ export function createDemoBackend() {
         if (p.role === 'admin' && p.active && (n.role !== 'admin' || !n.active) && !db.profiles.some((x) => x.id !== id && x.role === 'admin' && x.active)) {
           throw new Error('At least one active admin is required');
         }
-        const ch = diff(p, n); Object.assign(p, patch); log('profiles', p, 'update', '', ch); save(); return p;
+        if ('is_super_admin' in patch) deny();   // only the SQL Editor sets it (private.guard_super_admin)
+        if (p.is_super_admin && (n.role !== 'admin' || !n.active)) throw new Error('The super admin must stay an active admin.');
+        const before = { ...p }; const ch = diff(p, n); Object.assign(p, patch); log('profiles', p, 'update', '', ch, before); save(); return p;
       }
       if (['inspections', 'rental_events', 'vehicle_replacements', 'journals', 'journal_lines', 'fiscal_periods', 'attachments'].includes(table)) deny();
       need(table, table === 'payments' ? 'edit' : 'write');
@@ -810,7 +825,7 @@ export function createDemoBackend() {
         beforeWrite(table, next, prev);
         Object.assign(prev, next);
         if (table === 'rentals') afterRental(prev, before);
-        log(table, prev, 'update', patch.status && patch.status !== before.status ? ` → ${patch.status}` : '', diff(before, prev)); save(); listener(table);
+        log(table, prev, 'update', patch.status && patch.status !== before.status ? ` → ${patch.status}` : '', diff(before, prev), before); save(); listener(table);
         return structuredClone(prev);
       });
     },
@@ -834,6 +849,7 @@ export function createDemoBackend() {
         }[table];
         if (used?.()) throw new Error('This record is used elsewhere (for example by a rental or payment), so it cannot be deleted.');
         if (table === 'profiles' && id === meId()) deny();
+        if (table === 'profiles' && row.is_super_admin) throw new Error('The super admin cannot be deleted.');
         if (table === 'rentals' && row.status === 'active') { const v = find('vehicles', row.vehicle_id); if (v?.status === 'rented') v.status = 'available'; }
         if (table === 'movements' && row.status === 'open') { const v = find('vehicles', row.vehicle_id); if (v?.status === row.kind) v.status = 'available'; }
         if (table === 'inspections') db.damages.forEach((d) => { if (d.inspection_id === id) d.inspection_id = null; });
