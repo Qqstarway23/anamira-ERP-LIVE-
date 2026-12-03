@@ -19,21 +19,13 @@ export interface Facts {
 const n = (v: Num) => Number(v ?? 0);
 export const aed = (v: Num) => 'AED ' + Math.round(n(v)).toLocaleString('en-US');
 
-// WhatsApp template parameters may not contain new lines, tabs or more than
-// four spaces in a row, so every value is flattened and cut to a safe length.
-export function param(text: string, max = 300): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  if (!flat) return '-';
-  return flat.length > max ? flat.slice(0, max - 1).trimEnd() + '…' : flat;
-}
-
 export function buildLines(f: Facts) {
   const action: string[] = [];
   const overdue = f.open_rentals.filter((r) => r.overdue);
-  for (const r of overdue.slice(0, 3)) {
+  for (const r of overdue.slice(0, 10)) {
     action.push(`${r.ref} ${r.car} (${r.customer}) ${n(r.days_overdue)}d overdue, owes ${aed(r.balance)}`);
   }
-  if (overdue.length > 3) action.push(`+${overdue.length - 3} more overdue`);
+  if (overdue.length > 10) action.push(`+${overdue.length - 10} more overdue`);
 
   const dueToday = f.open_rentals.filter((r) => r.status === 'active' && !r.overdue && r.end_at.slice(0, 10) === f.date);
   if (dueToday.length) action.push(`${dueToday.length} car(s) due back today`);
@@ -72,7 +64,7 @@ export function buildLines(f: Facts) {
   const fines = `${cnt(fineSum('new'))} new (${aed(amt(fineSum('new')))}), ${cnt(fineSum('charged'))} charged not invoiced (${aed(amt(fineSum('charged')))}), ${cnt(fineSum('unmatched'))} unmatched.`;
 
   return {
-    action: action.length ? action.join('; ') : 'Nothing urgent.',
+    action,
     fleet,
     cash,
     fines,
@@ -82,7 +74,7 @@ export function buildLines(f: Facts) {
 // The prompt for the one-line AI note. Only the summary numbers go to the AI.
 export function aiPrompt(f: Facts, lines: ReturnType<typeof buildLines>): string {
   return [
-    'You write one line for the owner of a small car rental company in Dubai, at the end of their daily WhatsApp report.',
+    'You write one line for the owner of a small car rental company in Dubai, at the end of their daily Telegram report.',
     'Point out the single most useful thing to act on or notice today, based only on the data below. If nothing stands out, say so briefly.',
     'Rules: one sentence, at most 160 characters, plain words, no line breaks, no emoji, no greeting. Never invent numbers.',
     '',
@@ -92,19 +84,22 @@ export function aiPrompt(f: Facts, lines: ReturnType<typeof buildLines>): string
   ].join('\n');
 }
 
-// The WhatsApp template body (create it in WhatsApp Manager exactly like this):
-//   Anamira daily report {{1}}
-//   Needs action: {{2}}
-//   Fleet: {{3}}
-//   Cash yesterday: {{4}}
-//   Fines and Salik: {{5}}
-//   AI note: {{6}}
-export function templateParams(f: Facts, lines: ReturnType<typeof buildLines>, note: string): string[] {
-  // Meta limits the whole body to 1,024 characters, so the parts are capped to stay under it.
-  return [param(f.date, 12), param(lines.action, 280), param(lines.fleet, 150), param(lines.cash, 150), param(lines.fines, 150), param(note, 160)];
-}
+// Telegram allows 4,096 characters per message; the report is cut well before that.
+export const TELEGRAM_LIMIT = 4096;
 
-export function previewText(params: string[]): string {
-  const [d, a, fl, c, fi, no] = params;
-  return `Anamira daily report ${d}\nNeeds action: ${a}\nFleet: ${fl}\nCash yesterday: ${c}\nFines and Salik: ${fi}\nAI note: ${no}`;
+export function formatReport(f: Facts, lines: ReturnType<typeof buildLines>, note: string): string {
+  const action = lines.action.length ? lines.action.map((a) => `• ${a}`).join('\n') : '• Nothing urgent.';
+  const text = [
+    `Anamira daily report, ${f.date}`,
+    '',
+    'Needs action',
+    action,
+    '',
+    `Fleet: ${lines.fleet}`,
+    `Cash yesterday: ${lines.cash}`,
+    `Fines and Salik: ${lines.fines}`,
+    '',
+    `AI note: ${note.replace(/\s+/g, ' ').trim() || '-'}`,
+  ].join('\n');
+  return text.length > TELEGRAM_LIMIT - 96 ? text.slice(0, TELEGRAM_LIMIT - 120) + '\n… (cut, open the ERP for the rest)' : text;
 }

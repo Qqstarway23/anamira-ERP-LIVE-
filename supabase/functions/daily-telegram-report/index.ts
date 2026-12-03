@@ -1,28 +1,25 @@
-// Anamira ERP: daily WhatsApp report (Supabase Edge Function).
+// Anamira ERP: daily Telegram report (Supabase Edge Function).
 //
 // Reads the ai_reports views as the read-only role ai_reader, writes a short
-// report, asks Claude for a one-line note, and sends it as a WhatsApp template
-// message through the WhatsApp Cloud API (Meta).
+// report, asks Claude for a one-line note, and sends it with a Telegram bot.
+// The bot only sends; it never reads or answers messages.
 //
 // Called once a day by pg_cron (see supabase/ai-report-schedule.sql).
-//   POST /functions/v1/daily-whatsapp-report            -> send
-//   POST /functions/v1/daily-whatsapp-report?dry=1      -> return the text, send nothing
+//   POST /functions/v1/daily-telegram-report            -> send
+//   POST /functions/v1/daily-telegram-report?dry=1      -> return the text, send nothing
 // Every call must carry the header  x-report-secret: <REPORT_SECRET>.
 //
 // Secrets (Edge Functions -> Secrets in the Supabase dashboard):
-//   REPORT_SECRET             long random string, also stored in Vault for the cron job
-//   WHATSAPP_TOKEN            permanent System User access token from Meta
-//   WHATSAPP_PHONE_NUMBER_ID  the sending number's Phone number ID
-//   WHATSAPP_TO               recipient numbers, digits only, comma separated (9715xxxxxxxx)
-//   WHATSAPP_TEMPLATE         optional, default anamira_daily_report
-//   WHATSAPP_TEMPLATE_LANG    optional, default en
-//   WHATSAPP_API_VERSION      optional, default v23.0
-//   ANTHROPIC_API_KEY         optional; without it the AI note is left out
+//   REPORT_SECRET        long random string, also stored in Vault for the cron job
+//   TELEGRAM_BOT_TOKEN   the token BotFather gives when you create the bot
+//   TELEGRAM_CHAT_IDS    who gets the report: chat IDs, comma separated
+//                        (a person's ID, or a group's ID, which starts with -)
+//   ANTHROPIC_API_KEY    optional; without it the AI note is left out
 // SUPABASE_DB_URL is provided by Supabase automatically.
 
 import postgres from 'npm:postgres@3.4.5';
 import Anthropic from 'npm:@anthropic-ai/sdk@1.16.0';
-import { aiPrompt, buildLines, type Facts, previewText, templateParams } from './report.ts';
+import { aiPrompt, buildLines, type Facts, formatReport } from './report.ts';
 
 const env = (k: string, d = '') => Deno.env.get(k) ?? d;
 
@@ -87,25 +84,16 @@ async function aiNote(prompt: string): Promise<string> {
   }
 }
 
-async function sendWhatsApp(to: string, params: string[]): Promise<{ to: string; ok: boolean; detail: string }> {
-  const url = `${env('WHATSAPP_API_BASE', 'https://graph.facebook.com')}/${env('WHATSAPP_API_VERSION', 'v23.0')}/${env('WHATSAPP_PHONE_NUMBER_ID')}/messages`;
-  const res = await fetch(url, {
+async function sendTelegram(chatId: string, text: string): Promise<{ chat: string; ok: boolean; detail: string }> {
+  const base = env('TELEGRAM_API_BASE', 'https://api.telegram.org');
+  const res = await fetch(`${base}/bot${env('TELEGRAM_BOT_TOKEN')}/sendMessage`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${env('WHATSAPP_TOKEN')}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      messaging_product: 'whatsapp',
-      to,
-      type: 'template',
-      template: {
-        name: env('WHATSAPP_TEMPLATE', 'anamira_daily_report'),
-        language: { code: env('WHATSAPP_TEMPLATE_LANG', 'en') },
-        components: [{ type: 'body', parameters: params.map((text) => ({ type: 'text', text })) }],
-      },
-    }),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
   });
   const body = await res.text();
-  // Keep only Meta's error message; never log the token.
-  return { to: to.slice(0, 5) + '…' + to.slice(-3), ok: res.ok, detail: res.ok ? 'sent' : body.slice(0, 300) };
+  // Keep only Telegram's error text; the token is in the URL and is never logged.
+  return { chat: chatId.slice(0, 3) + '…' + chatId.slice(-2), ok: res.ok, detail: res.ok ? 'sent' : body.slice(0, 300) };
 }
 
 Deno.serve(async (req) => {
@@ -118,16 +106,15 @@ Deno.serve(async (req) => {
     const facts = await readFacts(env('SUPABASE_DB_URL'));
     const lines = buildLines(facts);
     const note = await aiNote(aiPrompt(facts, lines));
-    const params = templateParams(facts, lines, note);
-    const text = previewText(params);
+    const text = formatReport(facts, lines, note);
     if (dry) return Response.json({ dry: true, text });
 
-    const recipients = env('WHATSAPP_TO').split(',').map((s) => s.replace(/\D/g, '')).filter(Boolean);
-    if (!recipients.length || !env('WHATSAPP_TOKEN') || !env('WHATSAPP_PHONE_NUMBER_ID')) {
-      return Response.json({ error: 'WhatsApp secrets missing', text }, { status: 500 });
+    const chats = env('TELEGRAM_CHAT_IDS').split(',').map((s) => s.trim()).filter((s) => /^-?\d+$/.test(s));
+    if (!chats.length || !env('TELEGRAM_BOT_TOKEN')) {
+      return Response.json({ error: 'Telegram secrets missing', text }, { status: 500 });
     }
     const results = [];
-    for (const to of recipients) results.push(await sendWhatsApp(to, params));
+    for (const chat of chats) results.push(await sendTelegram(chat, text));
     const ok = results.every((r) => r.ok);
     console.log('daily report', ok ? 'sent' : 'failed', JSON.stringify(results));
     return Response.json({ ok, results }, { status: ok ? 200 : 502 });

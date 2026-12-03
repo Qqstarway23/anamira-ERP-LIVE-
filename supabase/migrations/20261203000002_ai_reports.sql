@@ -1,7 +1,7 @@
 -- =====================================================================
 -- Anamira ERP: read-only role for AI reports  (v3.8)
 -- =====================================================================
--- Run once in the SQL Editor before turning on the daily WhatsApp report.
+-- Run once in the SQL Editor before turning on the daily Telegram report.
 --
 -- What it does
 --   * Creates a schema "ai_reports" holding 7 summary views.
@@ -16,7 +16,7 @@
 --     emails, addresses, staff records, the activity log and logins.
 --
 -- How to switch it off at any time
---   select cron.unschedule('anamira-daily-whatsapp');   -- stop the daily send
+--   select cron.unschedule('anamira-daily-telegram');   -- stop the daily send
 --   drop schema ai_reports cascade; drop role ai_reader; -- remove completely
 -- =====================================================================
 
