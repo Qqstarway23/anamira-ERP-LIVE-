@@ -154,13 +154,17 @@ export function paymentsPage(root) {
     },
     rowActions: (p) => html`${actBtn('receipt', p.id, 'printer', 'Print receipt')}${actBtn('files', p.id, 'file-text', 'Documents')}
       ${p.status !== 'cancelled' && ['payment', 'advance'].includes(p.kind) && !p.rental_id && S.can('allocations', 'write') ? actBtn('alloc', p.id, 'link-2', 'Allocate to invoices') : ''}
-      ${p.status !== 'cancelled' && S.can('payments', 'cancel') ? actBtn('cancel', p.id, 'ban', 'Cancel', 'danger') : ''}`,
+      ${p.status !== 'cancelled' && S.can('payments', 'cancel') ? actBtn('cancel', p.id, 'ban', 'Cancel', 'danger') : ''}
+      ${S.isSuperAdmin ? actBtn('paydel', p.id, 'trash-2', 'Delete payment (super admin)', 'danger') : ''}`,
   });
   const find = (id) => S.data.payments.find((p) => p.id === id);
   v.wire(root, {
     receipt: (id) => printReceipt(find(id)),
     files: (id) => openFiles('payments', id, find(id).ref),
     alloc: (id) => openAllocations('payment', find(id)),
+    paydel: (id) => askReason(`${t('Delete payment')} ${find(id).ref} · ${money(find(id).amount_base ?? find(id).amount)}`, t('Delete for good'), async (reason) => {
+      const out = await S.backend.rpc('delete_payment', { p_id: id, p_reason: reason }); toast(`${out.ref} ${t('deleted')}`); await reload('payments');
+    }),
     cancel: (id) => askReason(`${t('Cancel')} ${find(id).ref}`, t('Cancel payment'), async (reason) => {
       await S.backend.rpc('cancel_payment', { p_id: id, p_reason: reason }); toast(t('Saved')); await reload('payments');
     }),
@@ -183,7 +187,7 @@ export function invoicesPage(root) {
       const pend = S.data.fines.filter((f) => f.status === 'charged' && !f.invoice_id && f.customer_id).length;
       return html`<div class="kpis sm"><div class="kpi"><span>${t('Open')}</span><b>${money(open.reduce((a, i) => a + num(i.amount) + num(i.vat), 0))}</b><em>${open.length}</em></div>
         <div class="kpi"><span>${t('Outstanding')}</span><b class="${due > 0 ? 'neg' : ''}">${money(due)}</b></div>
-        <div class="kpi"><span>${t('Charged fines not invoiced')}</span><b>${pend}</b><em>${t('Invoice date limit')}: ${fmtDate(S.settings?.fines_invoice_from)}</em></div></div>`;
+        <button type="button" class="kpi clickable" data-act="pendfines" title="${t('Show the list')}"><span>${t('Charged fines not invoiced')}</span><b>${pend}</b><em>${t('Invoice date limit')}: ${fmtDate(S.settings?.fines_invoice_from)}</em><em class="go">${t('Show the list')} →</em></button></div>`;
     },
     rowActions: (i) => html`${actBtn('print', i.id, 'printer', 'Print')}${actBtn('files', i.id, 'file-text', 'Documents')}
       ${i.status === 'open' && num(S.data.invoice_balances.find((b) => b.invoice_id === i.id)?.outstanding) > 0 && S.can('payments', 'write') ? actBtn('receive', i.id, 'hand-coins', 'Receive payment') : ''}
@@ -208,10 +212,55 @@ export function invoicesPage(root) {
       try { await S.backend.update('invoices', id, { status: 'void' }); toast(t('Saved')); await reload('invoices'); } catch (e) { toast(e.message, 'err'); }
     },
     invfines: async () => {
-      try { const n = await S.backend.rpc('invoice_fines'); toast(`${n} ${t('invoices created')}`); await reload('invoices'); } catch (e) { toast(e.message, 'err'); }
+      try {
+        const n = await S.backend.rpc('invoice_fines'); toast(`${n} ${t('invoices created')}`); await reload('invoices');
+        if (!n && pendingFines().length) openPendingFines();   // nothing invoiced: show why (usually the date limit)
+      } catch (e) { toast(e.message, 'err'); }
     },
+    pendfines: () => openPendingFines(),
   });
   const draw = () => v.render(root); draw(); return draw;
+}
+
+// "Charged fines not invoiced": the list behind the tile, with a way to invoice the ones picked.
+// "Invoice charged fines" skips fines before the invoice date limit in Settings; picking them here invoices them anyway.
+const pendingFines = () => S.data.fines.filter((f) => f.status === 'charged' && !f.invoice_id && f.customer_id)
+  .sort((a, b) => String(a.occurred_at).localeCompare(String(b.occurred_at)));
+export function openPendingFines() {
+  const x = lookups(S.data); const list = pendingFines();
+  const since = S.settings?.fines_invoice_from ? new Date(`${S.settings.fines_invoice_from}T00:00:00+04:00`) : null;
+  const old = (f) => since && new Date(f.occurred_at) < since;
+  const canInv = S.can('invoices', 'write');
+  const nOld = list.filter(old).length;
+  const w = openModal({
+    title: html`${icon('file-check')} ${t('Charged fines not invoiced')} · ${list.length}`, wide: true,
+    body: list.length ? html`
+      ${nOld ? html`<p class="form-msg">${icon('info')} ${nOld} ${t('of these are before the invoice date limit')} (${fmtDate(S.settings?.fines_invoice_from)}), ${t('so "Invoice charged fines" skips them. Tick them here and press "Invoice selected" to invoice them anyway.')}</p>` : ''}
+      ${table(list, [
+        ...(canInv ? [{ label: '', cell: (f) => html`<input type="checkbox" data-pick value="${f.id}" checked aria-label="${t('Select')}">` }] : []),
+        { label: 'Date', cell: (f) => html`${fmtDateTime(f.occurred_at)}${old(f) ? html`<small class="neg block">${t('Before the date limit')}</small>` : ''}` },
+        { label: 'Kind', cell: (f) => t(f.kind) },
+        { label: 'Reference', cell: (f) => html`<span class="mono">${f.reference || '—'}</span>` },
+        { label: 'Car', cell: (f) => plate(x.vehicles[f.vehicle_id]) || `${f.plate_code || ''} ${f.plate_number || ''}`.trim() },
+        { label: 'Customer', cell: (f) => x.customers[f.customer_id]?.full_name || '—' },
+        { label: 'Agreement', cell: (f) => (f.rental_id ? html`<a class="mono" href="#/rentals?open=${f.rental_id}">${x.rentals[f.rental_id]?.ref || '—'}</a>` : '—') },
+        { label: 'Amount', cell: (f) => money(num(f.amount)), cls: 'num' },
+        { label: 'Admin fee', cell: (f) => money(num(f.admin_fee)), cls: 'num' },
+      ], { rowAttr: () => 'class="fine-pick"' })}
+      <div class="form-actions"><a class="btn ghost" href="#/fines?preset=notinv" data-close>${icon('list')} ${t('Open in Fines & Salik')}</a>
+        ${canInv ? html`<button class="btn primary" data-invsel>${icon('file-check')} ${t('Invoice selected')}</button>` : ''}</div>`
+      : empty('No charged fines are waiting for an invoice', 'circle-check'),
+  });
+  w.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-invsel]'); if (!b) return;
+    const ids = [...w.querySelectorAll('[data-pick]:checked')].map((c) => c.value);
+    if (!ids.length) { toast(t('Pick at least one fine'), 'err'); return; }
+    b.disabled = true;
+    try {
+      const n = await S.backend.rpc('invoice_selected_fines', { p_ids: ids });
+      toast(`${n} ${t('invoices created')}`); closeModal(); await reload('invoices', 'fines');
+    } catch (ex) { toast(ex.message, 'err'); b.disabled = false; }
+  });
 }
 
 // A new bill can also register a new supplier in the same form (same fields as Setup → Suppliers → New).

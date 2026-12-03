@@ -345,7 +345,8 @@ function detail(r) {
     <h3 class="sub">${icon('wallet')} ${t('Payments')}</h3>
     ${table(pays, [
       { label: 'Reference', cell: (p) => html`<span class="mono">${p.ref}</span>` }, { label: 'Date', cell: (p) => fmtDateTime(p.paid_at) },
-      { label: 'Kind', cell: (p) => badge(p.kind) }, { label: 'Method', cell: (p) => t(p.method) }, { label: 'Amount', cell: (p) => html`<span class="${p.status === 'cancelled' ? 'strike' : ''}">${money(p.amount_base ?? p.amount)}</span>${p.status === 'cancelled' ? badge('cancelled') : ''}`, cls: 'num' }])}
+      { label: 'Kind', cell: (p) => badge(p.kind) }, { label: 'Method', cell: (p) => t(p.method) }, { label: 'Amount', cell: (p) => html`<span class="${p.status === 'cancelled' ? 'strike' : ''}">${money(p.amount_base ?? p.amount)}</span>${p.status === 'cancelled' ? badge('cancelled') : ''}`, cls: 'num' }],
+      S.isSuperAdmin ? { actions: (p) => html`<button class="icon-btn danger" data-paydel="${p.id}" title="${t('Delete payment (super admin)')}" aria-label="${t('Delete payment (super admin)')}">${icon('trash-2')}</button>` } : {})}
     ${fines.length ? html`<h3 class="sub">${icon('siren')} ${t('Fines & Salik')}</h3>${table(fines, [
       { label: 'Occurred', cell: (f) => fmtDateTime(f.occurred_at) }, { label: 'Kind', cell: (f) => t(f.kind) },
       { label: 'Amount', cell: (f) => money(+f.amount + +f.admin_fee), cls: 'num' }, { label: 'Status', cell: (f) => badge(f.status) }])}` : ''}
@@ -363,6 +364,27 @@ function detail(r) {
     <div class="form-actions wrap">${actionButtons(r, true)}</div>`,
   });
   wire(w, true);
+  w.addEventListener('click', (e) => { const b = e.target.closest('[data-paydel]'); if (b) deletePayment(r, b.dataset.paydel); });
+}
+
+// Super admin only (public.delete_payment checks it again): remove a payment entered twice. Its journal entry is reversed.
+function deletePayment(r, id) {
+  const p = S.data.payments.find((x) => x.id === id); if (!p) return;
+  const same = S.data.payments.filter((x) => x.rental_id === r.id && x.id !== id && x.kind === p.kind && num(x.amount) === num(p.amount) && x.status !== 'cancelled').length;
+  formModal({
+    title: html`${icon('trash-2')} ${t('Delete payment')} · ${p.ref}`, wide: false, submitText: t('Delete for good'),
+    fields: [{ key: 'reason', label: 'Reason', type: 'textarea', req: true, max: 300, span: 2 }],
+    row: { reason: same ? t('Entered twice') : '' },
+    extra: html`<div class="delete-scope"><p><b>${p.ref}</b> · ${t(p.kind)} · ${t(p.method)} · <b>${money(p.amount_base ?? p.amount)}</b> · ${fmtDateTime(p.paid_at)}</p>
+      ${same ? html`<p class="muted small">${icon('info')} ${same} ${t('other payment(s) on this agreement have the same kind and amount.')}</p>` : ''}
+      <p class="muted small">${t('The payment is removed and its journal entry reversed, so the books stay balanced. The activity log keeps a copy with the reason.')}</p></div>`,
+    onMount: (w) => { const b = w.querySelector('button[type=submit]'); b?.classList.replace('primary', 'danger'); const sc = w.querySelector('.delete-scope'); const g = w.querySelector('.grid-form'); if (sc && g) g.before(sc); },
+    onSubmit: async (v) => {
+      const out = await S.backend.rpc('delete_payment', { p_id: id, p_reason: v.reason });
+      toast(`${out.ref} ${t('deleted')}`); await reload('payments');
+      setTimeout(() => detail(S.data.rentals.find((x) => x.id === r.id) || r), 0);
+    },
+  });
 }
 
 function actionButtons(r, big = false) {

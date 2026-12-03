@@ -21,7 +21,7 @@ export const S = {
   backend: null,
   me: null,
   settings: null,
-  data: Object.fromEntries(TABLES.map((t) => [t, []])),
+  data: { ...Object.fromEntries(TABLES.map((t) => [t, []])), removed_customers: [] },
   get role() { return this.me?.active ? this.me.role : null; },
   get isSuperAdmin() { return superAdmin(this.me); },
   can(table, action) {
@@ -34,6 +34,12 @@ export const S = {
 // Tables whose key is not "id": rows get an id copy so the generic list can edit them.
 const PK = { gl_mappings: 'key', currencies: 'code', fiscal_periods: 'month' };
 const withId = (t, rows) => (PK[t] ? (rows || []).map((r) => ({ ...r, id: r[PK[t]] })) : rows || []);
+// Customers deleted by the super admin (v3.7) are kept apart: hidden from every list and picker,
+// but their names still show on old journal lines.
+function put(t, rows) {
+  if (t === 'customers') { S.data.customers = rows.filter((c) => !c.deleted_at); S.data.removed_customers = rows.filter((c) => c.deleted_at); return; }
+  S.data[t] = rows;
+}
 const VIEWS = { rental_balances: null, profiles: null, bill_balances: 'bills', invoice_balances: 'invoices', asset_balances: 'assets' };
 const readable = (t) => (t in VIEWS ? !VIEWS[t] || S.can(VIEWS[t], 'read') : S.can(t, 'read'));
 
@@ -44,7 +50,7 @@ const emit = () => listeners.forEach((fn) => fn());
 export async function loadAll() {
   const results = await Promise.all(TABLES.map((t) =>
     (!readable(t) ? Promise.resolve([]) : S.backend.list(t)).catch((e) => { console.warn(t, e); return []; })));
-  TABLES.forEach((t, i) => { S.data[t] = withId(t, results[i]); });
+  TABLES.forEach((t, i) => put(t, withId(t, results[i])));
   S.settings = (await S.backend.settings()) || { currency: 'AED', vat_rate: 5, company_name: 'Anamira Car Rental' };
   S.data.settings = S.settings;
   setCurrency(S.settings.currency);
@@ -55,7 +61,7 @@ export async function reload(...tables) {
   const all = new Set(tables.flatMap((t) => [t, ...(DEPENDS[t] || [])]).filter((t) => TABLES.includes(t)));
   await Promise.all([...all].map(async (t) => {
     if (!readable(t)) return;
-    try { S.data[t] = withId(t, await S.backend.list(t)); } catch (e) { console.warn(t, e); }
+    try { put(t, withId(t, await S.backend.list(t))); } catch (e) { console.warn(t, e); }
   }));
   emit();
 }

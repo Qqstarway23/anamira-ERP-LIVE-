@@ -413,3 +413,11 @@ tr.row-warn > td:first-child { box-shadow: inset 3px 0 0 var(--red); }
 .check-list p { margin: .25rem 0 0; }
 @media (prefers-reduced-motion: reduce) { .warn-glow, .num-warn { animation: none; } .warn-glow { box-shadow: 0 0 0 2px rgba(214, 40, 58, .35); } }
 .quote .settle b { font-size: 1.25rem; color: var(--brand); }
+/* v3.7: super admin delete preview, fines-to-invoice list */
+.delete-scope { margin: .5rem 0 1rem; display: flex; flex-direction: column; gap: .6rem; }
+.delete-scope .tbl td { padding: .35rem .5rem; } .delete-scope .tbl td:first-child { color: var(--muted); width: 55%; }
+.delete-scope .tbl td.mono { word-break: break-word; }
+.kpi.clickable { cursor: pointer; text-align: start; font: inherit; color: inherit; }
+.kpi.clickable:hover, .kpi.clickable:focus-visible { border-color: var(--brand); outline: none; box-shadow: 0 0 0 3px var(--brand-soft), var(--shadow); }
+.kpi.clickable em.go { color: var(--brand); font-weight: 700; }
+.fine-pick td:first-child { width: 2rem; }

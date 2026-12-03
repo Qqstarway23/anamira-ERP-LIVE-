@@ -48,7 +48,7 @@ const partyOptions = () => [
   ...S.data.employees.map((e) => [`employee:${e.id}`, `${t('Employee')} · ${e.code} ${e.full_name}`]),
 ];
 const partyOf = (l) => (l.customer_id ? `customer:${l.customer_id}` : l.supplier_id ? `supplier:${l.supplier_id}` : l.employee_id ? `employee:${l.employee_id}` : '');
-const partyName = (l) => (l.customer_id ? S.data.customers.find((c) => c.id === l.customer_id)?.full_name : l.supplier_id ? S.data.suppliers.find((s) => s.id === l.supplier_id)?.name
+const partyName = (l) => (l.customer_id ? [...S.data.customers, ...(S.data.removed_customers || [])].find((c) => c.id === l.customer_id)?.full_name : l.supplier_id ? S.data.suppliers.find((s) => s.id === l.supplier_id)?.name
   : l.employee_id ? S.data.employees.find((e) => e.id === l.employee_id)?.full_name : '') || '';
 
 // Line editor: account, memo, party, branch, debit, credit. Totals and the difference update as you type.
