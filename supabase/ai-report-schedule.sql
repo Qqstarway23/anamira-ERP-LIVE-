@@ -5,7 +5,8 @@
 --   1. migrations/20261203000002_ai_reports.sql has been run,
 --   2. the Edge Function "daily-whatsapp-report" is deployed with
 --      "Enforce JWT verification" OFF and all its secrets set,
---   3. a test send (see supabase/README.md) reached your WhatsApp.
+--   3. the test send in Step A below reached your WhatsApp.
+-- Run the two vault lines first, then Step A, then Step B.
 -- Needs the pg_cron and pg_net extensions (Database -> Extensions).
 --
 -- Replace PASTE-THE-SAME-REPORT_SECRET with the value you saved as the
@@ -14,6 +15,16 @@
 select vault.create_secret('https://yloxwfmgaiyednlepvvv.supabase.co', 'anamira_project_url');
 select vault.create_secret('PASTE-THE-SAME-REPORT_SECRET', 'anamira_report_secret');
 
+-- ---- Step A: one test send right now (run alone, then check your WhatsApp) ----
+-- select net.http_post(
+--   url     := (select decrypted_secret from vault.decrypted_secrets where name = 'anamira_project_url')
+--              || '/functions/v1/daily-whatsapp-report',
+--   headers := jsonb_build_object('Content-Type', 'application/json',
+--                'x-report-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'anamira_report_secret')),
+--   body    := '{}'::jsonb, timeout_milliseconds := 60000);
+-- A few seconds later, the answer:  select status_code, content from net._http_response order by created desc limit 1;
+
+-- ---- Step B: the daily schedule ----
 -- 04:00 UTC = 08:00 Dubai (no daylight saving in the UAE).
 select cron.schedule('anamira-daily-whatsapp', '0 4 * * *', $job$
   select net.http_post(
