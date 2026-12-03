@@ -2,7 +2,7 @@
 import { html, icon, money, fmtDate, fmtDateTime, plate, num, round2, payBase, vchBase, todayISO } from '../util.js';
 import { t } from '../i18n.js';
 import { actBtn, confirmBox, toast, openModal, closeModal, formModal, table, empty, badge } from '../ui.js';
-import { lookups, nameOf } from '../schema.js';
+import { lookups, nameOf, RESOURCES } from '../schema.js';
 import { recordsView } from './records.js';
 import { printDoc, amountInWords } from './doc.js';
 import { S, reload } from '../store.js';
@@ -214,9 +214,51 @@ export function invoicesPage(root) {
   const draw = () => v.render(root); draw(); return draw;
 }
 
+// A new bill can also register a new supplier in the same form (same fields as Setup → Suppliers → New).
+const NS = 'ns_';
+const supVals = (v) => Object.fromEntries(Object.entries(v).filter(([k]) => k.startsWith(NS)).map(([k, x]) => [k.slice(NS.length), x]));
+export function billSupplierForm() {
+  let created = null; // after a failed save the same supplier is updated, not created twice
+  const canNew = () => S.can('suppliers', 'write');
+  return {
+    formFields: (fields, row) => {
+      if (row || !canNew()) return fields;
+      const isNew = (v) => v.sup_mode === 'new';
+      const supFields = RESOURCES.suppliers.fields.filter((f) => ['name', 'category', 'phone', 'email', 'trn'].includes(f.key))
+        .map((f) => ({ ...f, key: NS + f.key, label: { name: 'New supplier name', category: 'Supplier type' }[f.key] || f.label, show: (v) => isNew(v) }));
+      const noneYet = !S.data.suppliers.some((s) => s.active !== false);
+      return fields.flatMap((f) => (f.key !== 'supplier_id' ? [f] : [
+        { key: 'sup_mode', label: 'Supplier', type: 'select', req: true, def: noneYet ? 'new' : 'existing',
+          options: [['existing', t('Existing supplier')], ['new', t('New supplier')]] },
+        { ...f, label: 'Existing supplier', show: (v) => !isNew(v) },
+        ...supFields,
+      ]));
+    },
+    beforeSave: async (vals, row) => {
+      const out = { ...vals };
+      if (!row && out.sup_mode === 'new') {
+        const name = String(out[NS + 'name'] || '').trim();
+        if (!name) throw new Error(t('Type the new supplier\'s name.'));
+        const dup = S.data.suppliers.find((s) => s.id !== created?.id && s.name.trim().toLowerCase() === name.toLowerCase());
+        if (dup) throw new Error(`${t('A supplier with this name already exists')}: ${dup.code} · ${dup.name}. ${t('Pick it under Existing supplier.')}`);
+        const sup = RESOURCES.suppliers.fromForm({ ...supVals(out), name, active: true });
+        created = created ? await S.backend.update('suppliers', created.id, sup) : await S.backend.insert('suppliers', sup);
+        out.supplier_id = created.id;
+        await reload('suppliers');
+      }
+      for (const k of Object.keys(out)) if (k === 'sup_mode' || k.startsWith(NS)) delete out[k];
+      return out;
+    },
+    reset: () => { created = null; },
+  };
+}
+
 export function billsPage(root) {
   const bal = (id) => S.data.bill_balances.find((x) => x.bill_id === id);
+  const sf = billSupplierForm();
   const v = recordsView('bills', {
+    formFields: (f, row) => { if (!row) sf.reset(); return sf.formFields(f, row); },
+    beforeSave: sf.beforeSave,
     presets: { unpaid: { label: 'Not fully paid', fn: (b) => b.status === 'open' && num(bal(b.id)?.outstanding) > 0 } },
     beforeTable: (list) => {
       const open = list.filter((b) => b.status === 'open');

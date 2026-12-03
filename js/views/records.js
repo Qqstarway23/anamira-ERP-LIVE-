@@ -8,9 +8,10 @@ import { exportCsv } from './doc.js';
 import { flagsFor, warnCell } from './checks.js';
 
 // opts: headerExtra, rowActions, beforeTable, viewToggle, presets {key: {label, fn}}, initial {filter, extra, preset, q},
-//       formExtra(row), onFormMount(w, row), afterSave(saved, isNew), title
+//       formExtra(row), onFormMount(w, row), afterSave(saved, isNew), title,
+//       formFields(fields, row) → fields shown in the form, beforeSave(vals, row) → async, returns the values to save
 export function recordsView(name, opts = {}) {
-  const { headerExtra, rowActions, beforeTable, viewToggle, presets = {}, initial = {}, formExtra, onFormMount, afterSave } = opts;
+  const { headerExtra, rowActions, beforeTable, viewToggle, presets = {}, initial = {}, formExtra, onFormMount, afterSave, formFields, beforeSave } = opts;
   const R = RESOURCES[name];
   const state = { q: initial.q || '', filter: initial.filter || '', extra: initial.extra || '', preset: initial.preset || '' };
   // Number checks: rows that look entered twice or do not add up get a glowing reminder and a "Needs a look" chip.
@@ -30,13 +31,15 @@ export function recordsView(name, opts = {}) {
 
   function openForm(row, prefill = {}) {
     const isNew = !row;
-    const fields = (!isNew && R.editFields) ? R.editFields(row) : R.fields;
+    const base = (!isNew && R.editFields) ? R.editFields(row) : R.fields;
+    const fields = formFields ? formFields(base, row) : base;
     const start = isNew ? prefill : (R.toForm ? R.toForm(row) : row);
     formModal({
       title: isNew ? `${t('New')} · ${t(R.title)}` : `${t('Edit')} · ${t(R.title)}`,
       fields, row: start, data: S.data, extra: formExtra?.(row) || '',
       onMount: (w) => { R.onFormMount?.(w, row); onFormMount?.(w, row); },
-      onSubmit: async (vals) => {
+      onSubmit: async (input) => {
+        const vals = beforeSave ? await beforeSave(input, row) : input;
         const out = R.fromForm ? R.fromForm(vals, row) : vals;
         const saved = isNew ? await S.backend.insert(name, out) : await S.backend.update(name, row.id, out);
         toast(t('Saved')); await reload(name);

@@ -33,3 +33,9 @@ Deployed to the `anamira-car-rental` Supabase project by the Supabase GitHub int
 - **Super admin** = `profiles.is_super_admin` (check: only an active admin). The app cannot write the column; `profiles_super_guard` stops anyone signed in from changing the flag, or from demoting, deactivating or deleting the super admin. The migration appoints the oldest active admin when there is none. To pick someone else, in the SQL Editor: `update public.profiles set is_super_admin = (lower(email) = lower('their@email'));`
 - **Coverage.** `private.write_log()` records actor (id, name, email, role), table, record id, action, a summary, `old_data` / `new_data` (whole record on insert / delete, changed fields only on update; signatures become `[signature]`; updates that change nothing but `updated_at` are skipped). Every public table has the trigger except `activity_log`, `rental_events` and document-made `journals`; `journal_lines` are logged for manual entries only. No signed-in user = `system`.
 - **Read:** `activity_read` policy = `private.is_super_admin()` only. **Write:** nobody; `activity_log_locked` refuses update / delete / truncate even for the owner.
+
+## Balance check (v3.6, `checks/accounting-balance-check.sql`)
+
+- Read-only: one `with … select` that changes nothing. Paste it into the SQL Editor; results are sorted PROBLEM, CHECK, OK, INFO.
+- Supplier and customer checks rebuild each party's balance from the documents with the same rules as `private.gl_post_*` and `private.gl_voucher_counter`, and compare it with the payables / receivables lines tagged with that party. A difference where a manual journal entry touches the party is CHECK, otherwise PROBLEM.
+- `tests/10_balance_check.sql` runs it on the test data (no problems), then breaks data with triggers off and expects every check to find it.
