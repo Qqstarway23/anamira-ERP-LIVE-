@@ -154,13 +154,17 @@ export function paymentsPage(root) {
     },
     rowActions: (p) => html`${actBtn('receipt', p.id, 'printer', 'Print receipt')}${actBtn('files', p.id, 'file-text', 'Documents')}
       ${p.status !== 'cancelled' && ['payment', 'advance'].includes(p.kind) && !p.rental_id && S.can('allocations', 'write') ? actBtn('alloc', p.id, 'link-2', 'Allocate to invoices') : ''}
-      ${p.status !== 'cancelled' && S.can('payments', 'cancel') ? actBtn('cancel', p.id, 'ban', 'Cancel', 'danger') : ''}`,
+      ${p.status !== 'cancelled' && S.can('payments', 'cancel') ? actBtn('cancel', p.id, 'ban', 'Cancel', 'danger') : ''}
+      ${S.isSuperAdmin ? actBtn('paydel', p.id, 'trash-2', 'Delete payment (super admin)', 'danger') : ''}`,
   });
   const find = (id) => S.data.payments.find((p) => p.id === id);
   v.wire(root, {
     receipt: (id) => printReceipt(find(id)),
     files: (id) => openFiles('payments', id, find(id).ref),
     alloc: (id) => openAllocations('payment', find(id)),
+    paydel: (id) => askReason(`${t('Delete payment')} ${find(id).ref} · ${money(find(id).amount_base ?? find(id).amount)}`, t('Delete for good'), async (reason) => {
+      const out = await S.backend.rpc('delete_payment', { p_id: id, p_reason: reason }); toast(`${out.ref} ${t('deleted')}`); await reload('payments');
+    }),
     cancel: (id) => askReason(`${t('Cancel')} ${find(id).ref}`, t('Cancel payment'), async (reason) => {
       await S.backend.rpc('cancel_payment', { p_id: id, p_reason: reason }); toast(t('Saved')); await reload('payments');
     }),

@@ -933,6 +933,15 @@ export function createDemoBackend() {
         else if (name === 'invoice_fines') { need('invoices', 'write'); out = invoicePending(null); }
         else if (name === 'invoice_selected_fines') { out = invoiceSelected(args.p_ids); save(); listener('invoices'); return out; }
         else if (name === 'delete_customer_preview') { needSuper(); return customerScope(args.p_id); }
+        else if (name === 'delete_payment') {
+          if (!superAdmin(find('profiles', meId()))) throw new Error('Only the super admin can delete a payment');
+          const p = find('payments', args.p_id); if (!p) throw new Error('Payment not found');
+          const why = String(args.p_reason || '').trim().slice(0, 300); if (why.length < 3) throw new Error('Say why this payment is being deleted');
+          p.note = `${p.note || ''} [Deleted by super admin: ${why}]`.trim();
+          const al = db.allocations.filter((a) => a.payment_id === p.id).length; db.allocations = db.allocations.filter((a) => a.payment_id !== p.id);
+          db.payments = db.payments.filter((x) => x !== p); log('payments', p, 'delete');
+          out = { ref: p.ref, amount: p.amount_base ?? p.amount, kind: p.kind, allocations: al }; save(); listener('payments'); return out;
+        }
         else if (name === 'delete_customer') { out = deleteCustomer(args); save(); listener('customers'); return out; }
         else if (name === 'reconcile_fines') {
           need('fines', 'write');

@@ -11,6 +11,8 @@
 --     everywhere and no new agreement, payment or invoice can use it. Journal lines keep pointing at it.
 --   * Refused while a car is out on one of its agreements, or while a manual journal entry still names it.
 --   * Every row change is written to the activity log by the v3.4 triggers; the reason is on the customer row.
+--   * public.delete_payment(id, reason): super admin only. Deletes one payment, deposit or refund entered twice
+--     (and its allocations); its journal entry is reversed and the reason is logged.
 --   * public.invoice_selected_fines(ids): invoice the fines picked in the "Charged fines not invoiced" list,
 --     including ones before the invoice date limit in Settings.
 -- Safe to run more than once.
@@ -148,6 +150,23 @@ begin
                             'payments', n_p, 'allocations', n_al, 'fines', n_f);
 end $$;
 
+-- ───────────────────────── delete one payment entered by mistake ─────────────────────────
+create or replace function public.delete_payment(p_id uuid, p_reason text) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare p public.payments; why text := left(trim(coalesce(p_reason, '')), 300); n_al int;
+begin
+  if not private.is_super_admin() then raise exception 'Only the super admin can delete a payment'; end if;
+  select * into p from public.payments where id = p_id for update;
+  if p.id is null then raise exception 'Payment not found'; end if;
+  if length(why) < 3 then raise exception 'Say why this payment is being deleted'; end if;
+  -- the reason goes into the activity log with the record (the note is not part of the posting)
+  update public.payments set note = left(trim(coalesce(p.note, '') || ' [Deleted by super admin: ' || why || ']'), 1000) where id = p_id;
+  delete from public.allocations where payment_id = p_id;
+  get diagnostics n_al = row_count;
+  delete from public.payments where id = p_id;   -- gl_doc_after reverses its journal entry
+  return jsonb_build_object('ref', p.ref, 'amount', p.amount_base, 'kind', p.kind, 'allocations', n_al);
+end $$;
+
 -- ───────────────────────── invoice the fines picked from the list ─────────────────────────
 create or replace function public.invoice_selected_fines(p_ids uuid[]) returns int
 language plpgsql security definer set search_path = '' as $$
@@ -180,5 +199,7 @@ begin
 end $$;
 
 revoke all on function private.customers_delete_guard(), private.no_deleted_customer(), private.customer_delete_scope(uuid) from public, anon, authenticated;
-revoke all on function public.delete_customer_preview(uuid), public.delete_customer(uuid, text, text), public.invoice_selected_fines(uuid[]) from public, anon;
-grant execute on function public.delete_customer_preview(uuid), public.delete_customer(uuid, text, text), public.invoice_selected_fines(uuid[]) to authenticated;
+revoke all on function public.delete_customer_preview(uuid), public.delete_customer(uuid, text, text), public.delete_payment(uuid, text),
+  public.invoice_selected_fines(uuid[]) from public, anon;
+grant execute on function public.delete_customer_preview(uuid), public.delete_customer(uuid, text, text), public.delete_payment(uuid, text),
+  public.invoice_selected_fines(uuid[]) to authenticated;

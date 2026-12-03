@@ -191,4 +191,37 @@ reset role;
 do $$ begin
   if pg_temp.tb() <> 0 then raise exception 'FAIL books unbalanced at the end'; end if;
 end $$;
+
+-- 7. delete one payment entered three times: only the super admin, reversed, logged, balance back
+do $$ declare cid uuid; v uuid; rid uuid; begin
+  insert into public.customers (full_name) values ('Triple Payer') returning id into cid;
+  select id into v from public.vehicles where status = 'available' order by plate_number limit 1;
+  insert into public.rentals (customer_id, vehicle_id, start_at, end_at, daily_rate, status, odometer_out)
+    values (cid, v, now() - interval '1 day', now() + interval '3 days', 500, 'active', 1) returning id into rid;
+  insert into t_ids values ('r3', rid);
+  insert into public.payments (rental_id, customer_id, kind, method, amount) values (rid, cid, 'payment', 'cash', 2000), (rid, cid, 'payment', 'cash', 2000), (rid, cid, 'payment', 'cash', 2000);
+end $$;
+do $$ declare e text; pid uuid := (select id from public.payments where rental_id = (select id from t_ids where k='r3') order by ref limit 1); begin
+  foreach e in array array['admin2@x.test','manager@x.test','acct@x.test','agent@x.test','staff@x.test'] loop
+    perform pg_temp.as_user(e); set local role authenticated;
+    begin perform public.delete_payment(pid, 'duplicate'); raise exception 'FAIL % deletes a payment', e;
+    exception when raise_exception then if sqlerrm not like '%Only the super admin%' then raise; end if; end;
+    reset role;
+  end loop;
+end $$;
+select pg_temp.as_user('admin@x.test'); set role authenticated;
+do $$ declare rid uuid := (select id from t_ids where k='r3'); p1 uuid; p2 uuid; j uuid; out jsonb; begin
+  select id into p1 from public.payments where rental_id = rid order by ref limit 1;
+  select id into p2 from public.payments where rental_id = rid order by ref offset 1 limit 1;
+  begin perform public.delete_payment(p1, ''); raise exception 'FAIL no reason'; exception when raise_exception then if sqlerrm not like '%Say why%' then raise; end if; end;
+  j := (select id from public.journals where source_type = 'payment' and source_id = p1::text and status = 'posted' and reversal_of is null);
+  out := public.delete_payment(p1, 'Entered three times');
+  perform public.delete_payment(p2, 'Entered three times');
+  if (select count(*) from public.payments where rental_id = rid) <> 1 then raise exception 'FAIL payments left'; end if;
+  if (select status from public.journals where id = j) <> 'reversed' then raise exception 'FAIL payment entry not reversed'; end if;
+  if (select paid from public.rental_balances where rental_id = rid) <> 2000 then raise exception 'FAIL balance %', (select paid from public.rental_balances where rental_id = rid); end if;
+  if not exists (select 1 from public.activity_log where entity = 'payments' and entity_id = p1::text and action = 'delete' and old_data::text like '%Entered three times%') then raise exception 'FAIL payment delete not logged'; end if;
+end $$;
+reset role;
+do $$ begin if pg_temp.tb() <> 0 then raise exception 'FAIL books unbalanced after payment delete'; end if; end $$;
 select 'super admin delete ok' as result;
