@@ -122,7 +122,15 @@ psql -d <db> -f supabase/tests/03_crs_modules.sql    # prints CRS TESTS PASSED
 psql -d <db> -f supabase/tests/04_staff_accountant.sql  # prints STAFF / ACCOUNTANT TESTS PASSED
 psql -d <db> -f supabase/tests/05_accounting.sql     # prints ACCOUNTING TESTS PASSED
 psql -d <db> -f supabase/tests/06_team_access.sql    # prints TEAM ACCESS TESTS PASSED
+(cd supabase && psql -d <db> -f tests/10_balance_check.sql)   # prints balance check ok
 ```
+
+## Checking the books (v3.6)
+
+`supabase/checks/accounting-balance-check.sql` is a read-only query for the Supabase SQL Editor. It lists, problems first:
+unbalanced entries, a trial balance that does not balance, broken reversals, documents posted twice or whose entry no
+longer matches the document, totals that do not add up, supplier and customer balances that differ from the payables /
+receivables accounts, and posting accounts of the wrong kind. Each check that finds nothing shows one "OK" row.
 
 ## v1
 

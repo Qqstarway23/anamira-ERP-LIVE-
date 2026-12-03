@@ -35,6 +35,19 @@ export function depositHeld(customerId, d, asOf) {
     .reduce((a, p) => a + (p.kind === 'deposit' ? payBase(p) : p.kind === 'deposit_return' ? -payBase(p) : 0), 0));
 }
 
+// Does a voucher move the party's account in the books? Same rule as private.gl_voucher_counter(): a voucher with an
+// account picked on it posts there; otherwise its purpose decides. Vouchers that post elsewhere (rent, salary,
+// expenses paid to a supplier or employee…) are company costs: they are listed as memo lines and leave the balance alone,
+// so the statement agrees with the payables / employee receivables account of the general ledger.
+const mapped = (d, key) => (d.gl_mappings || []).find((m) => m.key === key)?.account_id || null;
+export function voucherHitsParty(v, d) {
+  const key = v.party_type === 'supplier' ? 'ap' : v.party_type === 'employee' ? 'emp_receivable' : null;
+  if (!key) return false;
+  if (v.account_id) { const a = mapped(d, key); return !!a && v.account_id === a; }
+  if (v.party_type === 'supplier') return v.direction !== 'payment' || ['bill', 'advance', 'refund', 'other'].includes(v.purpose);
+  return v.direction === 'payment' ? v.purpose === 'advance' : ['recovery', 'advance', 'refund', 'other'].includes(v.purpose);
+}
+
 // Supplier: credit = bills (we owe them); debit = payment vouchers. Balance shown as amount payable.
 export function supplierEntries(supplierId, d, asOf) {
   const out = [];
@@ -44,14 +57,15 @@ export function supplierEntries(supplierId, d, asOf) {
   }
   for (const v of d.vouchers || []) {
     if (v.party_type !== 'supplier' || v.supplier_id !== supplierId || !vchBase(v)) continue;
-    const pay = v.direction === 'payment';
-    out.push({ date: v.paid_on, ref: v.ref, kind: pay ? 'payment' : 'receipt', text: [v.purpose, v.note].filter(Boolean).join(' · '), debit: pay ? vchBase(v) : 0, credit: pay ? 0 : vchBase(v), order: 2 });
+    const pay = v.direction === 'payment'; const memo = !voucherHitsParty(v, d);
+    out.push({ date: v.paid_on, ref: v.ref, kind: pay ? 'payment' : 'receipt', text: [v.purpose, v.note].filter(Boolean).join(' · '), memo,
+      debit: !memo && pay ? vchBase(v) : 0, credit: !memo && !pay ? vchBase(v) : 0, memoAmount: memo ? vchBase(v) : 0, order: 2 });
   }
   return withRunning(out.filter(upTo(asOf)), -1);
 }
 
 // Employee: debit = advances paid and fines/tolls incurred during staff use; credit = recoveries received.
-// Salary and reimbursements are company costs, so they are listed but do not change the balance.
+// Salary, reimbursements and other company costs are listed but do not change the balance.
 export function employeeEntries(employeeId, d, asOf) {
   const out = [];
   for (const f of d.fines || []) {
@@ -60,9 +74,9 @@ export function employeeEntries(employeeId, d, asOf) {
   }
   for (const v of d.vouchers || []) {
     if (v.party_type !== 'employee' || v.employee_id !== employeeId || !vchBase(v)) continue;
-    const memo = v.direction === 'payment' && ['salary', 'reimbursement'].includes(v.purpose);
+    const memo = !voucherHitsParty(v, d);
     out.push({ date: v.paid_on, ref: v.ref, kind: v.purpose, text: v.note, memo,
-      debit: !memo && v.direction === 'payment' ? vchBase(v) : 0, credit: v.direction === 'receipt' ? vchBase(v) : 0,
+      debit: !memo && v.direction === 'payment' ? vchBase(v) : 0, credit: !memo && v.direction === 'receipt' ? vchBase(v) : 0,
       memoAmount: memo ? vchBase(v) : 0, order: 2 });
   }
   return withRunning(out.filter(upTo(asOf)));

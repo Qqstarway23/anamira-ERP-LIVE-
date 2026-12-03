@@ -254,6 +254,18 @@ const ledgerTab = (el, params) => {
 };
 
 // ── Financial statements ────────────────────────────────────────────────────
+// Trial balance: debits must equal credits for the period, and the opening and closing balances must each add up to zero.
+export function tbStatus(out) {
+  const off = (x) => round2(num(x.debit) - num(x.credit)) || round2(num(x.opening)) || round2(num(x.closing));
+  const ok = html`<p class="pos small">${icon('circle-check')} ${t('Debits equal credits.')}</p>`;
+  const bad = (x) => html`<p class="neg">${icon('triangle-alert')} ${t('Debits and credits differ!')} ${t('Difference')} ${money(round2(num(x.debit) - num(x.credit)))}${round2(num(x.closing)) ? ` · ${t('Closing balances add up to')} ${money(x.closing)}` : ''}</p>`;
+  if (!out.branch) return off(out.tot) ? bad(out.tot) : ok;
+  const diff = round2(num(out.tot.debit) - num(out.tot.credit));
+  return html`<p class="muted small">${icon('info')} ${t('This branch shows only the lines tagged with it. VAT, supplier payables and payments not linked to an agreement have no branch, so one branch on its own does not have to balance.')}
+    ${diff ? html` ${t('Lines of this branch: debits minus credits')} ${money(diff)}.` : ''}</p>
+    ${off(out.company) ? html`<p class="neg">${icon('triangle-alert')} ${t('Whole company')}: ${t('Debits and credits differ!')} ${t('Difference')} ${money(round2(out.company.debit - out.company.credit))}</p>`
+    : html`<p class="pos small">${icon('circle-check')} ${t('Whole company')}: ${t('Debits equal credits.')}</p>`}`;
+}
 const REPORTS = [['tb', 'Trial balance'], ['pl', 'Profit & loss'], ['bs', 'Balance sheet'], ['cf', 'Cash flow'], ['vat', 'VAT return']];
 const statementsTab = (el, params) => {
   const st = { r: params?.get('r') || 'tb', from: fyStart(), to: todayISO(), branch: '' };
@@ -264,7 +276,15 @@ const statementsTab = (el, params) => {
     if (st.r === 'tb') {
       const rows = (await R({ p_from: st.from, p_to: st.to, p_branch: st.branch || null })).filter((b) => b.postable && (b.opening || b.debit || b.credit));
       const tot = (k) => round2(rows.reduce((s, b) => s + num(b[k]), 0));
-      return { kind: 'tb', rows, tot: { opening: tot('opening'), debit: tot('debit'), credit: tot('credit'), closing: tot('closing') } };
+      // A branch shows only the lines tagged with it. VAT, supplier payables and payments not linked to an agreement carry
+      // no branch, so one branch on its own need not balance: the whole company must.
+      let company = null;
+      if (st.branch) {
+        const all = await R({ p_from: st.from, p_to: st.to, p_branch: null });
+        const t2 = (k) => round2(all.reduce((s, b) => s + num(b[k]), 0));
+        company = { debit: t2('debit'), credit: t2('credit'), opening: t2('opening'), closing: t2('closing') };
+      }
+      return { kind: 'tb', rows, branch: !!st.branch, company, tot: { opening: tot('opening'), debit: tot('debit'), credit: tot('credit'), closing: tot('closing') } };
     }
     if (st.r === 'pl') {
       const rows = (await R({ p_from: st.from, p_to: st.to, p_branch: st.branch || null })).filter((b) => b.postable && ['income', 'expense'].includes(b.type));
@@ -320,7 +340,7 @@ const statementsTab = (el, params) => {
     if (out.kind === 'error') return '';
     if (out.kind === 'tb') {
       return html`${table(out.rows.length ? [...out.rows, { code: '', name: t('Total'), ...out.tot }] : [], tbCols, { empty: 'No entries in this period' })}
-        ${out.tot.debit === out.tot.credit ? html`<p class="pos small">${icon('circle-check')} ${t('Debits equal credits.')}</p>` : html`<p class="neg">${t('Debits and credits differ!')}</p>`}`;
+        ${tbStatus(out)}`;
     }
     if (out.kind === 'vat') {
       const v = out.v; const b = (n, l, base, vat) => html`<tr><td class="mono">${n}</td><td>${t(l)}</td><td class="num">${base == null ? '' : money(base, false)}</td><td class="num">${vat == null ? '' : money(vat, false)}</td></tr>`;
@@ -344,7 +364,8 @@ const statementsTab = (el, params) => {
         <label class="mini-select">${st.r === 'bs' ? t('As at') : t('To')}<input type="date" data-k="to" value="${st.to}"></label>
         ${['tb', 'pl'].includes(st.r) ? html`<label class="mini-select">${t('Branch')}<select data-k="branch"><option value="">${t('All')}</option>${S.data.branches.map((b) => html`<option value="${b.id}" ${st.branch === b.id ? 'selected' : ''}>${b.code}</option>`)}</select></label>` : ''}
         ${out && out.kind !== 'error' ? html`<button class="btn ghost" data-act="sprint">${icon('printer')} ${t('Print')}</button><button class="btn ghost" data-act="scsv">${icon('download')} ${t('Export CSV')}</button>` : ''}</div>
-      <h2>${label()} <small class="muted">${period()}</small></h2>${view()}`.toString();
+      <h2>${label()} <small class="muted">${period()}</small></h2>${view()}
+      ${st.r === 'pl' && st.branch && out && out.kind !== 'error' ? html`<p class="muted small">${icon('info')} ${t('A branch profit & loss has only income and costs tagged with that branch: costs not linked to a car or an agreement are in the whole-company figures only.')}</p>` : ''}`.toString();
   };
   el.addEventListener('change', (e) => { const k = e.target.dataset.k; if (k) { st[k] = e.target.value; run(); } });
   wireActions(el, {
