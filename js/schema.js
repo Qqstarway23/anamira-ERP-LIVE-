@@ -608,7 +608,7 @@ const depthOf = (a, all) => { let n = 0; for (let p = a.parent_id; p && n < 8; n
 const memo = (fn) => { const m = new Map(); return (id) => { if (!m.has(id)) m.set(id, fn(id)); return m.get(id); }; };
 export const lookups = (data) => ({
   data, settings: data.settings,
-  vehicles: byId(data.vehicles), customers: byId(data.customers), rentals: byId(data.rentals),
+  vehicles: byId(data.vehicles), customers: byId([...(data.customers || []), ...(data.removed_customers || [])]), rentals: byId(data.rentals),
   balances: byId((data.rental_balances || []).map((b) => ({ ...b, id: b.rental_id }))),
   custBalance: memo((id) => lastBalance(customerEntries(id, data))),
   supBalance: memo((id) => lastBalance(supplierEntries(id, data))),

@@ -1,10 +1,10 @@
 // Accounts: balances, statements of account and age analysis for customers, suppliers and employees.
 import { html, icon, money, fmtDate, todayISO, num, round2, matches, $ } from '../util.js';
 import { t } from '../i18n.js';
-import { table, openModal, wireActions, badge } from '../ui.js';
+import { table, openModal, wireActions, badge, formModal, toast } from '../ui.js';
 import { customerEntries, supplierEntries, employeeEntries, lastBalance, customerAging, supplierAging, depositHeld, BUCKETS, ageItems } from '../ledger.js';
 import { printDoc, exportCsv } from './doc.js';
-import { S } from '../store.js';
+import { S, reload } from '../store.js';
 
 const KINDS = {
   customers: { label: 'Customers', icon: 'users', rows: () => S.data.customers, name: (c) => c.full_name, code: (c) => c.code, entries: customerEntries, aging: customerAging, word: 'Receivable' },
@@ -54,6 +54,50 @@ export function openStatement(kind, id, asOf = todayISO(), from = '') {
   });
 }
 
+// Super admin only (checked again by public.delete_customer in the database): delete a customer account and
+// everything recorded on it. The database reverses each document's journal entry, so the books stay balanced.
+export async function openDeleteCustomer(id) {
+  let s;
+  try { s = await S.backend.rpc('delete_customer_preview', { p_id: id }); } catch (e) { toast(e.message, 'err'); return; }
+  const list = (a) => (a && a.length ? a.join(', ') : '—');
+  const blocked = (s.active_rentals || []).length || (s.manual_journals || []).length;
+  formModal({
+    title: html`${icon('trash-2')} ${t('Delete customer account')} · ${s.code}`, wide: false, submitText: t('Delete for good'),
+    fields: blocked ? [] : [
+      { key: 'code', label: `${t('Type the customer code to confirm')} (${s.code})`, req: true, max: 30, span: 2 },
+      { key: 'reason', label: 'Reason', type: 'textarea', req: true, max: 300, span: 2 },
+    ],
+    extra: html`<div class="delete-scope">
+      <p><b>${s.name}</b> <span class="mono">${s.code}</span></p>
+      <p class="muted small">${t('This deletes the customer and everything recorded on them. Every journal entry they made is reversed, so the books stay balanced. The activity log keeps a copy of every deleted record.')}</p>
+      <table class="tbl compact"><tbody>
+        <tr><td>${t('Agreements')}</td><td class="mono">${list(s.rentals)}</td></tr>
+        <tr><td>${t('Invoices')}</td><td class="mono">${list(s.invoices)}</td></tr>
+        <tr><td>${t('Payments, deposits and advances')}</td><td class="mono">${list(s.payments)}</td></tr>
+        <tr><td>${t('Payment allocations')}</td><td>${s.allocations}</td></tr>
+        <tr><td>${t('Check cards')}</td><td>${s.check_cards}</td></tr>
+        <tr><td>${t('Fines unlinked (back to new, to match again)')}</td><td>${s.fines}</td></tr>
+        <tr><td>${t('Journal entries to reverse')}</td><td>${s.journal_entries}</td></tr>
+        <tr><td>${t('Money received on open records')}</td><td>${money(s.money_in)}</td></tr>
+      </tbody></table>
+      ${(s.active_rentals || []).length ? html`<p class="form-error">${icon('triangle-alert')} ${t('A car is still out on')} ${list(s.active_rentals)}. ${t('Return the car or cancel the agreement first.')}</p>` : ''}
+      ${(s.manual_journals || []).length ? html`<p class="form-error">${icon('triangle-alert')} ${t('Manual journal entries still name this customer')}: ${list(s.manual_journals)}. ${t('Reverse, delete or change them first.')}</p>` : ''}
+      </div>`,
+    onMount: (w) => {
+      const b = w.querySelector('button[type=submit]'); if (!b) return;
+      b.classList.replace('primary', 'danger'); if (blocked) b.disabled = true;
+      const sc = w.querySelector('.delete-scope'); const g = w.querySelector('.grid-form'); if (sc && g) g.before(sc);   // what goes first, then the confirmation
+    },
+    onSubmit: async (v) => {
+      if (blocked) throw new Error(t('This customer cannot be deleted yet.'));
+      if (String(v.code || '').trim().toUpperCase() !== String(s.code).toUpperCase()) throw new Error(`${t('Type the customer code to confirm')}: ${s.code}`);
+      const out = await S.backend.rpc('delete_customer', { p_id: id, p_code: v.code, p_reason: v.reason });
+      toast(`${out.code} ${t('deleted')} · ${out.rentals} ${t('agreements')} · ${out.invoices} ${t('invoices')} · ${out.payments} ${t('payments')}${out.fines ? ` · ${out.fines} ${t('fines to match again')}` : ''}`);
+      await reload('customers', 'rentals', 'payments', 'invoices', 'fines', 'allocations');
+    },
+  });
+}
+
 export function agingRows(kind, asOf) {
   const K = KINDS[kind];
   return K.rows().map((p) => {
@@ -82,7 +126,7 @@ export function mountAccounts(root, params) {
         { label: 'Name', cell: (r) => html`<button class="link" data-act="open" data-id="${r.id}"><b>${r.name}</b></button>${st.kind === 'customers' && r.p.account_type === 'credit' ? html` ${badge('credit', t('Credit'))}` : ''}` },
         ...BUCKETS.map(([b]) => ({ label: `${b}`, cell: (r) => (r.ag[b] ? money(r.ag[b], false) : ''), cls: 'num' })),
         { label: 'Balance', cell: (r) => html`<b class="${r.bal > 0 ? 'neg' : ''}">${money(r.bal)}</b>${st.kind === 'customers' && num(r.p.credit_limit) > 0 && r.bal > num(r.p.credit_limit) ? html`<small class="neg block">${t('Over credit limit')}</small>` : ''}`, cls: 'num' },
-      ], { empty: 'No open balances', actions: (r) => html`<button class="icon-btn" data-act="open" data-id="${r.id}" title="${t('Statement of account')}" aria-label="${t('Statement of account')}">${icon('scroll')}</button>` })}`.toString();
+      ], { empty: 'No open balances', actions: (r) => html`<button class="icon-btn" data-act="open" data-id="${r.id}" title="${t('Statement of account')}" aria-label="${t('Statement of account')}">${icon('scroll')}</button>${st.kind === 'customers' && S.isSuperAdmin ? html`<button class="icon-btn danger" data-act="del" data-id="${r.id}" title="${t('Delete customer account (super admin)')}" aria-label="${t('Delete customer account (super admin)')}">${icon('trash-2')}</button>` : ''}` })}`.toString();
     const q = $('[data-q]', root);
     q.addEventListener('input', () => { st.q = q.value; const p = q.selectionStart; render(); const i = $('[data-q]', root); i.focus(); i.setSelectionRange(p, p); });
     $('[data-asof]', root).addEventListener('change', (e) => { st.asOf = e.target.value || todayISO(); render(); });
@@ -92,6 +136,7 @@ export function mountAccounts(root, params) {
   wireActions(root, {
     kind: (k) => { st.kind = k; render(); },
     open: (id) => openStatement(st.kind, id, st.asOf),
+    del: (id) => openDeleteCustomer(id),
     csv: () => exportCsv(`${st.kind}-aging-${st.asOf}.csv`, `${KINDS[st.kind].label} · age analysis`, root._rows || [], [{ label: 'Code', key: 'code' }, { label: 'Name', key: 'name' },
       ...BUCKETS.map(([b]) => ({ label: b, csv: (r) => r.ag[b] })), { label: 'Balance', key: 'bal' }], { period: `As of ${fmtDate(st.asOf)}` }),
     print: () => printDoc(`${KINDS[st.kind].label} · age analysis`, `As of ${fmtDate(st.asOf)}`, table(root._rows || [], [

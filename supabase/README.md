@@ -39,3 +39,9 @@ Deployed to the `anamira-car-rental` Supabase project by the Supabase GitHub int
 - Read-only: one `with … select` that changes nothing. Paste it into the SQL Editor; results are sorted PROBLEM, CHECK, OK, INFO.
 - Supplier and customer checks rebuild each party's balance from the documents with the same rules as `private.gl_post_*` and `private.gl_voucher_counter`, and compare it with the payables / receivables lines tagged with that party. A difference where a manual journal entry touches the party is CHECK, otherwise PROBLEM.
 - `tests/10_balance_check.sql` runs it on the test data (no problems), then breaks data with triggers off and expects every check to find it.
+
+## Super admin delete and fines to invoice (v3.7, `20261203000001_super_admin_delete.sql`)
+
+- **`delete_customer_preview(id)` / `delete_customer(id, code, reason)`**: super admin only (`private.is_super_admin()`), the customer code must be typed back and a reason given. Unlinks the customer's fines (back to `new`), then deletes allocations, payments, invoices and agreements (check cards, events and replacements cascade). `gl_doc_after` reverses each deleted document's entry, so the books stay balanced and the history stays in the ledger. Refused while a car is out on one of its agreements or a manual journal entry names the customer.
+- A customer with journal lines is kept and marked `deleted_at` / `deleted_by` / `delete_reason` (the app hides it everywhere; `*_zz_deleted_customer` triggers refuse new agreements, payments and invoices for it). One that never reached the ledger is removed. `customers_delete_guard` lets only `delete_customer` touch those columns. Every change is in the activity log.
+- **`invoice_selected_fines(ids)`** (admin, manager, accountant): one invoice per agreement for the picked charged fines, including ones before `settings.fines_invoice_from`, which `invoice_fines()` skips.

@@ -299,6 +299,7 @@ export function createDemoBackend() {
     }
   };
   const meId = () => `demo-${role}`;
+  let purging = false;   // set only inside deleteCustomer (v3.7)
   const meName = () => find('profiles', meId())?.full_name || role;
   const deny = () => { throw new Error('Your role is not allowed to do this.'); };
   const need = (table, action) => { if (!canMe(table, action)) deny(); };
@@ -512,6 +513,9 @@ export function createDemoBackend() {
     if (table === 'rentals') rentalRules(next, prev);
     if (table === 'maintenance') maintenanceRules(next, prev);
     if (table === 'movements') movementRules(next, prev);
+    // v3.7: only delete_customer sets the deleted columns; a deleted customer gets no new documents
+    if (table === 'customers' && !purging && ['deleted_at', 'deleted_by', 'delete_reason'].some((k) => (next[k] || null) !== (prev?.[k] || null))) throw new Error('Only the super admin can delete a customer account');
+    if (['rentals', 'payments', 'invoices'].includes(table) && next.customer_id && next.customer_id !== prev?.customer_id && find('customers', next.customer_id)?.deleted_at) throw new Error('This customer account was deleted by the super admin');
     if (table === 'customers') { if (!prev && !next.code) next.code = nextRef('C-', 'customer'); uniq('customers', 'code', next.code, next.id, 'This code is already used.'); }
     if (table === 'suppliers') { if (!prev && !next.code) next.code = nextRef('S-', 'supplier'); uniq('suppliers', 'code', next.code, next.id, 'This code is already used.'); }
     if (table === 'employees') { if (!prev && !next.code) next.code = nextRef('E-', 'employee'); uniq('employees', 'code', next.code, next.id, 'This code is already used.'); }
@@ -576,11 +580,11 @@ export function createDemoBackend() {
     }
     return n;
   }
-  function invoicePending(rentalId = null) {
-    const since = db.settings.fines_invoice_from ? new Date(`${db.settings.fines_invoice_from}T00:00:00+04:00`) : new Date(0);
+  function invoicePending(rentalId = null, ids = null) {
+    const since = db.settings.fines_invoice_from && !ids ? new Date(`${db.settings.fines_invoice_from}T00:00:00+04:00`) : new Date(0);
     const groups = {};
     for (const f of db.fines) {
-      if (f.status !== 'charged' || f.invoice_id || !f.customer_id || (rentalId && f.rental_id !== rentalId) || new Date(f.occurred_at) < since) continue;
+      if (f.status !== 'charged' || f.invoice_id || !f.customer_id || (rentalId && f.rental_id !== rentalId) || (ids && !ids.has(f.id)) || new Date(f.occurred_at) < since) continue;
       (groups[`${f.customer_id}|${f.rental_id}`] ||= []).push(f);
     }
     let n = 0;
@@ -595,6 +599,62 @@ export function createDemoBackend() {
       db.invoices.unshift(inv); list.forEach((f) => { f.invoice_id = inv.id; }); log('invoices', inv, 'insert'); n++;
     }
     return n;
+  }
+  // Mirrors of public.delete_customer_preview / public.delete_customer (v3.7), super admin only.
+  const needSuper = () => { if (!superAdmin(find('profiles', meId()))) throw new Error('Only the super admin can delete a customer account'); };
+  function customerScope(id) {
+    const c = find('customers', id); if (!c) throw new Error('Customer not found');
+    const r = db.rentals.filter((x) => x.customer_id === id); const i = db.invoices.filter((x) => x.customer_id === id); const p = db.payments.filter((x) => x.customer_id === id);
+    const rIds = new Set(r.map((x) => x.id)); const iIds = new Set(i.map((x) => x.id)); const pIds = new Set(p.map((x) => x.id));
+    const jIds = new Set(db.journal_lines.filter((l) => l.customer_id === id).map((l) => l.journal_id));
+    const refs = (a) => a.map((x) => x.ref).sort();
+    return {
+      id, code: c.code, name: c.full_name, deleted: !!c.deleted_at, rentals: refs(r), active_rentals: refs(r.filter((x) => x.status === 'active')),
+      invoices: refs(i), payments: refs(p), allocations: db.allocations.filter((a) => pIds.has(a.payment_id) || iIds.has(a.invoice_id)).length,
+      fines: db.fines.filter((f) => f.customer_id === id || rIds.has(f.rental_id) || iIds.has(f.invoice_id)).length,
+      check_cards: db.inspections.filter((x) => rIds.has(x.rental_id)).length, tariff_cards: db.tariff_cards.filter((x) => x.customer_id === id).length,
+      manual_journals: db.journals.filter((j) => jIds.has(j.id) && j.source_type === 'manual' && !j.reversal_of && ['draft', 'pending', 'posted'].includes(j.status)).map((j) => `${j.ref} (${j.status})`).sort(),
+      journal_entries: jIds.size,
+      money_in: round2(p.filter((x) => x.status !== 'cancelled' && ['payment', 'advance', 'deposit'].includes(x.kind)).reduce((a, x) => a + +(x.amount_base ?? x.amount), 0)),
+      invoiced: round2(i.filter((x) => x.status === 'open').reduce((a, x) => a + +x.total, 0)),
+    };
+  }
+  function deleteCustomer({ p_id: id, p_code: code, p_reason: reason }) {
+    needSuper();
+    const c = find('customers', id); if (!c) throw new Error('Customer not found');
+    if (c.deleted_at) throw new Error(`Customer ${c.code} is already deleted`);
+    if (String(code || '').trim().toUpperCase() !== String(c.code).toUpperCase()) throw new Error(`Type the customer code ${c.code} to confirm`);
+    const why = String(reason || '').trim().slice(0, 300); if (why.length < 3) throw new Error('Say why this customer account is being deleted');
+    const s = customerScope(id);
+    if (s.active_rentals.length) throw new Error(`A car is still out on ${s.active_rentals.join(', ')} : return it or cancel the agreement first`);
+    if (s.manual_journals.length) throw new Error(`Manual journal entries still name this customer: ${s.manual_journals.join(', ')} . Reverse, delete or change them first`);
+    const rIds = new Set(db.rentals.filter((x) => x.customer_id === id).map((x) => x.id));
+    const iIds = new Set(db.invoices.filter((x) => x.customer_id === id).map((x) => x.id));
+    const pIds = new Set(db.payments.filter((x) => x.customer_id === id).map((x) => x.id));
+    let nf = 0;
+    for (const f of db.fines) if (f.customer_id === id || rIds.has(f.rental_id) || iIds.has(f.invoice_id)) {
+      const before = { ...f }; Object.assign(f, { customer_id: null, rental_id: null, invoice_id: null, status: ['charged', 'paid', 'disputed'].includes(f.status) ? 'new' : f.status }); log('fines', f, 'update', '', diff(before, f), before); nf++;
+    }
+    const drop = (table, keep) => { const gone = db[table].filter((x) => !keep(x)); db[table] = db[table].filter(keep); gone.forEach((x) => log(table, x, 'delete')); return gone.length; };
+    const nal = drop('allocations', (a) => !pIds.has(a.payment_id) && !iIds.has(a.invoice_id));
+    const np = drop('payments', (x) => !pIds.has(x.id)); const ni = drop('invoices', (x) => !iIds.has(x.id));
+    db.inspections = db.inspections.filter((x) => !rIds.has(x.rental_id)); db.vehicle_replacements = db.vehicle_replacements.filter((x) => !rIds.has(x.rental_id));
+    db.rental_events = db.rental_events.filter((x) => !rIds.has(x.rental_id));
+    const nr = drop('rentals', (x) => !rIds.has(x.id));
+    // the journal entries of the deleted documents are reversed by tx() (gl.syncDoc), as gl_doc_after does in the database
+    let mode;
+    purging = true;
+    try {
+      if (db.journal_lines.some((l) => l.customer_id === id)) { const before = { ...c }; Object.assign(c, { deleted_at: new Date().toISOString(), deleted_by: meId(), delete_reason: why }); log('customers', c, 'update', ' → deleted', diff(before, c), before); mode = 'hidden'; }
+      else { c.delete_reason = why; db.tariff_cards = db.tariff_cards.filter((x) => x.customer_id !== id); drop('customers', (x) => x.id !== id); mode = 'removed'; }
+    } finally { purging = false; }
+    return { code: c.code, name: c.full_name, mode, rentals: nr, invoices: ni, payments: np, allocations: nal, fines: nf };
+  }
+  // Mirror of public.invoice_selected_fines: the picked fines, one invoice per agreement, ignoring the date limit.
+  function invoiceSelected(ids) {
+    if (!['admin', 'manager', 'accountant'].includes(role)) throw new Error('Only admin, manager or accountant can create invoices');
+    if (!Array.isArray(ids) || !ids.length) throw new Error('Pick at least one fine');
+    return invoicePending(null, new Set(ids));
   }
   // Mirror of private.vat_apply(): applies the fix the VAT check suggests; false when there is nothing to fix.
   function vatFix(source, id) {
@@ -871,6 +931,9 @@ export function createDemoBackend() {
         if (name === 'import_fines') out = importFines(args.rows || []);
         else if (name === 'match_fines') { need('fines', 'write'); out = matchCore(); }
         else if (name === 'invoice_fines') { need('invoices', 'write'); out = invoicePending(null); }
+        else if (name === 'invoice_selected_fines') { out = invoiceSelected(args.p_ids); save(); listener('invoices'); return out; }
+        else if (name === 'delete_customer_preview') { needSuper(); return customerScope(args.p_id); }
+        else if (name === 'delete_customer') { out = deleteCustomer(args); save(); listener('customers'); return out; }
         else if (name === 'reconcile_fines') {
           need('fines', 'write');
           if (!args.p_from || !args.p_to || args.p_to < args.p_from) throw new Error('Pick a valid period');
