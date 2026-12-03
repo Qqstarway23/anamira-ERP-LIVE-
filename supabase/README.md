@@ -46,3 +46,20 @@ Deployed to the `anamira-car-rental` Supabase project by the Supabase GitHub int
 - A customer with journal lines is kept and marked `deleted_at` / `deleted_by` / `delete_reason` (the app hides it everywhere; `*_zz_deleted_customer` triggers refuse new agreements, payments and invoices for it). One that never reached the ledger is removed. `customers_delete_guard` lets only `delete_customer` touch those columns. Every change is in the activity log.
 - **`delete_payment(id, reason)`**: super admin only. Removes one payment, deposit or refund entered twice (and its allocations); the reason is appended to its note so the activity log keeps it, and its entry is reversed.
 - **`invoice_selected_fines(ids)`** (admin, manager, accountant): one invoice per agreement for the picked charged fines, including ones before `settings.fines_invoice_from`, which `invoice_fines()` skips.
+
+## Daily WhatsApp report (v3.8, `20261203000002_ai_reports.sql` + `functions/daily-whatsapp-report`)
+
+- **Read-only role.** `ai_reader` (no login, no password) can only `select` the seven views in schema `ai_reports` (fleet, open rentals, returned-unsettled, daily cash, open fines, open invoices, open maintenance). The views leave out ID/passport/licence numbers, phones, emails, addresses, employees, profiles and the activity log. `anon` and `authenticated` can't read them. `tests/12_ai_reports.sql` checks the refusals and that balances match `rental_balances`.
+- **Edge Function** `daily-whatsapp-report` opens a read-only transaction, switches to `ai_reader`, builds the report (`report.ts`), asks Claude (`claude-opus-5-5`, low effort) for a one-line note from the summary only, and sends a WhatsApp **template** message (Cloud API) to each number in `WHATSAPP_TO`. `?dry=1` returns the text without sending. Calls without the `x-report-secret` header are refused. Secrets are listed at the top of `index.ts`; set them under Edge Functions → Secrets, never in this repo. Turn "Enforce JWT verification" off for this function (the secret header replaces it).
+- **WhatsApp template** `anamira_daily_report`, category Utility, language English, body:
+  ```
+  Anamira daily report {{1}}
+  Needs action: {{2}}
+  Fleet: {{3}}
+  Cash yesterday: {{4}}
+  Fines and Salik: {{5}}
+  AI note: {{6}}
+  ```
+  Template values can't hold line breaks, so each part is one line and the whole message stays under Meta's 1,024 characters.
+- **Schedule:** `ai-report-schedule.sql` (pg_cron + pg_net, secrets in Vault), 04:00 UTC = 08:00 Dubai. Run it last, after a test send works.
+- Tests: `deno test` in the function folder; a local run with a mock WhatsApp server via `WHATSAPP_API_BASE`.
