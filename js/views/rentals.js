@@ -71,6 +71,11 @@ function rentalForm(row, prefill = {}) {
     onSubmit: async (vals) => {
       vals.tariff_card_id = card?.id || null;
       const car = S.data.vehicles.find((c) => c.id === (vals.vehicle_id || row?.vehicle_id));
+      // Check the car before anything is saved (a new customer included), with a plain message.
+      if (!car) throw new Error(t('Pick a car for this rental.'));
+      if (['booked', 'active'].includes(vals.status || row?.status) && !carIsFree(car.id, vals.start_at, vals.end_at, row?.id)) {
+        throw new Error(`${plate(car)}: ${t('This car is already booked for these dates. Pick another car or change the dates.')}`);
+      }
       if (car && noPrice(car) && !(num(vals.daily_rate) > 0)) throw new Error(t('This car has no rental price yet. Type the daily rate for this booking.'));
       if (isNew && newCust(vals)) {
         // Create (or, after a failed save, update) the customer first, then book the car for them.
@@ -117,7 +122,9 @@ function rentalForm(row, prefill = {}) {
     // Show which cars are free for the chosen dates
     const free = v.start_at && v.end_at ? S.data.vehicles.filter((c) => c.status !== 'retired' && carIsFree(c.id, v.start_at, v.end_at, row?.id)) : [];
     const sel = form.elements.vehicle_id;
-    if (sel) for (const o of sel.options) if (o.value) o.disabled = !free.some((c) => c.id === o.value);
+    // Grey out the cars that are taken, but never the one already chosen: it stays picked and gets the red note below.
+    if (sel) for (const o of sel.options) if (o.value) o.disabled = o.value !== sel.value && !free.some((c) => c.id === o.value);
+    if (sel) sel.classList.toggle('bad', !!car && !free.some((c) => c.id === car.id));
     $('[data-avail]', w).innerHTML = html`${icon('car')} ${free.length} ${t('Available')} ${car && !free.some((c) => c.id === car.id) ? html`<b class="neg">· ${plate(car)} ${t('booked')}</b>` : ''}`.toString();
   };
   form.addEventListener('input', (e) => { if (e.target.name === 'daily_rate') rateTouched = true; refresh(e); });

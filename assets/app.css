@@ -39,6 +39,7 @@ h1 .ic { color: var(--brand); }
 .muted { color: var(--muted); } .small { font-size: .82rem; } .block { display: block; } .center { text-align: center; }
 .mono { font-family: var(--mono); font-size: .86em; letter-spacing: -.02em; }
 .neg { color: var(--red); } .pos { color: var(--green); }
+select.bad { border-color: var(--red); box-shadow: 0 0 0 2px color-mix(in srgb, var(--red) 25%, transparent); }
 [hidden] { display: none !important; }
 :focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
 

@@ -22,6 +22,8 @@ const AR = {
   'Opened': 'تاريخ الفتح', 'Mark done': 'إنهاء', 'Role': 'الدور', 'Active': 'نشط', 'Activate': 'تفعيل', 'Deactivate': 'إيقاف',
   'Company name': 'اسم الشركة', 'TRN': 'الرقم الضريبي', 'Currency': 'العملة', 'VAT %': 'نسبة الضريبة %', 'Salik admin fee': 'رسوم سالك الإدارية',
   'Fine admin fee %': 'نسبة الرسوم على المخالفات %', 'Available': 'متاحة', 'Rented': 'مؤجرة', 'In maintenance': 'في الصيانة', 'Retired': 'خارج الخدمة',
+  'Pick a car for this rental.': 'اختر سيارة لهذا الإيجار.',
+  'This car is already booked for these dates. Pick another car or change the dates.': 'هذه السيارة محجوزة في هذه التواريخ. اختر سيارة أخرى أو غيّر التواريخ.',
   'booked': 'محجوز', 'active': 'جارٍ', 'returned': 'مُرجع', 'cancelled': 'ملغى', 'available': 'متاحة', 'rented': 'مؤجرة', 'maintenance': 'صيانة',
   'retired': 'خارج الخدمة', 'open': 'مفتوح', 'done': 'منجز', 'new': 'جديد', 'charged': 'محمّل على العميل', 'company': 'على الشركة',
   'unmatched': 'غير مطابق', 'paid': 'مدفوع', 'disputed': 'معترض عليه', 'payment': 'دفعة', 'refund': 'استرداد', 'deposit': 'تأمين',
