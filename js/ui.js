@@ -98,7 +98,10 @@ export function readForm(form, fields) {
   const out = {};
   for (const f of fields) {
     if (!form.elements[f.key]) continue;
-    const raw = fd.get(f.key);
+    // A select's chosen option can be greyed out (e.g. a car booked for the dates): FormData then drops it,
+    // so read the select itself; a select hidden by show() is disabled as a whole and still reads as empty.
+    const el = form.elements[f.key];
+    const raw = el instanceof HTMLSelectElement ? (el.disabled ? null : el.value) : fd.get(f.key);
     switch (f.type) {
       case 'checkbox': out[f.key] = form.elements[f.key].checked; break;
       case 'money': case 'number': out[f.key] = raw === '' || raw == null ? (f.req ? null : 0) : Math.round(num(raw) * 100) / 100; break;
