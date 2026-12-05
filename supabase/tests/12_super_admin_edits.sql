@@ -209,4 +209,27 @@ do $$ begin
     raise exception 'FAIL balance check: %', (select string_agg("check" || ' ' || reference || ' ' || detail, '; ') from chk where result = 'PROBLEM');
   end if;
 end $$;
+-- 8. v3.9 calendar days (the default): the handover day is day 1
+reset role;
+update public.settings set rental_day_count = 'calendar';
+select pg_temp.as_user('admin@x.test'); set role authenticated;
+do $$ declare cid uuid := (select id from t_ids where k='cust'); v uuid := (select id from t_ids where k='car2'); r public.rentals; begin
+  insert into public.rentals (customer_id, vehicle_id, start_at, end_at, daily_rate, vat_rate, price_includes_vat, status)
+    values (cid, v, '2031-01-05 10:00+04', '2031-01-07 10:00+04', 100, 5, false, 'booked') returning * into r;
+  if r.days <> 3 or r.total <> 315 then raise exception 'FAIL calendar 5 → 7 Jan = % days, total %', r.days, r.total; end if;
+  update public.rentals set end_at = '2031-01-05 18:00+04' where id = r.id returning * into r;
+  if r.days <> 1 then raise exception 'FAIL same day = %', r.days; end if;
+  update public.rentals set start_at = '2031-01-05 23:00+04', end_at = '2031-01-06 01:00+04' where id = r.id returning * into r;
+  if r.days <> 2 then raise exception 'FAIL over midnight Dubai = %', r.days; end if;
+  update public.rentals set start_at = '2031-01-05 02:00+04', end_at = '2031-01-05 23:59+04' where id = r.id returning * into r;   -- 22:00 UTC the day before
+  if r.days <> 1 then raise exception 'FAIL Dubai date, not UTC = %', r.days; end if;
+  -- a late return adds the return day
+  update public.rentals set start_at = '2031-01-05 10:00+04', end_at = '2031-01-07 10:00+04' where id = r.id;
+  if (select days from public.rentals where id = r.id) <> 3 then raise exception 'FAIL reset'; end if;
+  perform public.super_edit_rental(r.id, '2031-01-05 10:00+04', '2031-01-08 09:00+04', null, null, 100, 'One more day');
+  if (select days from public.rentals where id = r.id) <> 4 then raise exception 'FAIL super edit calendar'; end if;
+  delete from public.rentals where id = r.id;
+end $$;
+reset role;
+update public.settings set rental_day_count = '24h';
 select 'super admin edits ok' as result;

@@ -64,7 +64,7 @@ function rentalForm(row, prefill = {}) {
   const isNew = !row;
   const now = new Date(); now.setMinutes(0, 0, 0); now.setHours(now.getHours() + 1);
   const home = S.me?.branch_id || S.data.branches.find((b) => b.active !== false)?.id || null;
-  const r = row || { start_at: now.toISOString(), end_at: new Date(now.getTime() + 3 * 86400000).toISOString(), vat_rate: S.settings?.vat_rate ?? 5, deposit: S.settings?.default_deposit ?? 1000, fuel_out: 'full', status: 'booked', extras: 0, discount: 0,
+  const r = row || { start_at: now.toISOString(), end_at: new Date(now.getTime() + 2 * 86400000).toISOString(), vat_rate: S.settings?.vat_rate ?? 5, deposit: S.settings?.default_deposit ?? 1000, fuel_out: 'full', status: 'booked', extras: 0, discount: 0,
     branch_out_id: home, branch_in_id: home, km_per_day: 0, extra_km_rate: 0, price_includes_vat: S.settings?.prices_include_vat !== false, ...prefill };
   if (isNew && r.odometer_out == null && r.vehicle_id) r.odometer_out = S.data.vehicles.find((c) => c.id === r.vehicle_id)?.odometer ?? null;
   // A new booking can also register a new customer in the same form (same fields as Customers → Add).

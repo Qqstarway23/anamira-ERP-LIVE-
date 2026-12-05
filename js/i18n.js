@@ -81,7 +81,9 @@ Object.assign(AR, { 'Edit payment': 'تعديل الدفعة', 'Revoke payment':
   'Delete payment (super admin)': 'حذف الدفعة (المشرف العام)', 'Edit days (super admin)': 'تعديل الأيام (المشرف العام)',
   'Days charged': 'الأيام المحتسبة', 'Days set by the super admin': 'الأيام حددها المشرف العام', 'Days from the dates': 'الأيام حسب التواريخ',
   'Save changes': 'حفظ التعديلات', 'Was': 'كان', 'Balance after this': 'الرصيد بعد التعديل', 'Reason': 'السبب', 'Returned': 'تاريخ الإرجاع',
-  'revoked': 'أُلغيت', 'Super admin only.': 'للمشرف العام فقط.' });
+  'revoked': 'أُلغيت', 'Super admin only.': 'للمشرف العام فقط.', 'Count rental days': 'طريقة احتساب أيام الإيجار',
+  'Calendar days: the handover day is day 1 (5 → 7 Dec = 3 days)': 'أيام تقويمية: يوم التسليم هو اليوم الأول (5 → 7 ديسمبر = 3 أيام)',
+  '24-hour periods from the handover (5 Dec 10:00 → 7 Dec 10:00 = 2 days)': 'فترات 24 ساعة من التسليم (5 ديسمبر 10:00 → 7 ديسمبر 10:00 = يومان)' });
 Object.assign(AR, { 'Return & settle': 'استلام السيارة والتسوية', 'Settle up': 'تسوية الحساب', 'Save payment': 'حفظ الدفعة',
   'Payment received now': 'المبلغ المستلم الآن', 'Paid by': 'طريقة الدفع', 'Leave 0 if the customer pays later.': 'اتركه 0 إذا كان العميل سيدفع لاحقاً',
   'Take what is owed from the deposit': 'خصم المبلغ المستحق من التأمين', 'Deposit to give back': 'التأمين المُعاد للعميل',

@@ -15,12 +15,33 @@
 --   * Changing or cancelling a payment is now for the super admin only, also on the Payments page and through
 --     public.cancel_payment / direct updates and deletes (until now admin and accountant could).
 --   * Every change is in the activity log (v3.4 triggers) and in the agreement history with the reason.
+--   * Rental days: the handover day is day 1. Days are calendar days (Dubai) from the start day to the end day,
+--     both counted (Settings → Count rental days; '24h' keeps the old 24-hour rule). Booked and running agreements
+--     are recounted when this runs (listed at the end); returned agreements keep their totals.
 -- Safe to run more than once.
 
 -- ───────────────────────── days charged (set by the super admin only) ─────────────────────────
 alter table public.rentals add column if not exists days_charged int;
 alter table public.rentals drop constraint if exists rentals_days_charged_chk;
 alter table public.rentals add constraint rentals_days_charged_chk check (days_charged is null or days_charged between 1 and 3650);
+
+-- ───────────────────────── days: the handover day is day 1 ─────────────────────────
+-- Until v3.8 a day was a 24-hour period from the start (with 1 hour grace), so the first day only counted
+-- once 24 hours had passed. Now every calendar day (Dubai time) from the start day to the end day counts,
+-- both included: 5 Dec 10:00 → 7 Dec 10:00 = 3 days, a same-day rental = 1 day.
+-- Settings → "Count rental days": 'calendar' (the new default) or '24h' (the old rule, kept for anyone who wants it).
+alter table public.settings add column if not exists rental_day_count text not null default 'calendar';
+alter table public.settings drop constraint if exists settings_rental_day_count_chk;
+alter table public.settings add constraint settings_rental_day_count_chk check (rental_day_count in ('calendar','24h'));
+
+create or replace function private.rental_days(p_start timestamptz, p_end timestamptz) returns int
+language sql stable security definer set search_path = '' as $$
+  select greatest(1, case when coalesce((select s.rental_day_count from public.settings s limit 1), 'calendar') = '24h'
+    then ceil(extract(epoch from (p_end - p_start)) / 86400.0 - 0.0417)::int                                  -- 24-hour periods, 1 hour grace
+    else ((p_end at time zone 'Asia/Dubai')::date - (p_start at time zone 'Asia/Dubai')::date) + 1 end)      -- calendar days, both ends counted
+$$;
+revoke all on function private.rental_days(timestamptz, timestamptz) from public, anon;
+grant execute on function private.rental_days(timestamptz, timestamptz) to authenticated;
 
 -- rentals_before (from v3.2) with the super admin correction path and days_charged.
 create or replace function private.rentals_before() returns trigger
@@ -113,9 +134,10 @@ begin
     if new.fuel_in is null then raise exception 'Enter the fuel level on return'; end if;
   end if;
 
-  -- Bill until the later of planned end and actual return, at least 1 day; partial days round up.
+  -- Bill until the later of planned end and actual return.
   billed_end := greatest(new.end_at, coalesce(new.returned_at, new.end_at));
-  new.days := greatest(1, ceil(extract(epoch from (billed_end - new.start_at)) / 86400.0 - 0.0417)::int); -- 1h grace
+  -- v3.9: calendar days in Dubai, the handover day is day 1 (5 Dec → 7 Dec = 3 days; same day = 1 day).
+  new.days := private.rental_days(new.start_at, billed_end);
   -- v3.9: days set by the super admin win over the days counted from the dates.
   if new.days_charged is not null then new.days := new.days_charged; end if;
   -- Km allowance: charged on return, over all cars used on this agreement.
@@ -258,3 +280,25 @@ revoke all on function public.super_edit_rental(uuid, timestamptz, timestamptz, 
 grant execute on function public.super_edit_rental(uuid, timestamptz, timestamptz, timestamptz, int, numeric, text),
   public.super_edit_payment(uuid, text, text, numeric, timestamptz, text, text, text), public.revoke_payment(uuid, text),
   public.cancel_payment(uuid, text) to authenticated;
+
+-- ───────────────────────── open agreements: recount their days with the new rule ─────────────────────────
+-- Booked and running agreements are not in the ledger yet, so they are recalculated now (each change is in the
+-- agreement history and the activity log). Returned agreements keep the days and totals they were closed with;
+-- the super admin can correct one with "Edit days". The table at the end lists what changed.
+create temp table if not exists v39_recount (ref text, status text, old_days int, new_days int, old_total numeric, new_total numeric, note text);
+truncate v39_recount;
+do $$
+declare r record; n public.rentals;
+begin
+  for r in select * from public.rentals where status in ('booked','active') and days_charged is null order by ref loop
+    begin
+      update public.rentals set start_at = start_at where id = r.id returning * into n;   -- rentals_before recounts
+      if n.days <> r.days or n.total <> r.total then
+        insert into v39_recount values (r.ref, r.status, r.days, n.days, r.total, n.total, '');
+      end if;
+    exception when others then
+      insert into v39_recount values (r.ref, r.status, r.days, null, r.total, null, 'not recounted: ' || sqlerrm);
+    end;
+  end loop;
+end $$;
+select ref as agreement, status, old_days, new_days, old_total, new_total, note from v39_recount order by agreement;

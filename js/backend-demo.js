@@ -1,6 +1,6 @@
 // Demo backend: runs entirely in this browser with sample data, so anyone can explore the system
 // without an account. It re-implements the database rules so the demo behaves like the real thing.
-import { priceRental, RENTAL_FLOW, overlaps, balanceOf, can, superAdmin, superAdminOnly, TOLL_KINDS, STAFF_AREAS, STAFF_DEFAULT, applyDocVat, vatCheckRows } from './rules.js';
+import { priceRental, setDayRule, RENTAL_FLOW, overlaps, balanceOf, can, superAdmin, superAdminOnly, TOLL_KINDS, STAFF_AREAS, STAFF_DEFAULT, applyDocVat, vatCheckRows } from './rules.js';
 import { uuid, round2, num, dateInput } from './util.js';
 import { createGL, seedAccounting, todayDxb } from './gl.js';
 
@@ -273,6 +273,7 @@ export function createDemoBackend() {
   const fresh = !db || !db.seq || !db.movements;
   if (fresh) db = seed();
   let role = db.viewAs || 'admin';
+  setDayRule(db.settings?.rental_day_count);   // v3.9: calendar days unless Settings says 24-hour periods
   const glCtx = { me: () => meId(), hasRole: (...r) => r.includes(role) };
   let gl;
   const startGL = (isNew) => {
@@ -862,7 +863,7 @@ export function createDemoBackend() {
     async signOut() { try { localStorage.removeItem(KEY); } catch { /* ignore */ } },
     async me() { return { ...find('profiles', meId()), role, active: true }; },
     async settings() { return { ...db.settings }; },
-    async saveSettings(patch) { need('settings', 'write'); Object.assign(db.settings, patch); save(); return { ...db.settings }; },
+    async saveSettings(patch) { need('settings', 'write'); Object.assign(db.settings, patch); setDayRule(db.settings.rental_day_count); save(); return { ...db.settings }; },
     async list(table) {
       if (table === 'rental_balances') return db.rentals.map((r) => balanceOf(r, db.payments, db.invoices));
       if (table === 'bill_balances') return canMe('bills', 'read') ? gl.billBalances() : [];

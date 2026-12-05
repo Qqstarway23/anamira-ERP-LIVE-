@@ -5,7 +5,7 @@
 -- Note: an older agreement can differ only because the car's price changed later. Judge those by date.
 -- Run it in Supabase → SQL Editor. Cancelled agreements are left out.
 with r as (
-  select r.*, greatest(1, ceil(extract(epoch from (r.end_at - r.start_at)) / 86400.0 - 0.0417)::int) as plan_days
+  select r.*, greatest(1, ((r.end_at at time zone 'Asia/Dubai')::date - (r.start_at at time zone 'Asia/Dubai')::date) + 1) as plan_days   -- v3.9: handover day = day 1
   from public.rentals r where r.status <> 'cancelled'
 ), priced as (
   select r.ref, r.status, c.full_name as customer, c.created_at::date as customer_since,
