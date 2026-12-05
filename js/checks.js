@@ -2,7 +2,7 @@
 // Everything here is read-only: it only points at numbers for a person to look at. A check marked "OK" stays quiet
 // until its numbers change (the key holds the ids and amounts it was raised on).
 import { num, round2, fmtDate } from './util.js';
-import { vatCheckRows } from './rules.js';
+import { vatCheckRows, listPrice } from './rules.js';
 import { S, onData } from './store.js';
 
 const near = (a, b) => Math.abs(round2(a) - round2(b)) <= 0.01;
@@ -26,6 +26,7 @@ export const KIND = {
   total: { label: 'Total does not match', icon: 'circle-alert' },
   overpaid: { label: 'Paid more than the total', icon: 'hand-coins' },
   ledger: { label: 'Books do not match', icon: 'scale' },
+  price: { label: 'Not the list price', icon: 'tag' },
 };
 
 const refOf = {
@@ -90,6 +91,18 @@ export function runChecks(d, settings = {}, tb = null) {
   dupes('journals', live.filter((j) => j.source_type !== 'manual' && j.source_id),
     (j) => [j.source_type, j.source_id].join('|'), 'wrong',
     (j) => `${j.source_ref || j.source_type} is posted to the books more than once, also by`);
+
+  // 1b. Price: a booked or running agreement whose daily rate is not the car's price list (tariff card, else the car's
+  //     own daily / weekly / monthly price). A price agreed with the customer is fine: mark it OK.
+  const incl = (b) => (b ? 'incl. VAT' : '+ VAT');
+  const swapped = new Set((d.vehicle_replacements || []).map((x) => x.rental_id)); // a replacement car keeps the agreed price
+  for (const r of (d.rentals || []).filter((x) => ['booked', 'active'].includes(x.status) && !swapped.has(x.id))) {
+    const lp = listPrice(d.tariff_cards, (d.vehicles || []).find((v) => v.id === r.vehicle_id), r.customer_id, r.start_at, r.end_at);
+    if (!lp || !(lp.rate > 0)) continue;
+    if (near(num(r.daily_rate), lp.rate) && (r.price_includes_vat !== false) === lp.incl) continue;
+    add('rentals', r, 'price', 'check', `Daily rate ${amt(r.daily_rate)} ${incl(r.price_includes_vat !== false)}, but the price list says ${amt(lp.rate)} ${incl(lp.incl)} (${lp.card ? `tariff card ${lp.card.name}` : 'car price'}). If it was not agreed with the customer, correct it under Edit.`,
+      `price:rentals:${r.id}:${amt(r.daily_rate)}:${r.price_includes_vat !== false}:${amt(lp.rate)}:${lp.incl}`, { field: 'daily_rate' });
+  }
 
   // 2. VAT: miscalculated VAT on agreements, invoices, bills and expenses (same rules as Accounting → VAT check).
   //    "No VAT" notes are left to the VAT check page: they are a question, not a wrong number.

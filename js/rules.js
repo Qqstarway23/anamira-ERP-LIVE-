@@ -128,6 +128,14 @@ export function suggestDailyRate(vehicle, startAt, endAt, card = null) {
   return round2(Math.min(...opts.filter((x) => x > 0)) || 0);
 }
 
+// The price list for one booking: the tariff card (the customer's own card first, else the group's standard card),
+// else the car's own rates. rate = suggested daily rate, incl = whether that price includes VAT, card = the card used.
+export function listPrice(cards, vehicle, customerId, startAt, endAt) {
+  if (!vehicle) return null;
+  const card = pickTariff(cards, vehicle, customerId, startAt);
+  return { rate: suggestDailyRate(vehicle, startAt, endAt, card), incl: (card ? card.price_includes_vat : vehicle.price_includes_vat) !== false, card };
+}
+
 export const overlaps = (aStart, aEnd, bStart, bEnd) =>
   new Date(aStart) < new Date(bEnd) && new Date(bStart) < new Date(aEnd);
 
