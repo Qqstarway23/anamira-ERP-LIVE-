@@ -6,17 +6,11 @@ export const RENTAL_FLOW = { booked: ['active', 'cancelled'], active: ['returned
 export const FUEL = ['empty', '1/4', '1/2', '3/4', 'full'];
 export const TOLL_KINDS = ['salik', 'darb', 'mall_parking'];
 
-// v3.9: calendar days in Dubai, the handover day is day 1 (5 Dec → 7 Dec = 3 days; same day = 1 day).
-// Settings → Count rental days can switch back to 24-hour periods ('24h'). Mirrors private.rental_days().
-let DAY_RULE = 'calendar';
-export const setDayRule = (rule) => { DAY_RULE = rule === '24h' ? '24h' : 'calendar'; };
-const dxbDay = (ms) => Math.floor((ms + 4 * 3600000) / 86400000);   // Dubai is UTC+4 all year
 export function billedDays(startAt, endAt, returnedAt) {
   const start = new Date(startAt).getTime();
   const end = Math.max(new Date(endAt).getTime(), returnedAt ? new Date(returnedAt).getTime() : 0);
   if (!isFinite(start) || !isFinite(end) || end <= start) return 1;
-  if (DAY_RULE === '24h') return Math.max(1, Math.ceil((end - start) / 86400000 - 0.0417)); // 1 hour grace
-  return Math.max(1, dxbDay(end) - dxbDay(start) + 1);
+  return Math.max(1, Math.ceil((end - start) / 86400000 - 0.0417)); // 1 hour grace
 }
 
 // Km over the allowance, charged when the car comes back. priorKm = km driven on cars replaced during the agreement.

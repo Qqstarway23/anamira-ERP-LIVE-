@@ -5,10 +5,6 @@ do $$ begin
   if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'settings' and column_name = 'prices_include_vat') then
     update public.settings set prices_include_vat = false; update public.vehicles set price_includes_vat = false;
   end if;
-  -- v3.9: 01..12 were written for 24-hour days; 12_super_admin_edits.sql also tests calendar days (the default).
-  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'settings' and column_name = 'rental_day_count') then
-    update public.settings set rental_day_count = '24h';
-  end if;
 end $$;
 insert into auth.users (id, email) values
  ('00000000-0000-0000-0000-00000000000a','admin@x.test'),

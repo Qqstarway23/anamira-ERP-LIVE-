@@ -1,5 +1,5 @@
 // Application state: who is signed in, company settings, and the data tables they may read.
-import { can, staffLevel, superAdmin, superAdminOnly, setDayRule } from './rules.js';
+import { can, staffLevel, superAdmin, superAdminOnly } from './rules.js';
 import { setCurrency, debounce } from './util.js';
 
 export const TABLES = ['vehicles', 'customers', 'rentals', 'payments', 'fines', 'maintenance', 'expenses', 'rental_balances',
@@ -53,7 +53,6 @@ export async function loadAll() {
     (!readable(t) ? Promise.resolve([]) : S.backend.list(t)).catch((e) => { console.warn(t, e); return []; })));
   TABLES.forEach((t, i) => put(t, withId(t, results[i])));
   S.settings = (await S.backend.settings()) || { currency: 'AED', vat_rate: 5, company_name: 'Anamira Car Rental' };
-  setDayRule(S.settings.rental_day_count);
   S.data.settings = S.settings;
   setCurrency(S.settings.currency);
   emit();

@@ -46,7 +46,7 @@ Only the **super admin** (see the activity log section) can change money that wa
 * **Rental → Days**: **Edit days** corrects the start, end and return dates, the **days charged** (empty = counted from the dates) and the daily rate, also on a returned agreement. Typed days stay until someone changes the dates again (extend, cut short, return).
 * The books stay correct: each change reverses the old journal entry and posts a new one (VAT included); a change dated in a closed month is refused. The agreement history and the activity log keep the old and new figures and the reason.
 * On the **Payments** page, Edit, Cancel and Delete are now for the super admin only too; taking a payment is unchanged.
-* **Rental days: the handover day is day 1.** Days are calendar days (Dubai time) from the start day to the end day, both counted: 5 Dec → 7 Dec = 3 days, a same-day rental = 1 day, a late return adds the return day. Until v3.8 a day was a 24-hour period, so the first day only counted after 24 hours. **Settings → Count rental days** can switch back to 24-hour periods. Running the SQL recounts booked and running agreements (and lists them); returned agreements keep their totals.
+* **The rental clock starts at the handover.** **Hand over car** asks **Handed over at** (now) and **Return due** (now + the booked length); the agreement's start and end move to them, so days (24-hour periods, as before) count from the moment the customer gets the car. A **New rental** saved as *active* starts now too. No SQL for this part.
 * SQL: `supabase/migrations/20261205000001_super_admin_edits.sql` (tests: `supabase/tests/12_super_admin_edits.sql`).
 
 ## Kilometers start and end (v3.7.3)

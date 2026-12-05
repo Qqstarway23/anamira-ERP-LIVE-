@@ -1,5 +1,5 @@
 // Rentals: the heart of the system. Booking → hand-over → return, with live pricing, payments and a printable contract.
-import { html, icon, $, matches, money, fmtDateTime, fmtDate, plate, carName, todayISO, num, round2, raw } from '../util.js';
+import { html, icon, $, matches, money, fmtDateTime, fmtDate, plate, carName, todayISO, num, round2, raw, localInput } from '../util.js';
 import { t } from '../i18n.js';
 import { table, actBtn, wireActions, formModal, openModal, closeModal, toast, badge, plateTag, readForm } from '../ui.js';
 import { lookups, carLabel, nameOf, RESOURCES } from '../schema.js';
@@ -64,7 +64,7 @@ function rentalForm(row, prefill = {}) {
   const isNew = !row;
   const now = new Date(); now.setMinutes(0, 0, 0); now.setHours(now.getHours() + 1);
   const home = S.me?.branch_id || S.data.branches.find((b) => b.active !== false)?.id || null;
-  const r = row || { start_at: now.toISOString(), end_at: new Date(now.getTime() + 2 * 86400000).toISOString(), vat_rate: S.settings?.vat_rate ?? 5, deposit: S.settings?.default_deposit ?? 1000, fuel_out: 'full', status: 'booked', extras: 0, discount: 0,
+  const r = row || { start_at: now.toISOString(), end_at: new Date(now.getTime() + 3 * 86400000).toISOString(), vat_rate: S.settings?.vat_rate ?? 5, deposit: S.settings?.default_deposit ?? 1000, fuel_out: 'full', status: 'booked', extras: 0, discount: 0,
     branch_out_id: home, branch_in_id: home, km_per_day: 0, extra_km_rate: 0, price_includes_vat: S.settings?.prices_include_vat !== false, ...prefill };
   if (isNew && r.odometer_out == null && r.vehicle_id) r.odometer_out = S.data.vehicles.find((c) => c.id === r.vehicle_id)?.odometer ?? null;
   // A new booking can also register a new customer in the same form (same fields as Customers → Add).
@@ -142,6 +142,12 @@ function rentalForm(row, prefill = {}) {
   };
   if (isNew && prefill.vehicle_id) applyTariff(readForm(form, fields));
   const refresh = (ev) => {
+    // v3.9: a car given to the customer right now starts its clock now (the booked length is kept).
+    if (isNew && ev?.target.name === 'status' && ev.target.value === 'active' && !startTouched) {
+      const cur = readForm(form, fields); const len = Math.max(3600000, new Date(cur.end_at) - new Date(cur.start_at) || 3 * 86400000);
+      const nowM = new Date(); nowM.setSeconds(0, 0);
+      form.elements.start_at.value = localInput(nowM.toISOString()); form.elements.end_at.value = localInput(new Date(nowM.getTime() + len).toISOString());
+    }
     let v = readForm(form, fields);
     const car = S.data.vehicles.find((c) => c.id === (v.vehicle_id || row?.vehicle_id));
     if (ev?.target.name === 'vehicle_id') {
@@ -175,21 +181,48 @@ function rentalForm(row, prefill = {}) {
     if (sel) sel.classList.toggle('bad', !!car && !free.some((c) => c.id === car.id));
     $('[data-avail]', w).innerHTML = html`${icon('car')} ${free.length} ${t('Available')} ${car && !free.some((c) => c.id === car.id) ? html`<b class="neg">· ${plate(car)} ${t('booked')}</b>` : ''}`.toString();
   };
-  form.addEventListener('input', (e) => { if (['daily_rate', 'price_includes_vat'].includes(e.target.name)) rateTouched = true; if (e.target.name === 'odometer_out') kmTouched = true; refresh(e); });
+  let startTouched = false;
+  form.addEventListener('input', (e) => { if (e.target.name === 'start_at') startTouched = true; if (['daily_rate', 'price_includes_vat'].includes(e.target.name)) rateTouched = true; if (e.target.name === 'odometer_out') kmTouched = true; refresh(e); });
   w.addEventListener('click', (e) => { if (!e.target.closest('[data-listprice]')) return; rateTouched = false; applyTariff(readForm(form, fields), { terms: false }); refresh(); });
   refresh();
 }
 
 // ── Hand-over / return / payment ─────────────────────────────────────────────
+// v3.9: the rental clock starts when the car is handed over. The start moves to the handover time and the
+// return keeps the booked length (both can be changed), so the customer pays from the moment they get the car.
 async function handOver(r) {
   const car = S.data.vehicles.find((v) => v.id === r.vehicle_id);
-  formModal({
-    title: `${t('Hand over car')} · ${r.ref}`, wide: false,
-    fields: [{ key: 'odometer_out', label: 'Odometer out', type: 'int', req: true }, { key: 'fuel_out', label: 'Fuel out', type: 'select', req: true, options: FUEL }],
-    row: { odometer_out: Math.max(num(r.odometer_out), num(car?.odometer)) || r.odometer_out || car?.odometer, fuel_out: r.fuel_out },
+  const now = new Date(); now.setSeconds(0, 0);
+  const length = Math.max(3600000, new Date(r.end_at) - new Date(r.start_at));
+  const fields = [
+    { key: 'start_at', label: 'Handed over at', type: 'datetime', req: true, help: 'The rental days are counted from this moment.' },
+    { key: 'end_at', label: 'Return due', type: 'datetime', req: true, help: 'Keeps the booked length. Change it if the customer asks for other days.' },
+    { key: 'odometer_out', label: 'Odometer out', type: 'int', req: true }, { key: 'fuel_out', label: 'Fuel out', type: 'select', req: true, options: FUEL },
+  ];
+  const w = formModal({
+    title: `${t('Hand over car')} · ${r.ref}`, wide: false, fields,
+    row: { start_at: now.toISOString(), end_at: new Date(now.getTime() + length).toISOString(),
+      odometer_out: Math.max(num(r.odometer_out), num(car?.odometer)) || r.odometer_out || car?.odometer, fuel_out: r.fuel_out },
+    extra: html`<div class="quote" data-quote></div>`,
     submitText: t('Hand over car'),
-    onSubmit: async (v) => { await S.backend.update('rentals', r.id, { ...v, status: 'active' }); toast(t('Saved')); await reload('rentals'); },
+    onSubmit: async (v) => {
+      if (!(new Date(v.end_at) > new Date(v.start_at))) throw new Error(t('Return due must be after the handover.'));
+      if (!carIsFree(r.vehicle_id, v.start_at, v.end_at, r.id)) throw new Error(`${plate(car)}: ${t('This car is already booked for part of those dates.')}`);
+      await S.backend.update('rentals', r.id, { ...v, status: 'active' }); toast(t('Saved')); await reload('rentals');
+    },
   });
+  const form = $('form', w); let endTouched = false;
+  const refresh = (e) => {
+    if (e?.target.name === 'end_at') endTouched = true;
+    if (e?.target.name === 'start_at' && !endTouched) {
+      const st = new Date(readForm(form, fields).start_at);
+      if (!isNaN(st)) form.elements.end_at.value = localInput(new Date(st.getTime() + length).toISOString());
+    }
+    const v = readForm(form, fields); const p = priceRental({ ...r, ...v });
+    $('[data-quote]', w).innerHTML = html`<div><span>${t('Booked')}</span><b>${fmtDateTime(r.start_at)} → ${fmtDateTime(r.end_at)} · ${r.days} ${t('Days')} · ${money(r.total)}</b></div>
+      <div><span>${t('Days')}</span><b>${p.days}</b></div><div class="big"><span>${t('Total')}</span><b>${money(p.total)}</b></div>`.toString();
+  };
+  form.addEventListener('input', refresh); form.addEventListener('change', refresh); refresh();
 }
 // Fines and tolls that the database invoices by itself when the car comes back (see private.invoice_pending_fines).
 function finesToInvoice(r) {
