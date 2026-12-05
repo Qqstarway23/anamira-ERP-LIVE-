@@ -68,6 +68,13 @@ Object.assign(AR, { 'Price includes VAT': 'السعر شامل الضريبة', 
   'Car prices include VAT (default for new cars, tariff cards, invoices and expenses)': 'أسعار السيارات شاملة الضريبة (افتراضي للسيارات الجديدة وبطاقات التعرفة والفواتير والمصروفات)' });
 
 // v3.5 Return & settle
+Object.assign(AR, { 'Kilometers start': 'عداد الكيلومترات عند البداية', 'Kilometers end': 'عداد الكيلومترات عند النهاية', 'Km driven': 'الكيلومترات المقطوعة',
+  'Odometer when the car goes out. Filled in from the car.': 'قراءة العداد عند خروج السيارة. تُعبأ من بيانات السيارة.',
+  'Odometer when the car comes back. Leave empty until then.': 'قراءة العداد عند عودة السيارة. اتركها فارغة حتى ذلك الحين.',
+  'Kilometers cannot be below 0.': 'لا يمكن أن تكون الكيلومترات أقل من 0.',
+  'Enter the kilometers start before the kilometers end.': 'أدخل عداد البداية قبل عداد النهاية.',
+  'Kilometers end cannot be lower than kilometers start': 'لا يمكن أن يكون عداد النهاية أقل من عداد البداية',
+  "Kilometers start is lower than the car's odometer": 'عداد البداية أقل من عداد السيارة الحالي' });
 Object.assign(AR, { 'Return & settle': 'استلام السيارة والتسوية', 'Settle up': 'تسوية الحساب', 'Save payment': 'حفظ الدفعة',
   'Payment received now': 'المبلغ المستلم الآن', 'Paid by': 'طريقة الدفع', 'Leave 0 if the customer pays later.': 'اتركه 0 إذا كان العميل سيدفع لاحقاً',
   'Take what is owed from the deposit': 'خصم المبلغ المستحق من التأمين', 'Deposit to give back': 'التأمين المُعاد للعميل',

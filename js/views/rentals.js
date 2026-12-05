@@ -40,6 +40,25 @@ function carIsFree(vehicleId, startAt, endAt, exceptId) {
   return !S.data.rentals.some((r) => r.id !== exceptId && r.vehicle_id === vehicleId && ['booked', 'active'].includes(r.status) && overlaps(r.start_at, r.end_at, startAt, endAt));
 }
 
+// Kilometers start (odometer_out) and end (odometer_in) of an agreement.
+const fmtKm = (n) => (n == null || n === '' ? '—' : `${(+n).toLocaleString()} km`);
+const kmDriven = (r) => (r.odometer_out != null && r.odometer_out !== '' && r.odometer_in != null && r.odometer_in !== '' ? num(r.odometer_in) - num(r.odometer_out) : null);
+function kmProblem(v) {
+  if (v.odometer_out != null && v.odometer_out < 0) return t('Kilometers cannot be below 0.');
+  if (v.odometer_in != null && v.odometer_in < 0) return t('Kilometers cannot be below 0.');
+  if (v.odometer_in != null && v.odometer_out == null) return t('Enter the kilometers start before the kilometers end.');
+  if (kmDriven(v) != null && kmDriven(v) < 0) return `${t('Kilometers end cannot be lower than kilometers start')} (${fmtKm(v.odometer_out)}).`;
+  return '';
+}
+function kmLine(v, car) {
+  const bad = kmProblem(v);
+  if (bad) return html`<div class="wide warn">${icon('triangle-alert')} ${bad}</div>`;
+  const d = kmDriven(v);
+  const low = car && v.odometer_out != null && num(car.odometer) > num(v.odometer_out)
+    ? html`<div class="wide warn">${icon('triangle-alert')} ${t('Kilometers start is lower than the car\'s odometer')} (${fmtKm(car.odometer)})</div>` : '';
+  return html`${d != null ? html`<div><span>${t('Km driven')}</span><b>${fmtKm(d)}</b></div>` : ''}${low}`;
+}
+
 // ── New / edit rental ────────────────────────────────────────────────────────
 function rentalForm(row, prefill = {}) {
   const isNew = !row;
@@ -47,6 +66,7 @@ function rentalForm(row, prefill = {}) {
   const home = S.me?.branch_id || S.data.branches.find((b) => b.active !== false)?.id || null;
   const r = row || { start_at: now.toISOString(), end_at: new Date(now.getTime() + 3 * 86400000).toISOString(), vat_rate: S.settings?.vat_rate ?? 5, deposit: S.settings?.default_deposit ?? 1000, fuel_out: 'full', status: 'booked', extras: 0, discount: 0,
     branch_out_id: home, branch_in_id: home, km_per_day: 0, extra_km_rate: 0, price_includes_vat: S.settings?.prices_include_vat !== false, ...prefill };
+  if (isNew && r.odometer_out == null && r.vehicle_id) r.odometer_out = S.data.vehicles.find((c) => c.id === r.vehicle_id)?.odometer ?? null;
   // A new booking can also register a new customer in the same form (same fields as Customers → Add).
   const canNewCust = isNew && S.can('customers', 'write');
   const custMode = canNewCust ? [{ key: 'cust_mode', label: 'Customer', type: 'select', req: true, def: 'existing',
@@ -65,6 +85,8 @@ function rentalForm(row, prefill = {}) {
     { key: 'price_includes_vat', label: 'Price includes VAT', type: 'checkbox' },
     { key: 'discount', label: 'Discount', type: 'money' }, { key: 'vat_rate', label: 'VAT %', type: 'number', max: 100 },
     { key: 'deposit', label: 'Deposit', type: 'money' }, { key: 'fuel_out', label: 'Fuel out', type: 'select', req: true, options: FUEL },
+    { key: 'odometer_out', label: 'Kilometers start', type: 'int', max: 9999999, help: 'Odometer when the car goes out. Filled in from the car.' },
+    { key: 'odometer_in', label: 'Kilometers end', type: 'int', max: 9999999, help: 'Odometer when the car comes back. Leave empty until then.' },
     { key: 'km_per_day', label: 'Km allowed per day', type: 'int', max: 10000, help: '0 = unlimited.' }, { key: 'extra_km_rate', label: 'Extra km rate', type: 'money' },
     branchRef('branch_out_id', 'Pick-up branch'), branchRef('branch_in_id', 'Return branch'),
     { key: 'driver_name', label: 'Additional driver', max: 120 }, { key: 'driver_license', label: 'Driver licence no.', max: 40 }, { key: 'driver_phone', label: 'Driver phone', type: 'tel', max: 30 },
@@ -86,6 +108,8 @@ function rentalForm(row, prefill = {}) {
         throw new Error(`${plate(car)}: ${t('This car is already booked for these dates. Pick another car or change the dates.')}`);
       }
       if (car && noPrice(car) && !(num(vals.daily_rate) > 0)) throw new Error(t('This car has no rental price yet. Type the daily rate for this booking.'));
+      const kmErr = kmProblem(vals);
+      if (kmErr) throw new Error(kmErr);
       if (isNew && newCust(vals)) {
         // Create (or, after a failed save, update) the customer first, then book the car for them.
         const cust = RESOURCES.customers.fromForm(unprefix(Object.fromEntries(Object.entries(vals).filter(([k]) => k.startsWith(NC)))));
@@ -103,6 +127,7 @@ function rentalForm(row, prefill = {}) {
   // An agreement that is already saved keeps its agreed price when its dates change; a new one follows the price list
   // until the daily rate is typed by hand. Picking another car always starts again from that car's price list.
   let rateTouched = !isNew;
+  let kmTouched = !isNew;
   let card = row?.tariff_card_id ? S.data.tariff_cards.find((c) => c.id === row.tariff_card_id) : null;
   const custOf = (v) => (newCust(v) ? null : v.customer_id || row?.customer_id);
   const listFor = (v) => listPrice(S.data.tariff_cards, S.data.vehicles.find((c) => c.id === (v.vehicle_id || row?.vehicle_id)), custOf(v), v.start_at, v.end_at);
@@ -119,7 +144,11 @@ function rentalForm(row, prefill = {}) {
   const refresh = (ev) => {
     let v = readForm(form, fields);
     const car = S.data.vehicles.find((c) => c.id === (v.vehicle_id || row?.vehicle_id));
-    if (ev?.target.name === 'vehicle_id') rateTouched = false;
+    if (ev?.target.name === 'vehicle_id') {
+      rateTouched = false;
+      // A new car brings its own odometer reading as the start, unless the start was typed by hand.
+      if (!kmTouched && car && form.elements.odometer_out) { form.elements.odometer_out.value = car.odometer ?? ''; v = readForm(form, fields); }
+    }
     if (ev && ['vehicle_id', 'start_at', 'end_at', 'customer_id', 'cust_mode'].includes(ev.target.name) && !rateTouched && car) { applyTariff(v); v = readForm(form, fields); }
     const lp = car ? listFor(v) : null;
     // A price that differs from the price list is allowed (a deal with the customer), but it is shown in red.
@@ -136,6 +165,7 @@ function rentalForm(row, prefill = {}) {
       ${handRate ? html`<div class="wide warn">${icon('triangle-alert')} ${t('Price changed by hand')}: ${money(v.daily_rate)} ${t(v.price_includes_vat ? 'incl. VAT' : '+ VAT')} · ${t('Price list')} ${money(lp.rate)} ${t(lp.incl ? 'incl. VAT' : '+ VAT')} <button type="button" class="btn sm ghost" data-listprice>${t('Use list price')}</button></div>` : ''}
       ${cust && owed > 0.009 ? html`<div class="wide"><span>${t('Customer already owes')}</span><b class="neg">${money(owed)}</b></div>` : ''}
       ${over ? html`<div class="wide warn">${icon('triangle-alert')} ${t('Over credit limit')} (${money(cust.credit_limit)})</div>` : ''}
+      ${kmLine(v, car)}
       ${car && noPrice(car) && !(num(v.daily_rate) > 0) ? html`<div class="wide warn">${icon('triangle-alert')} ${t('This car has no rental price yet. Type the daily rate for this booking.')}</div>` : ''}`.toString();
     // Show which cars are free for the chosen dates
     const free = v.start_at && v.end_at ? S.data.vehicles.filter((c) => c.status !== 'retired' && carIsFree(c.id, v.start_at, v.end_at, row?.id)) : [];
@@ -145,7 +175,7 @@ function rentalForm(row, prefill = {}) {
     if (sel) sel.classList.toggle('bad', !!car && !free.some((c) => c.id === car.id));
     $('[data-avail]', w).innerHTML = html`${icon('car')} ${free.length} ${t('Available')} ${car && !free.some((c) => c.id === car.id) ? html`<b class="neg">· ${plate(car)} ${t('booked')}</b>` : ''}`.toString();
   };
-  form.addEventListener('input', (e) => { if (['daily_rate', 'price_includes_vat'].includes(e.target.name)) rateTouched = true; refresh(e); });
+  form.addEventListener('input', (e) => { if (['daily_rate', 'price_includes_vat'].includes(e.target.name)) rateTouched = true; if (e.target.name === 'odometer_out') kmTouched = true; refresh(e); });
   w.addEventListener('click', (e) => { if (!e.target.closest('[data-listprice]')) return; rateTouched = false; applyTariff(readForm(form, fields), { terms: false }); refresh(); });
   refresh();
 }
@@ -156,7 +186,7 @@ async function handOver(r) {
   formModal({
     title: `${t('Hand over car')} · ${r.ref}`, wide: false,
     fields: [{ key: 'odometer_out', label: 'Odometer out', type: 'int', req: true }, { key: 'fuel_out', label: 'Fuel out', type: 'select', req: true, options: FUEL }],
-    row: { odometer_out: r.odometer_out ?? car?.odometer, fuel_out: r.fuel_out },
+    row: { odometer_out: Math.max(num(r.odometer_out), num(car?.odometer)) || r.odometer_out || car?.odometer, fuel_out: r.fuel_out },
     submitText: t('Hand over car'),
     onSubmit: async (v) => { await S.backend.update('rentals', r.id, { ...v, status: 'active' }); toast(t('Saved')); await reload('rentals'); },
   });
@@ -184,7 +214,7 @@ function returnCar(r) {
   const fines = settleOnly ? 0 : finesToInvoice(r);
   const METHODS = ['cash', 'card', 'bank', 'cheque'];
   const returnFields = settleOnly ? [] : [
-    { key: 'returned_at', label: 'Return car', type: 'datetime', req: true }, { key: 'odometer_in', label: 'Odometer in', type: 'int', req: true, min: r.odometer_out ?? 0 },
+    { key: 'returned_at', label: 'Return car', type: 'datetime', req: true }, { key: 'odometer_in', label: 'Kilometers end', type: 'int', req: true, min: r.odometer_out ?? 0, help: r.odometer_out != null ? `${t('Kilometers start')}: ${fmtKm(r.odometer_out)}` : '' },
     { key: 'fuel_in', label: 'Fuel in', type: 'select', req: true, options: FUEL }, { key: 'extras', label: 'Extras', type: 'money', help: 'Fuel, damage, cleaning…' },
     { ...branchRef('branch_in_id', 'Return branch'), span: true },
   ];
@@ -201,7 +231,7 @@ function returnCar(r) {
   const touched = new Set();
   const w = formModal({
     title: `${t(settleOnly ? 'Settle up' : canPay ? 'Return & settle' : 'Return car')} · ${r.ref}`, fields, wide: false, data: S.data,
-    row: { returned_at: new Date().toISOString(), odometer_in: r.odometer_out, fuel_in: 'full', extras: r.extras, branch_in_id: r.branch_in_id,
+    row: { returned_at: new Date().toISOString(), odometer_in: r.odometer_in ?? r.odometer_out, fuel_in: 'full', extras: r.extras, branch_in_id: r.branch_in_id,
       pay_method: 'cash', dep_method: 'cash', use_deposit: true },
     extra: html`${settleOnly ? '' : html`<p class="muted small">${icon('info')} ${t('For a check card with damages, photos and signatures use Check-out / check-in.')} <a href="#/checkcard?car=${r.vehicle_id}">${t('Open')}</a></p>`}
       ${canPay ? '' : html`<p class="muted small">${icon('info')} ${t('Someone with access to Payments takes the payment afterwards.')}</p>`}
@@ -253,6 +283,7 @@ function returnCar(r) {
     const net = round2(num(v2.pay_amount) - num(v2.dep_amount));
     const p = settleOnly ? null : priceRental({ ...r, ...v, status: 'returned' }, { priorKm: priorKm(r.id), withKm: true });
     $('[data-quote]', w).innerHTML = html`${p ? html`<div><span>${t('Days')}</span><b>${p.days}</b></div>` : ''}
+      ${settleOnly ? '' : kmLine({ odometer_out: r.odometer_out, odometer_in: v.odometer_in })}
       ${p?.extra_km_charge ? html`<div><span>${t('Extra km')}</span><b>${money(p.extra_km_charge)}</b></div>` : ''}
       <div><span>${t('Total')}</span><b>${money(s.total)}</b></div>${num(bal.invoiced) ? html`<div><span>${t('Invoiced')}</span><b>${money(bal.invoiced)}</b></div>` : ''}
       ${fines ? html`<div><span>${t('Fines & Salik')}</span><b>${money(fines)}</b></div>` : ''}
@@ -349,7 +380,7 @@ function detail(r) {
       <section><h3>${icon('users')} ${t('Customer')}</h3><p><b>${c?.full_name}</b></p><p class="muted">${c?.phone} · ${c?.id_number}</p>
         <p class="muted">${t('Licence no.')} ${c?.license_number || '—'} · ${fmtDate(c?.license_expiry)}</p></section>
       <section><h3>${icon('car')} ${t('Car')}</h3><p>${plateTag(v)} <b>${carName(v)}</b></p>
-        <p class="muted">${t('Odometer out')}: ${r.odometer_out ?? '—'} · ${t('Odometer in')}: ${r.odometer_in ?? '—'}</p>
+        <p class="muted">${t('Kilometers start')}: ${fmtKm(r.odometer_out)} · ${t('Kilometers end')}: ${fmtKm(r.odometer_in)}${kmDriven(r) != null ? html` · <b>${t('Km driven')}: ${fmtKm(kmDriven(r))}</b>` : ''}</p>
         <p class="muted">${t('Fuel out')}: ${t(r.fuel_out)} · ${t('Fuel in')}: ${r.fuel_in ? t(r.fuel_in) : '—'}</p>
         <p class="muted">${nameOf(S.data.branches, r.branch_out_id) || '—'} → ${nameOf(S.data.branches, r.branch_in_id) || '—'}</p>
         ${num(r.km_per_day) ? html`<p class="muted">${r.km_per_day} km/${t('day')} · +${money(r.extra_km_rate)}/km</p>` : ''}
@@ -440,7 +471,8 @@ function printContract(r) {
       <section><h3>Hirer · المستأجر</h3><p><b>${c?.full_name}</b></p><p>${c?.phone}</p><p>ID ${c?.id_number} (${fmtDate(c?.id_expiry)})</p>
         <p>Licence ${c?.license_number} (${fmtDate(c?.license_expiry)})</p><p>${c?.nationality}</p></section>
       <section><h3>Vehicle · المركبة</h3><p><b>${carName(v)}</b> ${v?.year || ''}</p><p>Plate ${plate(v)} · ${v?.emirate}</p>
-        <p>Odometer out ${r.odometer_out ?? '______'} · in ${r.odometer_in ?? '______'}</p><p>Fuel out ${r.fuel_out} · in ${r.fuel_in || '______'}</p>
+        <p>Km start · عداد البداية ${r.odometer_out != null ? fmtKm(r.odometer_out) : '______'} · Km end · عداد النهاية ${r.odometer_in != null ? fmtKm(r.odometer_in) : '______'}</p>
+        ${kmDriven(r) != null ? html`<p>Km driven · المسافة المقطوعة <b>${fmtKm(kmDriven(r))}</b></p>` : ''}<p>Fuel out ${r.fuel_out} · in ${r.fuel_in || '______'}</p>
         <p>Km allowed ${num(r.km_per_day) ? `${r.km_per_day}/day · extra ${money(r.extra_km_rate)}/km` : 'unlimited'}</p></section>
     </div>
     ${r.driver_name ? html`<p><b>Additional driver · سائق إضافي:</b> ${r.driver_name}${r.driver_license ? ` · Licence ${r.driver_license}` : ''}${r.driver_phone ? ` · ${r.driver_phone}` : ''}</p>` : ''}
