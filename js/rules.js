@@ -23,7 +23,8 @@ export function extraKmCharge(r, days, priorKm = 0) {
 // gross = days × daily rate + extras + extra km − discount, all on the agreement's VAT basis.
 // VAT on top: subtotal = gross, total = gross + VAT. Price includes VAT: total = gross, VAT = gross × r / (100 + r).
 export function priceRental(r, { priorKm = 0, withKm = r.status === 'returned' } = {}) {
-  const days = billedDays(r.start_at, r.end_at, r.returned_at);
+  // v3.9: days typed by the super admin (rentals.days_charged) win over the days counted from the dates.
+  const days = num(r.days_charged) > 0 ? Math.trunc(num(r.days_charged)) : billedDays(r.start_at, r.end_at, r.returned_at);
   const km = withKm ? extraKmCharge(r, days, priorKm) : 0;
   const gross = round2(days * num(r.daily_rate) + num(r.extras) + km - num(r.discount));
   const { amount: subtotal, vat } = splitVat(gross, r.price_includes_vat ? 'inclusive' : 'exclusive', r.vat_rate);
@@ -170,7 +171,8 @@ const MATRIX = {
   vehicles:      { write: ['admin', 'manager'], remove: ['admin'] },
   customers:     { write: ['admin', 'manager', 'agent', 'staff'], remove: ['admin', 'manager'] },
   rentals:       { write: ['admin', 'manager', 'agent', 'staff'], remove: ['admin'] },
-  payments:      { write: ['admin', 'manager', 'agent', 'accountant', 'staff'], edit: ['admin', 'accountant'], remove: ['admin', 'accountant'], cancel: ['admin', 'accountant'] },
+  // v3.9: changing, cancelling and deleting a payment is for the super admin only (see superAdminOnly below).
+  payments:      { write: ['admin', 'manager', 'agent', 'accountant', 'staff'], edit: [], remove: [], cancel: [] },
   fines:         { write: ['admin', 'manager', 'accountant'], remove: ['admin', 'accountant'] },
   maintenance:   { write: ['admin', 'manager', 'agent', 'staff'], remove: ['admin', 'manager'] },
   expenses:      { read: ['admin', 'manager', 'accountant'], write: ['admin', 'manager', 'accountant'], remove: ['admin', 'accountant'] },
@@ -237,6 +239,8 @@ const STAFF_TABLES = {
 // The activity log is readable by the super admin only (profiles.is_super_admin, set in the Supabase SQL Editor).
 // Mirrors private.is_super_admin() in 20261201000002_audit_log.sql.
 export const superAdmin = (p) => !!(p && p.active && p.role === 'admin' && p.is_super_admin);
+// v3.9 (20261205000001_super_admin_edits.sql): actions only the super admin may take, whatever the role matrix says.
+export const superAdminOnly = (table, action) => table === 'payments' && ['edit', 'remove', 'cancel'].includes(action);
 
 export function can(role, table, action, access) {
   const m = MATRIX[table]; if (!role || !m) return false;

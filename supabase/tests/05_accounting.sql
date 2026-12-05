@@ -188,7 +188,8 @@ do $$ declare rid uuid := (select id from t_ids where k='rental'); pid uuid := (
   if (select a.code from public.journal_lines l join public.accounts a on a.id = l.account_id where l.journal_id = j and l.debit > 0) <> '1030'
   or (select a.code from public.journal_lines l join public.accounts a on a.id = l.account_id where l.journal_id = j and l.credit > 0) <> '1100' then raise exception 'FAIL payment posting'; end if;
 end $$;
-select pg_temp.as_user('acct@x.test'); set role authenticated;
+-- v3.9: changing or cancelling a payment is for the super admin only (12_super_admin_edits.sql tests the refusals).
+select pg_temp.as_user('admin@x.test'); set role authenticated;
 do $$ declare pid uuid := (select id from t_ids where k='pay'); j1 uuid; j2 uuid; begin
   j1 := pg_temp.live('payment', pid);
   update public.payments set note = 'just a note' where id = pid;
@@ -226,7 +227,9 @@ do $$ declare cid uuid := (select id from t_ids where k='cust'); adv uuid; inv u
   if (select outstanding from public.invoice_balances where invoice_id = inv2) <> 250 or (select pay_status from public.invoice_balances where invoice_id = inv2) <> 'part_paid' then raise exception 'FAIL part paid'; end if;
   begin update public.invoices set status = 'void' where id = inv; raise exception 'FAIL void paid invoice'; exception when raise_exception then if sqlerrm not like '%remove the allocations%' then raise; end if; end;
   begin update public.invoices set amount = 100 where id = inv; raise exception 'FAIL lower paid invoice'; exception when raise_exception then if sqlerrm not like '%cannot be lower%' then raise; end if; end;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);   -- v3.9: the super admin changes payments
   begin update public.payments set amount = 10 where id = adv; raise exception 'FAIL lower allocated payment'; exception when raise_exception then if sqlerrm not like '%allocations first%' then raise; end if; end;
+  perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
   -- another customer's payment cannot settle this invoice
   begin insert into public.allocations (payment_id, invoice_id, amount)
           values ((select id from public.payments where customer_id <> cid and kind = 'payment' and status = 'posted' limit 1), inv2, 1);

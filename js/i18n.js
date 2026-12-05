@@ -75,6 +75,13 @@ Object.assign(AR, { 'Kilometers start': 'عداد الكيلومترات عند 
   'Enter the kilometers start before the kilometers end.': 'أدخل عداد البداية قبل عداد النهاية.',
   'Kilometers end cannot be lower than kilometers start': 'لا يمكن أن يكون عداد النهاية أقل من عداد البداية',
   "Kilometers start is lower than the car's odometer": 'عداد البداية أقل من عداد السيارة الحالي' });
+// v3.9: super admin corrections of payments and days
+Object.assign(AR, { 'Edit payment': 'تعديل الدفعة', 'Revoke payment': 'إلغاء الدفعة', 'Edit days': 'تعديل الأيام',
+  'Edit payment (super admin)': 'تعديل الدفعة (المشرف العام)', 'Revoke payment (super admin)': 'إلغاء الدفعة (المشرف العام)',
+  'Delete payment (super admin)': 'حذف الدفعة (المشرف العام)', 'Edit days (super admin)': 'تعديل الأيام (المشرف العام)',
+  'Days charged': 'الأيام المحتسبة', 'Days set by the super admin': 'الأيام حددها المشرف العام', 'Days from the dates': 'الأيام حسب التواريخ',
+  'Save changes': 'حفظ التعديلات', 'Was': 'كان', 'Balance after this': 'الرصيد بعد التعديل', 'Reason': 'السبب', 'Returned': 'تاريخ الإرجاع',
+  'revoked': 'أُلغيت', 'Super admin only.': 'للمشرف العام فقط.' });
 Object.assign(AR, { 'Return & settle': 'استلام السيارة والتسوية', 'Settle up': 'تسوية الحساب', 'Save payment': 'حفظ الدفعة',
   'Payment received now': 'المبلغ المستلم الآن', 'Paid by': 'طريقة الدفع', 'Leave 0 if the customer pays later.': 'اتركه 0 إذا كان العميل سيدفع لاحقاً',
   'Take what is owed from the deposit': 'خصم المبلغ المستحق من التأمين', 'Deposit to give back': 'التأمين المُعاد للعميل',

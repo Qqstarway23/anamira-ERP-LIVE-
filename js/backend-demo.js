@@ -1,7 +1,7 @@
 // Demo backend: runs entirely in this browser with sample data, so anyone can explore the system
 // without an account. It re-implements the database rules so the demo behaves like the real thing.
-import { priceRental, RENTAL_FLOW, overlaps, balanceOf, can, superAdmin, TOLL_KINDS, STAFF_AREAS, STAFF_DEFAULT, applyDocVat, vatCheckRows } from './rules.js';
-import { uuid, round2, dateInput } from './util.js';
+import { priceRental, RENTAL_FLOW, overlaps, balanceOf, can, superAdmin, superAdminOnly, TOLL_KINDS, STAFF_AREAS, STAFF_DEFAULT, applyDocVat, vatCheckRows } from './rules.js';
+import { uuid, round2, num, dateInput } from './util.js';
 import { createGL, seedAccounting, todayDxb } from './gl.js';
 
 const KEY = 'anamira.demo.v3';
@@ -305,7 +305,10 @@ export function createDemoBackend() {
   const need = (table, action) => { if (!canMe(table, action)) deny(); };
   const find = (table, id) => db[table].find((r) => r.id === id);
   // Team members' per-area levels come from their profile, like profiles.access in the database.
-  function canMe(table, action) { return can(role, table, action, db.profiles.find((p) => p.id === meId())?.access); }
+  function canMe(table, action) {
+    if (superAdminOnly(table, action)) return superAdmin(find('profiles', meId()));
+    return can(role, table, action, db.profiles.find((p) => p.id === meId())?.access);
+  }
   // Demos saved before v3.1 get the team member and the invite list.
   let upgraded = false;
   if (!db.team_invites) { db.team_invites = []; upgraded = true; }
@@ -387,15 +390,20 @@ export function createDemoBackend() {
   const priorKm = (rentalId) => db.vehicle_replacements.filter((x) => x.rental_id === rentalId)
     .reduce((a, x) => a + Math.max(0, x.old_odometer_in - (x.old_odometer_out ?? x.old_odometer_in)), 0);
 
-  function rentalRules(next, prev, { replacing = false } = {}) {
+  function rentalRules(next, prev, { replacing = false, superEdit = false } = {}) {
     if (prev) {
-      if (['returned', 'cancelled'].includes(prev.status)) throw new Error(`Rental ${prev.ref} is closed and cannot be changed`);
+      if (superEdit) {
+        // v3.9 super_edit_rental: only the dates, days charged and daily rate change, also on a returned agreement
+        if (prev.status === 'cancelled') throw new Error(`Rental ${prev.ref} is cancelled and cannot be changed`);
+      } else if (['returned', 'cancelled'].includes(prev.status)) throw new Error(`Rental ${prev.ref} is closed and cannot be changed`);
+      else if (['start_at', 'end_at', 'returned_at'].some((k) => String(next[k] ?? '') !== String(prev[k] ?? ''))) next.days_charged = null;
       if (next.status !== prev.status && !RENTAL_FLOW[prev.status].includes(next.status)) throw new Error(`Cannot move rental from ${prev.status} to ${next.status}`);
       if (prev.status === 'active' && (next.customer_id !== prev.customer_id || (next.vehicle_id !== prev.vehicle_id && !replacing))) {
         throw new Error('Car and customer cannot change once the rental has started. Use Replace vehicle to swap the car.');
       }
       next.cancelled_at = next.status === 'cancelled' ? (prev.cancelled_at || new Date().toISOString()) : null;
     } else if (!['booked', 'active'].includes(next.status)) throw new Error('New rentals start as booked or active');
+    if (!prev) next.days_charged = null;
     if (!(new Date(next.end_at) > new Date(next.start_at))) throw new Error('End must be after start');
     const c = find('customers', next.customer_id); const v = find('vehicles', next.vehicle_id);
     if (!c || !v) throw new Error('Pick a customer and a car');
@@ -472,6 +480,73 @@ export function createDemoBackend() {
       if (v.status === m.kind) v.status = 'available';
       v.odometer = Math.max(v.odometer, +m.odometer_in); if (m.to_branch_id) v.branch_id = m.to_branch_id;
     } else if (!prev) v.status = m.kind;
+  }
+
+  // ── v3.9: the super admin corrects payments and the days of an agreement (mirror 20261205000001_super_admin_edits.sql) ──
+  const isSuper = () => superAdmin(find('profiles', meId()));
+  const dxb = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '');
+  const reasonOf = (r) => String(r || '').trim().slice(0, 300);
+  const histEvent = (rentalId, details) => { if (rentalId) db.rental_events.unshift({ id: db.seq.event++, rental_id: rentalId, at: new Date().toISOString(), action: 'edited', details: details.slice(0, 2000), actor: meId(), actor_name: meName() }); };
+  function superEditPayment({ p_id, p_kind, p_method, p_amount, p_paid_at, p_reference, p_note, p_reason }) {
+    if (!isSuper()) throw new Error('Only the super admin can change a payment');
+    const p = find('payments', p_id); if (!p) throw new Error('Payment not found');
+    if (p.status === 'cancelled') throw new Error(`Payment ${p.ref} is cancelled and cannot be changed`);
+    const why = reasonOf(p_reason); if (why.length < 3) throw new Error('Say why the payment is being changed');
+    if (!['payment', 'advance', 'refund', 'deposit', 'deposit_return'].includes(p_kind)) throw new Error('Pick the kind of payment');
+    if (!['cash', 'card', 'bank', 'cheque'].includes(p_method)) throw new Error('Pick how it was paid');
+    if (!(num(p_amount) > 0)) throw new Error('Amount must be more than zero');
+    if (!p_paid_at) throw new Error('Enter the payment date');
+    if (String(p_reference || '').length > 60) throw new Error('The reference can be at most 60 characters');
+    const amt = round2(num(p_amount)); const chg = [];
+    if (p_kind !== p.kind) chg.push(`kind ${p.kind} → ${p_kind}`);
+    if (p_method !== p.method) chg.push(`method ${p.method} → ${p_method}`);
+    if (amt !== num(p.amount)) chg.push(`amount ${num(p.amount).toFixed(2)} → ${amt.toFixed(2)}`);
+    if (new Date(p_paid_at).getTime() !== new Date(p.paid_at).getTime()) chg.push(`date ${dxb(p.paid_at)} → ${dxb(p_paid_at)}`);
+    if (String(p_reference || '') !== String(p.reference || '')) chg.push(`reference ${p.reference || '—'} → ${p_reference || '—'}`);
+    const what = chg.join(', ') || 'note only';
+    const before = { ...p };
+    const next = { ...p, kind: p_kind, method: p_method, amount: amt, paid_at: new Date(p_paid_at).toISOString(), reference: String(p_reference || ''),
+      cash_account_id: p_method !== p.method ? null : p.cash_account_id,
+      note: `${String(p_note || '').trim()} [Changed by super admin: ${what}. ${why}]`.trim().slice(0, 1000) };
+    gl.before('payments', next, p);
+    Object.assign(p, next);
+    histEvent(p.rental_id, `Payment ${p.ref} changed by super admin: ${what}. Reason: ${why}`);
+    log('payments', p, 'update', '', diff(before, p), before); save();
+    return { ref: p.ref, amount: p.amount_base, old_amount: before.amount_base, kind: p.kind, changes: chg };
+  }
+  function revokePayment(id, reason) {
+    if (!isSuper()) throw new Error('Only the super admin can revoke a payment');
+    const p = find('payments', id); if (!p) throw new Error('Payment not found');
+    if (p.status === 'cancelled') throw new Error(`Payment ${p.ref} is already cancelled`);
+    const why = reasonOf(reason); if (!why) throw new Error('Give the reason for revoking');
+    const before = { ...p };
+    Object.assign(p, { status: 'cancelled', cancel_reason: why, cancelled_at: new Date().toISOString(), cancelled_by: meId() });
+    histEvent(p.rental_id, `Payment ${p.ref} (${p.kind.replace(/_/g, ' ')} ${num(p.amount_base ?? p.amount).toFixed(2)}) revoked by super admin. Reason: ${why}`);
+    log('payments', p, 'update', ' → cancelled', diff(before, p), before); save();
+    return { ref: p.ref, amount: p.amount_base, kind: p.kind };
+  }
+  function superEditRental({ p_id, p_start, p_end, p_returned, p_days, p_daily_rate, p_reason }) {
+    if (!isSuper()) throw new Error('Only the super admin can change the days of an agreement');
+    const r = find('rentals', p_id); if (!r) throw new Error('Rental not found');
+    if (r.status === 'cancelled') throw new Error(`Rental ${r.ref} is cancelled and cannot be changed`);
+    const why = reasonOf(p_reason); if (why.length < 3) throw new Error('Say why the agreement is being changed');
+    if (!p_start || !p_end) throw new Error('Enter the start and the end');
+    if (!(new Date(p_end) > new Date(p_start))) throw new Error('End must be after start');
+    if (r.status === 'returned' && !p_returned) throw new Error('Enter when the car came back');
+    if (p_returned && new Date(p_returned) < new Date(p_start)) throw new Error('The return cannot be before the start');
+    if (p_days != null && p_days !== '' && (+p_days < 1 || +p_days > 3650)) throw new Error('Days must be between 1 and 3650');
+    if (p_daily_rate == null || p_daily_rate === '' || num(p_daily_rate) < 0) throw new Error('Enter the daily rate');
+    const before = { ...r };
+    const next = { ...r, start_at: new Date(p_start).toISOString(), end_at: new Date(p_end).toISOString(),
+      returned_at: r.status === 'returned' ? new Date(p_returned).toISOString() : null,
+      days_charged: p_days == null || p_days === '' ? null : Math.trunc(+p_days), daily_rate: round2(num(p_daily_rate)) };
+    rentalRules(next, r, { superEdit: true });
+    gl.before('rentals', next, r);
+    Object.assign(r, next);
+    afterRental(r, before);
+    histEvent(r.id, `Super admin correction: ${r.days} day(s) × ${num(r.daily_rate).toFixed(2)} = total ${num(r.total).toFixed(2)} (was ${before.days} day(s) × ${num(before.daily_rate).toFixed(2)} = ${num(before.total).toFixed(2)})${r.days_charged ? ' · days typed by hand' : ''}. Reason: ${why}`);
+    log('rentals', r, 'update', '', diff(before, r), before); save();
+    return { ref: r.ref, days: r.days, old_days: before.days, total: r.total, old_total: before.total };
   }
 
   const DEFAULTS = {
@@ -921,6 +996,11 @@ export function createDemoBackend() {
       });
     },
     async rpc(name, args = {}) {
+      if (name === 'cancel_payment') {
+        // v3.9: the super admin only; same as revoke_payment
+        if (!String(args.p_reason || '').trim()) throw new Error('Give the reason for cancelling');
+        const out = tx(() => revokePayment(args.p_id, args.p_reason)); listener('payments'); return out;
+      }
       if (gl.RPC[name]) {
         const out = tx(() => gl.RPC[name](args));
         listener({ voucher_action: 'vouchers', cancel_payment: 'payments', run_depreciation: 'assets', dispose_asset: 'assets', close_period: 'fiscal_periods', reopen_period: 'fiscal_periods', gl_balances: 'none', gl_ledger: 'none', gl_cash_flow: 'none', vat_return: 'none' }[name] || 'journals');
@@ -943,6 +1023,9 @@ export function createDemoBackend() {
           out = { ref: p.ref, amount: p.amount_base ?? p.amount, kind: p.kind, allocations: al }; save(); listener('payments'); return out;
         }
         else if (name === 'delete_customer') { out = deleteCustomer(args); save(); listener('customers'); return out; }
+        else if (name === 'super_edit_payment') { out = superEditPayment(args); listener('payments'); return out; }
+        else if (name === 'revoke_payment') { out = revokePayment(args.p_id, args.p_reason); listener('payments'); return out; }
+        else if (name === 'super_edit_rental') { out = superEditRental(args); listener('rentals'); return out; }
         else if (name === 'reconcile_fines') {
           need('fines', 'write');
           if (!args.p_from || !args.p_to || args.p_to < args.p_from) throw new Error('Pick a valid period');

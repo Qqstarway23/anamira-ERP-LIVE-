@@ -386,7 +386,9 @@ function detail(r) {
         ${num(r.km_per_day) ? html`<p class="muted">${r.km_per_day} km/${t('day')} · +${money(r.extra_km_rate)}/km</p>` : ''}
         ${r.driver_name ? html`<p class="muted">${t('Additional driver')}: ${r.driver_name} ${r.driver_license ? `· ${r.driver_license}` : ''}</p>` : ''}</section>
       <section><h3>${icon('calendar')} ${t('Days')}</h3><p>${fmtDateTime(r.start_at)} → ${fmtDateTime(r.end_at)}</p>
-        ${r.returned_at ? html`<p class="muted">${t('returned')}: ${fmtDateTime(r.returned_at)}</p>` : ''}<p><b>${r.days}</b> × ${money(r.daily_rate)}</p></section>
+        ${r.returned_at ? html`<p class="muted">${t('returned')}: ${fmtDateTime(r.returned_at)}</p>` : ''}<p><b>${r.days}</b> × ${money(r.daily_rate)}</p>
+        ${r.days_charged ? html`<p class="muted small">${icon('lock')} ${t('Days set by the super admin')}</p>` : ''}
+        ${S.isSuperAdmin && r.status !== 'cancelled' ? html`<button class="btn sm ghost" data-daysedit>${icon('pencil')} ${t('Edit days (super admin)')}</button>` : ''}</section>
       <section class="money-box"><div><span>${t('Before VAT')}</span><b>${money(r.subtotal)}</b></div><div><span>${t('VAT')} ${num(r.vat_rate)}% · ${t(r.price_includes_vat ? 'incl. VAT' : '+ VAT')}</span><b>${money(r.vat)}</b></div>
         ${num(r.extra_km_charge) ? html`<div><span>${t('Extra km')}</span><b>${money(r.extra_km_charge)}</b></div>` : ''}
         <div><span>${t('Total')}</span><b>${money(r.total)}</b></div>${num(b.invoiced) ? html`<div><span>${t('Invoiced')}</span><b>${money(b.invoiced)}</b></div>` : ''}<div><span>${t('Paid')}</span><b>${money(b.paid)}</b></div>
@@ -403,7 +405,10 @@ function detail(r) {
     ${table(pays, [
       { label: 'Reference', cell: (p) => html`<span class="mono">${p.ref}</span>` }, { label: 'Date', cell: (p) => fmtDateTime(p.paid_at) },
       { label: 'Kind', cell: (p) => badge(p.kind) }, { label: 'Method', cell: (p) => t(p.method) }, { label: 'Amount', cell: (p) => html`<span class="${p.status === 'cancelled' ? 'strike' : ''}">${money(p.amount_base ?? p.amount)}</span>${p.status === 'cancelled' ? badge('cancelled') : ''}`, cls: 'num' }],
-      S.isSuperAdmin ? { actions: (p) => html`<button class="icon-btn danger" data-paydel="${p.id}" title="${t('Delete payment (super admin)')}" aria-label="${t('Delete payment (super admin)')}">${icon('trash-2')}</button>` } : {})}
+      S.isSuperAdmin ? { actions: (p) => html`${p.status !== 'cancelled' ? html`<button class="icon-btn" data-payedit="${p.id}" title="${t('Edit payment (super admin)')}" aria-label="${t('Edit payment (super admin)')}">${icon('pencil')}</button>
+        <button class="icon-btn danger" data-payrevoke="${p.id}" title="${t('Revoke payment (super admin)')}" aria-label="${t('Revoke payment (super admin)')}">${icon('ban')}</button>` : ''}
+        <button class="icon-btn danger" data-paydel="${p.id}" title="${t('Delete payment (super admin)')}" aria-label="${t('Delete payment (super admin)')}">${icon('trash-2')}</button>` } : {})}
+    ${pays.some((p) => p.status === 'cancelled' && p.cancel_reason) ? html`<p class="muted small">${pays.filter((p) => p.status === 'cancelled' && p.cancel_reason).map((p) => html`<span class="block">${icon('ban')} ${p.ref} ${t('Cancelled')}: ${p.cancel_reason}</span>`)}</p>` : ''}
     ${fines.length ? html`<h3 class="sub">${icon('siren')} ${t('Fines & Salik')}</h3>${table(fines, [
       { label: 'Occurred', cell: (f) => fmtDateTime(f.occurred_at) }, { label: 'Kind', cell: (f) => t(f.kind) },
       { label: 'Amount', cell: (f) => money(+f.amount + +f.admin_fee), cls: 'num' }, { label: 'Status', cell: (f) => badge(f.status) }])}` : ''}
@@ -421,7 +426,12 @@ function detail(r) {
     <div class="form-actions wrap">${actionButtons(r, true)}</div>`,
   });
   wire(w, true);
-  w.addEventListener('click', (e) => { const b = e.target.closest('[data-paydel]'); if (b) deletePayment(r, b.dataset.paydel); });
+  w.addEventListener('click', (e) => {
+    const d = e.target.closest('[data-paydel]'); if (d) deletePayment(r, d.dataset.paydel);
+    const ed = e.target.closest('[data-payedit]'); if (ed) editPayment(r, ed.dataset.payedit);
+    const rv = e.target.closest('[data-payrevoke]'); if (rv) revokePayment(r, rv.dataset.payrevoke);
+    if (e.target.closest('[data-daysedit]')) editDays(r);
+  });
 }
 
 // Super admin only (public.delete_payment checks it again): remove a payment entered twice. Its journal entry is reversed.
@@ -442,6 +452,95 @@ function deletePayment(r, id) {
       setTimeout(() => detail(S.data.rentals.find((x) => x.id === r.id) || r), 0);
     },
   });
+}
+
+// ── Super admin corrections (v3.9): the database checks the super admin again and reverses and re-posts the entries ──
+const reopen = (r) => setTimeout(() => detail(S.data.rentals.find((x) => x.id === r.id) || r), 0);
+const PAY_KINDS = ['payment', 'deposit', 'refund', 'deposit_return'];
+const PAY_METHODS = ['cash', 'card', 'bank', 'cheque'];
+const reasonField = { key: 'reason', label: 'Reason', type: 'textarea', req: true, max: 300, span: 2, help: 'Kept in the agreement history and the activity log.' };
+
+function editPayment(r, id) {
+  const p = S.data.payments.find((x) => x.id === id); if (!p) return;
+  const fields = [
+    { key: 'kind', label: 'Kind', type: 'select', req: true, options: PAY_KINDS.map((k) => [k, t(k)]) },
+    { key: 'method', label: 'Method', type: 'select', req: true, options: PAY_METHODS.map((k) => [k, t(k)]) },
+    { key: 'amount', label: 'Amount', type: 'money', req: true, min: 0.01 },
+    { key: 'paid_at', label: 'Date', type: 'datetime', req: true },
+    { key: 'reference', label: 'Cheque / transfer / card ref.', max: 60 },
+    { key: 'note', label: 'Notes', type: 'textarea', span: true },
+    reasonField,
+  ];
+  const w = formModal({
+    title: html`${icon('pencil')} ${t('Edit payment')} · ${p.ref}`, wide: false, submitText: t('Save changes'),
+    fields, row: { kind: p.kind, method: p.method, amount: p.amount, paid_at: p.paid_at, reference: p.reference || '', note: p.note || '', reason: '' },
+    extra: html`<div class="quote" data-quote></div>
+      <p class="muted small">${icon('info')} ${t('Super admin only. The payment keeps its number; its journal entry is reversed and posted again with the new figures, so the books stay balanced.')}</p>`,
+    onSubmit: async (v) => {
+      const out = await S.backend.rpc('super_edit_payment', { p_id: id, p_kind: v.kind, p_method: v.method, p_amount: v.amount, p_paid_at: v.paid_at,
+        p_reference: v.reference || '', p_note: v.note || '', p_reason: v.reason });
+      toast(`${out.ref} ${t('Saved')}`); await reload('payments', 'rentals'); reopen(r);
+    },
+  });
+  const form = $('form', w);
+  const bal = S.data.rental_balances.find((b) => b.rental_id === r.id) || {};
+  const sign = (k) => (['payment'].includes(k) ? 1 : k === 'refund' ? -1 : 0);
+  const refresh = () => {
+    const v = readForm(form, fields);
+    const after = round2(num(bal.balance) + sign(p.kind) * num(p.amount_base ?? p.amount) - sign(v.kind) * num(v.amount));
+    $('[data-quote]', w).innerHTML = html`<div><span>${t('Was')}</span><b>${t(p.kind)} · ${t(p.method)} · ${money(p.amount_base ?? p.amount)}</b></div>
+      <div class="big"><span>${t('Balance after this')}</span><b class="${after > 0.009 ? 'neg' : 'pos'}">${money(after)}</b></div>`.toString();
+  };
+  form.addEventListener('input', refresh); form.addEventListener('change', refresh); refresh();
+}
+
+function revokePayment(r, id) {
+  const p = S.data.payments.find((x) => x.id === id); if (!p) return;
+  formModal({
+    title: html`${icon('ban')} ${t('Revoke payment')} · ${p.ref}`, wide: false, submitText: t('Revoke payment'),
+    fields: [reasonField], row: { reason: '' },
+    extra: html`<div class="delete-scope"><p><b>${p.ref}</b> · ${t(p.kind)} · ${t(p.method)} · <b>${money(p.amount_base ?? p.amount)}</b> · ${fmtDateTime(p.paid_at)}</p>
+      <p class="muted small">${t('The payment stays on the agreement, struck through with the reason. It no longer counts in the balance and its journal entry is reversed.')}</p></div>`,
+    onMount: (w) => { const b = w.querySelector('button[type=submit]'); b?.classList.replace('primary', 'danger'); const sc = w.querySelector('.delete-scope'); const g = w.querySelector('.grid-form'); if (sc && g) g.before(sc); },
+    onSubmit: async (v) => {
+      const out = await S.backend.rpc('revoke_payment', { p_id: id, p_reason: v.reason });
+      toast(`${out.ref} ${t('revoked')}`); await reload('payments', 'rentals'); reopen(r);
+    },
+  });
+}
+
+function editDays(r) {
+  const returned = r.status === 'returned';
+  const fields = [
+    { key: 'start_at', label: 'Start', type: 'datetime', req: true }, { key: 'end_at', label: 'End', type: 'datetime', req: true },
+    ...(returned ? [{ key: 'returned_at', label: 'Returned', type: 'datetime', req: true }] : []),
+    { key: 'days_charged', label: 'Days charged', type: 'int', min: 1, max: 3650, help: 'Leave empty to count the days from the dates. Typed days stay until someone changes the dates.' },
+    { key: 'daily_rate', label: 'Daily rate', type: 'money', req: true },
+    reasonField,
+  ];
+  const w = formModal({
+    title: html`${icon('calendar')} ${t('Edit days')} · ${r.ref}`, wide: false, submitText: t('Save changes'),
+    fields, row: { start_at: r.start_at, end_at: r.end_at, returned_at: r.returned_at, days_charged: r.days_charged ?? '', daily_rate: r.daily_rate, reason: '' },
+    extra: html`<div class="quote" data-quote></div>
+      <p class="muted small">${icon('info')} ${t('Super admin only.')} ${returned ? t('The agreement is closed: its income entry is reversed and posted again with the new total.') : t('The new total is used when the car comes back.')}</p>`,
+    onSubmit: async (v) => {
+      const out = await S.backend.rpc('super_edit_rental', { p_id: r.id, p_start: v.start_at, p_end: v.end_at, p_returned: returned ? v.returned_at : null,
+        p_days: v.days_charged ?? null, p_daily_rate: v.daily_rate, p_reason: v.reason });
+      toast(`${out.ref}: ${out.days} ${t('Days')} · ${money(out.total)}`); await reload('rentals'); reopen(r);
+    },
+  });
+  const form = $('form', w);
+  const refresh = () => {
+    const v = readForm(form, fields);
+    const p = priceRental({ ...r, ...v, returned_at: returned ? v.returned_at : null }, { priorKm: priorKm(r.id), withKm: returned });
+    const fromDates = priceRental({ ...r, ...v, days_charged: null, returned_at: returned ? v.returned_at : null }, { priorKm: priorKm(r.id), withKm: returned }).days;
+    $('[data-quote]', w).innerHTML = html`<div><span>${t('Days')}</span><b>${p.days}</b></div>
+      ${v.days_charged ? html`<div><span>${t('Days from the dates')}</span><b>${fromDates}</b></div>` : ''}
+      <div><span>${t('Before VAT')}</span><b>${money(p.subtotal)}</b></div><div><span>${t('VAT')} ${num(r.vat_rate)}%</span><b>${money(p.vat)}</b></div>
+      <div class="big"><span>${t('Total')}</span><b>${money(p.total)}</b></div>
+      <div class="wide"><span>${t('Was')}</span><b>${r.days} ${t('Days')} · ${money(r.total)}</b></div>`.toString();
+  };
+  form.addEventListener('input', refresh); form.addEventListener('change', refresh); refresh();
 }
 
 function actionButtons(r, big = false) {
