@@ -38,6 +38,16 @@ Most car prices are quoted with VAT inside: a Hyundai Sonata at AED 170 a day is
 * Fines invoices: VAT is on the admin fee only, and only the fee counts as a standard-rated sale in the VAT return.
 * **Accounting → VAT check** lists every agreement, open invoice, open bill and expense with its VAT treatment, marks VAT that is wrong (for example 5% added on top of a price that already includes it) or worth a look (no VAT at all), and fixes one with a click. The ledger entry is reversed and posted again.
 
+## Rental prices (v3.7.2)
+
+A new agreement takes its daily rate from the price list: the customer's own tariff card for the car's group, else the group's standard tariff card, else the car's own daily price (weekly or monthly price when the rental is long enough and that is cheaper).
+
+* The car list in the New rental form shows the tariff card price next to the car's own price when a card will be used instead.
+* Picking another car always takes that car's price list again, also when editing a booking.
+* A rate typed by hand is allowed (a deal with the customer), but the form shows it in red next to the list price, with **Use list price** to go back.
+* Booked and running agreements whose rate is not the list price get a **Not the list price** number check. Mark it OK when the price was agreed.
+* `supabase/checks/price-check.sql` (read-only) lists every agreement whose rate differs from today's price list.
+
 ## The rental flow
 
 ```

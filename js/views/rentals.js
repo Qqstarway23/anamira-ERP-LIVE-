@@ -3,7 +3,7 @@ import { html, icon, $, matches, money, fmtDateTime, fmtDate, plate, carName, to
 import { t } from '../i18n.js';
 import { table, actBtn, wireActions, formModal, openModal, closeModal, toast, badge, plateTag, readForm } from '../ui.js';
 import { lookups, carLabel, nameOf, RESOURCES } from '../schema.js';
-import { priceRental, suggestDailyRate, overlaps, pickTariff, FUEL } from '../rules.js';
+import { priceRental, overlaps, listPrice, pickTariff, FUEL } from '../rules.js';
 import { customerEntries, lastBalance } from '../ledger.js';
 import { S, reload } from '../store.js';
 import { printDoc, exportCsv } from './doc.js';
@@ -17,6 +17,15 @@ const tone = (r) => (isOverdue(r) ? 'overdue' : r.status);
 const state = { q: '', filter: 'open' };
 // A car whose rental price is not decided yet is saved with a daily rate of 0.
 const noPrice = (car) => !(num(car?.daily_rate) > 0);
+const near = (a, b) => Math.abs(num(a) - num(b)) < 0.005;
+const vatTag = (incl) => t(incl === false ? '+ VAT' : 'incl. VAT');
+// The car's price in the car list, and the group's tariff card price when that is what a booking will take.
+function carPriceLabel(v) {
+  const own = noPrice(v) ? t('Price not set') : `${money(v.daily_rate)} ${vatTag(v.price_includes_vat)}`;
+  const card = pickTariff(S.data.tariff_cards, v, null, new Date().toISOString());
+  const differs = card && (!near(card.daily_rate, v.daily_rate) || (card.price_includes_vat !== false) !== (v.price_includes_vat !== false));
+  return `${carLabel(v)} · ${own}${differs ? ` · ${t('Tariff card')} ${card.name}: ${money(card.daily_rate)} ${vatTag(card.price_includes_vat)}` : ''}`;
+}
 // New-customer fields in the New rental form are prefixed so they do not clash with the rental's own fields.
 const NC = 'nc_';
 const unprefix = (v) => Object.fromEntries(Object.entries(v).filter(([k]) => k.startsWith(NC)).map(([k, x]) => [k.slice(NC.length), x]));
@@ -51,7 +60,7 @@ function rentalForm(row, prefill = {}) {
       ...(canNewCust ? { show: (v) => !newCust(v) } : {}) },
     ...custFields,
     { key: 'start_at', label: 'Start', type: 'datetime', req: true }, { key: 'end_at', label: 'End', type: 'datetime', req: true },
-    { key: 'vehicle_id', label: 'Car', type: 'ref', ref: 'vehicles', req: true, refLabel: (v) => `${carLabel(v)} · ${noPrice(v) ? t('Price not set') : `${money(v.daily_rate)} ${t(v.price_includes_vat === false ? '+ VAT' : 'incl. VAT')}`}`, refFilter: (v) => v.status !== 'retired' },
+    { key: 'vehicle_id', label: 'Car', type: 'ref', ref: 'vehicles', req: true, refLabel: (v) => carPriceLabel(v), refFilter: (v) => v.status !== 'retired' },
     { key: 'daily_rate', label: 'Daily rate', type: 'money', req: true }, { key: 'extras', label: 'Extras', type: 'money' },
     { key: 'price_includes_vat', label: 'Price includes VAT', type: 'checkbox' },
     { key: 'discount', label: 'Discount', type: 'money' }, { key: 'vat_rate', label: 'VAT %', type: 'number', max: 100 },
@@ -91,22 +100,30 @@ function rentalForm(row, prefill = {}) {
   });
   let createdCust = null;
   const form = $('form', w);
+  // An agreement that is already saved keeps its agreed price when its dates change; a new one follows the price list
+  // until the daily rate is typed by hand. Picking another car always starts again from that car's price list.
   let rateTouched = !isNew;
   let card = row?.tariff_card_id ? S.data.tariff_cards.find((c) => c.id === row.tariff_card_id) : null;
+  const custOf = (v) => (newCust(v) ? null : v.customer_id || row?.customer_id);
+  const listFor = (v) => listPrice(S.data.tariff_cards, S.data.vehicles.find((c) => c.id === (v.vehicle_id || row?.vehicle_id)), custOf(v), v.start_at, v.end_at);
   // Tariff: the customer's own card for the car's group, else the group's standard card, else the car's own rates.
-  const applyTariff = (v) => {
-    const car = S.data.vehicles.find((c) => c.id === (v.vehicle_id || row?.vehicle_id)); if (!car) return;
-    card = pickTariff(S.data.tariff_cards, car, v.customer_id || row?.customer_id, v.start_at);
-    form.elements.daily_rate.value = suggestDailyRate(car, v.start_at, v.end_at, card);
+  const applyTariff = (v, { terms = true } = {}) => {
+    const lp = listFor(v); if (!lp) return;
+    card = lp.card;
+    form.elements.daily_rate.value = lp.rate;
     // the agreement takes the price's VAT basis: the tariff card's, else the car's
-    form.elements.price_includes_vat.checked = (card ? card.price_includes_vat : car.price_includes_vat) !== false;
-    if (form.elements.km_per_day) { form.elements.km_per_day.value = card ? card.km_per_day : 0; form.elements.extra_km_rate.value = card ? card.extra_km_rate : 0; }
+    form.elements.price_includes_vat.checked = lp.incl;
+    if (terms && form.elements.km_per_day) { form.elements.km_per_day.value = card ? card.km_per_day : 0; form.elements.extra_km_rate.value = card ? card.extra_km_rate : 0; }
   };
   if (isNew && prefill.vehicle_id) applyTariff(readForm(form, fields));
   const refresh = (ev) => {
     let v = readForm(form, fields);
     const car = S.data.vehicles.find((c) => c.id === (v.vehicle_id || row?.vehicle_id));
-    if (ev && ['vehicle_id', 'start_at', 'end_at', 'customer_id'].includes(ev.target.name) && !rateTouched && car) { applyTariff(v); v = readForm(form, fields); }
+    if (ev?.target.name === 'vehicle_id') rateTouched = false;
+    if (ev && ['vehicle_id', 'start_at', 'end_at', 'customer_id', 'cust_mode'].includes(ev.target.name) && !rateTouched && car) { applyTariff(v); v = readForm(form, fields); }
+    const lp = car ? listFor(v) : null;
+    // A price that differs from the price list is allowed (a deal with the customer), but it is shown in red.
+    const handRate = lp && lp.rate > 0 && (!near(v.daily_rate, lp.rate) || v.price_includes_vat !== lp.incl);
     const p = priceRental({ ...r, ...v });
     const cust = newCust(v) ? null : S.data.customers.find((c) => c.id === (v.customer_id || row?.customer_id));
     const owed = cust ? lastBalance(customerEntries(cust.id, S.data)) : 0;
@@ -115,7 +132,8 @@ function rentalForm(row, prefill = {}) {
       <div><span>${t('Days')}</span><b>${p.days}</b></div><div><span>${t('Before VAT')}</span><b>${money(p.subtotal)}</b></div>
       <div><span>${t('VAT')} ${num(v.vat_rate ?? r.vat_rate)}%</span><b>${money(p.vat)}</b></div><div class="big"><span>${t('Total')}</span><b>${money(p.total)}</b></div>
       <div class="wide"><span>${icon('receipt')} ${t(v.price_includes_vat ? 'The price includes VAT' : 'VAT is added on top of the price')}</span></div>
-      ${card ? html`<div class="wide"><span>${icon('tag')} ${t('Tariff card')}</span><b>${card.name}${card.customer_id ? ` · ${t('Corporate')}` : ''}</b></div>` : ''}
+      ${lp && lp.rate > 0 ? html`<div class="wide"><span>${icon('tag')} ${t('Price list')}: ${lp.card ? html`${t('Tariff card')} ${lp.card.name}${lp.card.customer_id ? ` · ${t('Corporate')}` : ''}` : t('Car price')}</span><b>${money(lp.rate)} ${t(lp.incl ? 'incl. VAT' : '+ VAT')}</b></div>` : ''}
+      ${handRate ? html`<div class="wide warn">${icon('triangle-alert')} ${t('Price changed by hand')}: ${money(v.daily_rate)} ${t(v.price_includes_vat ? 'incl. VAT' : '+ VAT')} · ${t('Price list')} ${money(lp.rate)} ${t(lp.incl ? 'incl. VAT' : '+ VAT')} <button type="button" class="btn sm ghost" data-listprice>${t('Use list price')}</button></div>` : ''}
       ${cust && owed > 0.009 ? html`<div class="wide"><span>${t('Customer already owes')}</span><b class="neg">${money(owed)}</b></div>` : ''}
       ${over ? html`<div class="wide warn">${icon('triangle-alert')} ${t('Over credit limit')} (${money(cust.credit_limit)})</div>` : ''}
       ${car && noPrice(car) && !(num(v.daily_rate) > 0) ? html`<div class="wide warn">${icon('triangle-alert')} ${t('This car has no rental price yet. Type the daily rate for this booking.')}</div>` : ''}`.toString();
@@ -127,7 +145,8 @@ function rentalForm(row, prefill = {}) {
     if (sel) sel.classList.toggle('bad', !!car && !free.some((c) => c.id === car.id));
     $('[data-avail]', w).innerHTML = html`${icon('car')} ${free.length} ${t('Available')} ${car && !free.some((c) => c.id === car.id) ? html`<b class="neg">· ${plate(car)} ${t('booked')}</b>` : ''}`.toString();
   };
-  form.addEventListener('input', (e) => { if (e.target.name === 'daily_rate') rateTouched = true; refresh(e); });
+  form.addEventListener('input', (e) => { if (['daily_rate', 'price_includes_vat'].includes(e.target.name)) rateTouched = true; refresh(e); });
+  w.addEventListener('click', (e) => { if (!e.target.closest('[data-listprice]')) return; rateTouched = false; applyTariff(readForm(form, fields), { terms: false }); refresh(); });
   refresh();
 }
 

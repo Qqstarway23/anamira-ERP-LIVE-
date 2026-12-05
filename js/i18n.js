@@ -63,7 +63,7 @@ Object.assign(AR, { 'Price includes VAT': 'السعر شامل الضريبة', 
   'Documents': 'المستندات', 'VAT treatment': 'معاملة الضريبة', 'No VAT problems found': 'لا توجد أخطاء في الضريبة', 'Refresh': 'تحديث',
   'Activity log': 'سجل النشاط', 'Super admin': 'المشرف العام', 'Super admin only': 'للمشرف العام فقط', 'Only you can see this page': 'هذه الصفحة تظهر لك فقط',
   'Added': 'إضافة', 'Changed': 'تعديل', 'Deleted': 'حذف', 'Person': 'الشخص', 'Area': 'القسم', 'Before': 'قبل', 'After': 'بعد', 'Field': 'الحقل',
-  'Existing customer': 'عميل حالي', 'New customer': 'عميل جديد', 'Existing supplier': 'مورّد حالي', 'New supplier': 'مورّد جديد', 'New supplier name': 'اسم المورّد الجديد', 'Supplier type': 'نوع المورّد', 'Price not set': 'السعر غير محدد',
+  'Existing customer': 'عميل حالي', 'New customer': 'عميل جديد', 'Existing supplier': 'مورّد حالي', 'New supplier': 'مورّد جديد', 'New supplier name': 'اسم المورّد الجديد', 'Supplier type': 'نوع المورّد', 'Price not set': 'السعر غير محدد', 'Price list': 'قائمة الأسعار', 'Car price': 'سعر السيارة', 'Price changed by hand': 'تم تغيير السعر يدويًا', 'Use list price': 'استخدم سعر القائمة', 'Not the list price': 'ليس سعر القائمة',
   'This car has no rental price yet. Type the daily rate for this booking.': 'لا يوجد سعر إيجار لهذه السيارة بعد. أدخل السعر اليومي لهذا الحجز.',
   'Car prices include VAT (default for new cars, tariff cards, invoices and expenses)': 'أسعار السيارات شاملة الضريبة (افتراضي للسيارات الجديدة وبطاقات التعرفة والفواتير والمصروفات)' });
 
