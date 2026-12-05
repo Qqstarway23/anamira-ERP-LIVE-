@@ -38,6 +38,13 @@ Most car prices are quoted with VAT inside: a Hyundai Sonata at AED 170 a day is
 * Fines invoices: VAT is on the admin fee only, and only the fee counts as a standard-rated sale in the VAT return.
 * **Accounting → VAT check** lists every agreement, open invoice, open bill and expense with its VAT treatment, marks VAT that is wrong (for example 5% added on top of a price that already includes it) or worth a look (no VAT at all), and fixes one with a click. The ledger entry is reversed and posted again.
 
+## Kilometers start and end (v3.7.3)
+
+* **New rental** and **Edit** have **Kilometers start** (filled in from the car's odometer, and again when another car is picked, unless typed by hand) and **Kilometers end** (left empty until the car comes back).
+* The form shows **Km driven**, refuses an end lower than the start, and warns when the start is lower than the car's current odometer.
+* **Hand over car** never offers a start lower than the car's current odometer; **Return & settle** asks for Kilometers end (filled in when it was typed earlier) and shows the km driven.
+* The rental detail and the printed agreement show start, end and km driven. Stored in the existing `odometer_out` / `odometer_in` columns, so no SQL is needed.
+
 ## Rental prices (v3.7.2)
 
 A new agreement takes its daily rate from the price list: the customer's own tariff card for the car's group, else the group's standard tariff card, else the car's own daily price (weekly or monthly price when the rental is long enough and that is cheaper).
