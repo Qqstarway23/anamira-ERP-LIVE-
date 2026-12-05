@@ -1,5 +1,5 @@
 // Application state: who is signed in, company settings, and the data tables they may read.
-import { can, staffLevel, superAdmin } from './rules.js';
+import { can, staffLevel, superAdmin, superAdminOnly } from './rules.js';
 import { setCurrency, debounce } from './util.js';
 
 export const TABLES = ['vehicles', 'customers', 'rentals', 'payments', 'fines', 'maintenance', 'expenses', 'rental_balances',
@@ -26,6 +26,7 @@ export const S = {
   get isSuperAdmin() { return superAdmin(this.me); },
   can(table, action) {
     if (table === 'activity') return action === 'read' && this.isSuperAdmin;
+    if (superAdminOnly(table, action)) return this.isSuperAdmin;
     return can(this.role, table, action, this.me?.access);
   },
   // Team members: the level (0 none, 1 view, 2 edit) the admin gave them for an area.

@@ -38,6 +38,17 @@ Most car prices are quoted with VAT inside: a Hyundai Sonata at AED 170 a day is
 * Fines invoices: VAT is on the admin fee only, and only the fee counts as a standard-rated sale in the VAT return.
 * **Accounting → VAT check** lists every agreement, open invoice, open bill and expense with its VAT treatment, marks VAT that is wrong (for example 5% added on top of a price that already includes it) or worth a look (no VAT at all), and fixes one with a click. The ledger entry is reversed and posted again.
 
+## Super admin corrections of payments and days (v3.9)
+
+Only the **super admin** (see the activity log section) can change money that was already taken. The database checks it; the buttons only show for the super admin.
+
+* **Rental → Payments**: each payment has **Edit** (kind, method, amount, date, reference, note), **Revoke** (the payment stays on the agreement, struck through with the reason, and no longer counts) and **Delete** (for a payment entered twice). A reason is always required.
+* **Rental → Days**: **Edit days** corrects the start, end and return dates, the **days charged** (empty = counted from the dates) and the daily rate, also on a returned agreement. Typed days stay until someone changes the dates again (extend, cut short, return).
+* The books stay correct: each change reverses the old journal entry and posts a new one (VAT included); a change dated in a closed month is refused. The agreement history and the activity log keep the old and new figures and the reason.
+* On the **Payments** page, Edit, Cancel and Delete are now for the super admin only too; taking a payment is unchanged.
+* **The rental clock starts at the handover.** **Hand over car** asks **Handed over at** (now) and **Return due** (now + the booked length); the agreement's start and end move to them, so days (24-hour periods, as before) count from the moment the customer gets the car. A **New rental** saved as *active* starts now too. No SQL for this part.
+* SQL: `supabase/migrations/20261205000001_super_admin_edits.sql` (tests: `supabase/tests/12_super_admin_edits.sql`).
+
 ## Kilometers start and end (v3.7.3)
 
 * **New rental** and **Edit** have **Kilometers start** (filled in from the car's odometer, and again when another car is picked, unless typed by hand) and **Kilometers end** (left empty until the car comes back).
