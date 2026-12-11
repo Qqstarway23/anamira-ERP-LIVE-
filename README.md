@@ -38,6 +38,16 @@ Most car prices are quoted with VAT inside: a Hyundai Sonata at AED 170 a day is
 * Fines invoices: VAT is on the admin fee only, and only the fee counts as a standard-rated sale in the VAT return.
 * **Accounting → VAT check** lists every agreement, open invoice, open bill and expense with its VAT treatment, marks VAT that is wrong (for example 5% added on top of a price that already includes it) or worth a look (no VAT at all), and fixes one with a click. The ledger entry is reversed and posted again.
 
+## Salik and Darb price per crossing (v3.13)
+
+* A **Salik price** and a **Darb price per crossing** can be set on the company (**Settings**), each car (**Fleet**), a customer (**Customers**, for a special price on every car) and an agreement (**New rental / Edit**, for a deal on that agreement). The first one set wins: agreement, then customer, then car, then company. With none set, Salik and Darb are charged as before: the real toll + the admin fee from Settings, VAT on the fee.
+* The price is what the customer pays for one crossing, on the VAT basis of the agreement's price (else the car's): a Sonata at AED 5 incl. VAT is the AED 4 toll + AED 0.95 fee + AED 0.05 VAT. A crossing is never charged below the real toll (a AED 6 peak toll is charged AED 6), and a free crossing (night, Darb daily cap) is not charged. Mall parking and traffic fines are unchanged.
+* Fines invoices work out the VAT once for the whole invoice, so ten crossings at AED 5 come to exactly AED 50.00 (AED 0.48 VAT). Charged Salik and Darb that are not invoiced yet follow a price change; invoiced ones never change. An admin fee typed by hand on a fine stays as typed.
+* **Operations:** the price shows on the New rental quote, the agreement, the printed contract and the Fleet list; **Add Salik or Darb** on an agreement adds crossings by hand (one row each) and prices them; **Return & settle** shows Salik, Darb and the other fines apart in the amount invoiced on return.
+* **Money:** Invoices and Payments show *Salik & Darb not invoiced*; the fines invoice printout shows the price per crossing; **Fines & Salik → Update Salik & Darb prices** re-prices the charged ones not invoiced yet.
+* **Reports:** *Operational reports → Salik & Darb by customer and car* (crossings, price, tolls, fee, VAT, total, also past rentals). The fines reports and the Fines and Tolls page now show the total the customer pays **including VAT** on the fee.
+* SQL: `supabase/migrations/20261211000003_toll_prices.sql` (safe to run more than once). Tests: `supabase/tests/15_toll_prices.sql`.
+
 ## Fines and Tolls page (v3.11)
 
 * **Money → Fines and Tolls**: type a car name or plate in the search bar (for example *Sonata*, *Jetour* or part of the plate) and pick the car. The page shows every fine and toll (Salik, Darb, parking) of that car with the customer who had it each time: the customer the fine is charged to, or, for a fine not charged yet, the agreement whose rental period covers the fine's date and time (marked *by date, not charged yet*).

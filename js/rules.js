@@ -255,3 +255,42 @@ export function can(role, table, action, access) {
   return areas.some((a) => staffLevel(access, a) >= need);
 }
 export const ACCESS_TABLES = Object.keys(MATRIX).filter((k) => !['rental_events', 'vehicle_replacements', 'gl_mappings', 'attachments', 'team_invites', 'reports'].includes(k));
+
+// ── Salik and Darb price per crossing (mirrors 20261211000003_toll_prices.sql) ──
+export const PRICED_TOLLS = ['salik', 'darb'];
+// Round to cents like Postgres round(x, 2): decimal half away from zero, without float noise (2.5 × 5% = 0.125 → 0.13).
+export const cents = (v) => { const x = Number(num(v).toFixed(10)); const a = Number(`${Math.round(Number(`${Math.abs(x)}e2`))}e-2`); return x < 0 ? -a : a; };
+const rateOf = (row, kind) => (row && row[`${kind}_rate`] != null && row[`${kind}_rate`] !== '' ? num(row[`${kind}_rate`]) : null);
+// The price per crossing for a Salik or Darb toll and where it comes from: agreement > customer > car > company.
+export function tollRate(kind, { rental, customer, vehicle, settings } = {}) {
+  if (!PRICED_TOLLS.includes(kind)) return { rate: null, from: null };
+  for (const [from, row] of [['agreement', rental], ['customer', customer], ['car', vehicle], ['company', settings]]) {
+    const rate = rateOf(row, kind); if (rate != null) return { rate, from };
+  }
+  return { rate: null, from: null };
+}
+// What a fine or toll costs the customer before invoicing: same as private.toll_price().
+export function tollPrice(f, { rental, customer, vehicle, settings } = {}) {
+  const s = settings || {}; const amount = num(f.amount);
+  if (!TOLL_KINDS.includes(f.kind)) return { admin_fee: cents(amount * num(s.fine_fee_pct) / 100), fee_vat: null, charge_rate: null };
+  const { rate } = tollRate(f.kind, { rental, customer, vehicle, settings });
+  if (rate == null) return { admin_fee: num(s.salik_fee), fee_vat: null, charge_rate: null };
+  if (amount <= 0) return { admin_fee: 0, fee_vat: null, charge_rate: rate };
+  const g = cents(Math.max(rate - amount, 0));
+  const incl = rental?.price_includes_vat ?? vehicle?.price_includes_vat ?? s.prices_include_vat ?? true;
+  if (!incl) return { admin_fee: g, fee_vat: null, charge_rate: rate };
+  const vr = num(s.vat_rate); const fv = cents(g * vr / (100 + vr));
+  return { admin_fee: cents(g - fv), fee_vat: fv, charge_rate: rate };
+}
+// Totals of one fines invoice: same as private.fines_invoice(). VAT is worked out once for the whole invoice.
+export function finesInvoiceTotals(list, vatRate) {
+  const r = num(vatRate);
+  const cost = cents((list || []).reduce((a, f) => a + num(f.amount), 0));
+  const feeTop = cents((list || []).filter((f) => f.fee_vat == null).reduce((a, f) => a + num(f.admin_fee), 0));
+  const feeIn = cents((list || []).filter((f) => f.fee_vat != null).reduce((a, f) => a + num(f.admin_fee) + num(f.fee_vat), 0));
+  const vx = cents(feeTop * r / 100); const vi = cents(feeIn * r / (100 + r));
+  const taxable = cents(feeTop + feeIn - vi); const amount = cents(cost + taxable); const vat = cents(vx + vi);
+  return { cost, fee: taxable, taxable, amount, vat, total: cents(amount + vat) };
+}
+// One fine on its own, VAT included (for lists; an invoice rounds its VAT once for all its fines).
+export const fineCharged = (f, vatRate) => cents(num(f.amount) + num(f.admin_fee) + (f.fee_vat != null ? num(f.fee_vat) : cents(num(f.admin_fee) * num(vatRate) / 100)));

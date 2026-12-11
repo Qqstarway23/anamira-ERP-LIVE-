@@ -3,7 +3,7 @@ import { html, icon, $, matches, money, fmtDateTime, fmtDate, plate, carName, to
 import { t } from '../i18n.js';
 import { table, actBtn, wireActions, formModal, openModal, closeModal, toast, badge, plateTag, readForm } from '../ui.js';
 import { lookups, carLabel, nameOf, RESOURCES } from '../schema.js';
-import { priceRental, overlaps, listPrice, pickTariff, FUEL } from '../rules.js';
+import { priceRental, overlaps, listPrice, pickTariff, FUEL, tollRate, tollPrice, finesInvoiceTotals, fineCharged, PRICED_TOLLS } from '../rules.js';
 import { customerEntries, lastBalance } from '../ledger.js';
 import { S, reload } from '../store.js';
 import { printDoc, exportCsv } from './doc.js';
@@ -59,6 +59,16 @@ function kmLine(v, car) {
   return html`${d != null ? html`<div><span>${t('Km driven')}</span><b>${fmtKm(d)}</b></div>` : ''}${low}`;
 }
 
+// ── Salik / Darb price per crossing on an agreement ──
+const TOLL_FROM = { agreement: 'agreement price', customer: 'customer price', car: 'car price', company: 'company price' };
+const tollWords = (k, tr) => (tr.rate != null ? `${money(tr.rate)} ${t('per crossing')} (${t(TOLL_FROM[tr.from])})` : `${t('real toll')} + ${money(S.settings?.salik_fee)} ${t('admin fee')}`);
+export const tollPricesOf = (r, car, cust) => Object.fromEntries(PRICED_TOLLS.map((k) => [k, tollRate(k, { rental: r, customer: cust, vehicle: car, settings: S.settings })]));
+function tollLines(r, car, cust) {
+  if (!car) return '';
+  const p = tollPricesOf(r, car, cust);
+  return html`<div class="wide"><span>${icon('route')} ${t('salik')}: ${tollWords('salik', p.salik)} · ${t('darb')}: ${tollWords('darb', p.darb)}</span></div>`;
+}
+
 // ── New / edit rental ────────────────────────────────────────────────────────
 function rentalForm(row, prefill = {}) {
   const isNew = !row;
@@ -85,6 +95,8 @@ function rentalForm(row, prefill = {}) {
     { key: 'price_includes_vat', label: 'Price includes VAT', type: 'checkbox' },
     { key: 'discount', label: 'Discount', type: 'money' }, { key: 'vat_rate', label: 'VAT %', type: 'number', max: 100 },
     { key: 'deposit', label: 'Deposit', type: 'money' }, { key: 'fuel_out', label: 'Fuel out', type: 'select', req: true, options: FUEL },
+    { key: 'salik_rate', label: 'Salik price per crossing', type: 'money', blank: true, max: 1000, help: 'Only for a special price on this agreement. Empty = the customer\'s price, else the car\'s, else the company\'s.' },
+    { key: 'darb_rate', label: 'Darb price per crossing', type: 'money', blank: true, max: 1000 },
     { key: 'odometer_out', label: 'Kilometers start', type: 'int', max: 9999999, help: 'Odometer when the car goes out. Filled in from the car.' },
     { key: 'odometer_in', label: 'Kilometers end', type: 'int', max: 9999999, help: 'Odometer when the car comes back. Leave empty until then.' },
     { key: 'km_per_day', label: 'Km allowed per day', type: 'int', max: 10000, help: '0 = unlimited.' }, { key: 'extra_km_rate', label: 'Extra km rate', type: 'money' },
@@ -172,6 +184,7 @@ function rentalForm(row, prefill = {}) {
       ${cust && owed > 0.009 ? html`<div class="wide"><span>${t('Customer already owes')}</span><b class="neg">${money(owed)}</b></div>` : ''}
       ${over ? html`<div class="wide warn">${icon('triangle-alert')} ${t('Over credit limit')} (${money(cust.credit_limit)})</div>` : ''}
       ${kmLine(v, car)}
+      ${tollLines({ ...r, ...v, customer_id: cust?.id }, car, cust)}
       ${car && noPrice(car) && !(num(v.daily_rate) > 0) ? html`<div class="wide warn">${icon('triangle-alert')} ${t('This car has no rental price yet. Type the daily rate for this booking.')}</div>` : ''}`.toString();
     // Show which cars are free for the chosen dates
     const free = v.start_at && v.end_at ? S.data.vehicles.filter((c) => c.status !== 'retired' && carIsFree(c.id, v.start_at, v.end_at, row?.id)) : [];
@@ -179,6 +192,12 @@ function rentalForm(row, prefill = {}) {
     // Grey out the cars that are taken, but never the one already chosen: it stays picked and gets the red note below.
     if (sel) for (const o of sel.options) if (o.value) o.disabled = o.value !== sel.value && !free.some((c) => c.id === o.value);
     if (sel) sel.classList.toggle('bad', !!car && !free.some((c) => c.id === car.id));
+    // the empty Salik / Darb boxes show the price that applies without them
+    for (const k of PRICED_TOLLS) {
+      const el = form.elements[`${k}_rate`]; if (!el) continue;
+      const tr = tollRate(k, { customer: cust, vehicle: car, settings: S.settings });
+      el.placeholder = tr.rate != null ? `${num(tr.rate).toFixed(2)} · ${t(TOLL_FROM[tr.from])}` : t('Real toll + admin fee');
+    }
     $('[data-avail]', w).innerHTML = html`${icon('car')} ${free.length} ${t('Available')} ${car && !free.some((c) => c.id === car.id) ? html`<b class="neg">· ${plate(car)} ${t('booked')}</b>` : ''}`.toString();
   };
   let startTouched = false;
@@ -225,12 +244,19 @@ async function handOver(r) {
   form.addEventListener('input', refresh); form.addEventListener('change', refresh); refresh();
 }
 // Fines and tolls that the database invoices by itself when the car comes back (see private.invoice_pending_fines).
+// Same totals as private.fines_invoice() (VAT once for the whole invoice), with Salik, Darb and the rest shown apart.
 function finesToInvoice(r) {
-  if (S.settings?.invoice_fines_on_close === false) return 0;
+  const none = { total: 0, parts: [] };
+  if (S.settings?.invoice_fines_on_close === false) return none;
   const since = S.settings?.fines_invoice_from ? new Date(`${S.settings.fines_invoice_from}T00:00:00+04:00`) : new Date(0);
+  const list = S.data.fines.filter((f) => f.rental_id === r.id && f.status === 'charged' && !f.invoice_id && f.customer_id && new Date(f.occurred_at) >= since);
+  if (!list.length) return none;
   const rate = num(S.settings?.vat_rate);
-  return round2(S.data.fines.filter((f) => f.rental_id === r.id && f.status === 'charged' && !f.invoice_id && f.customer_id && new Date(f.occurred_at) >= since)
-    .reduce((a, f) => a + num(f.amount) + num(f.admin_fee) + round2(num(f.admin_fee) * rate / 100), 0));
+  const parts = [['salik', 'salik'], ['darb', 'darb'], ['other', 'Fines & parking']].map(([k, label]) => {
+    const g = list.filter((f) => (k === 'other' ? !PRICED_TOLLS.includes(f.kind) : f.kind === k));
+    return { label, n: g.length, total: finesInvoiceTotals(g, rate).total };
+  }).filter((x) => x.n);
+  return { total: finesInvoiceTotals(list, rate).total, parts };
 }
 const balanceOf = (r) => S.data.rental_balances.find((b) => b.rental_id === r.id) || {};
 // A returned rental is settled when nothing is owed and no deposit is still held.
@@ -244,7 +270,7 @@ function returnCar(r) {
   const canPay = S.can('payments', 'write');
   const bal = balanceOf(r);
   const held = Math.max(0, num(bal.deposit_held));
-  const fines = settleOnly ? 0 : finesToInvoice(r);
+  const fines = settleOnly ? { total: 0, parts: [] } : finesToInvoice(r);
   const METHODS = ['cash', 'card', 'bank', 'cheque'];
   const returnFields = settleOnly ? [] : [
     { key: 'returned_at', label: 'Return car', type: 'datetime', req: true }, { key: 'odometer_in', label: 'Kilometers end', type: 'int', req: true, min: r.odometer_out ?? 0, help: r.odometer_out != null ? `${t('Kilometers start')}: ${fmtKm(r.odometer_out)}` : '' },
@@ -301,7 +327,7 @@ function returnCar(r) {
   // Bill after the return: rental total (recalculated from the return details) + open invoices + fines invoiced at return − paid.
   const calc = (v) => {
     const total = settleOnly ? num(r.total) : priceRental({ ...r, ...v, status: 'returned' }, { priorKm: priorKm(r.id), withKm: true }).total;
-    const due = round2(total + num(bal.invoiced) + fines - num(bal.paid));
+    const due = round2(total + num(bal.invoiced) + fines.total - num(bal.paid));
     const cover = canPay && held > 0 && v.use_deposit ? round2(Math.min(held, Math.max(0, due))) : 0;
     return { total, due, cover };
   };
@@ -319,7 +345,8 @@ function returnCar(r) {
       ${settleOnly ? '' : kmLine({ odometer_out: r.odometer_out, odometer_in: v.odometer_in })}
       ${p?.extra_km_charge ? html`<div><span>${t('Extra km')}</span><b>${money(p.extra_km_charge)}</b></div>` : ''}
       <div><span>${t('Total')}</span><b>${money(s.total)}</b></div>${num(bal.invoiced) ? html`<div><span>${t('Invoiced')}</span><b>${money(bal.invoiced)}</b></div>` : ''}
-      ${fines ? html`<div><span>${t('Fines & Salik')}</span><b>${money(fines)}</b></div>` : ''}
+      ${fines.total ? html`<div><span>${t('Fines & Salik')} · ${t('invoiced on return')}</span><b>${money(fines.total)}</b></div>
+        ${fines.parts.length > 1 || fines.parts[0]?.label !== 'Fines & parking' ? fines.parts.map((x) => html`<div class="sub"><span>${t(x.label)} (${x.n})</span><b>${money(x.total)}</b></div>`) : ''}` : ''}
       <div><span>${t('Paid')}</span><b>${money(bal.paid)}</b></div>
       ${held ? html`<div><span>${t('Deposit held')}</span><b>${money(held)}</b></div>` : ''}
       <div class="big"><span>${t('Balance')}</span><b class="${s.due > 0 ? 'neg' : ''}">${money(s.due)}</b></div>
@@ -417,7 +444,8 @@ function detail(r) {
         <p class="muted">${t('Fuel out')}: ${t(r.fuel_out)} · ${t('Fuel in')}: ${r.fuel_in ? t(r.fuel_in) : '—'}</p>
         <p class="muted">${nameOf(S.data.branches, r.branch_out_id) || '—'} → ${nameOf(S.data.branches, r.branch_in_id) || '—'}</p>
         ${num(r.km_per_day) ? html`<p class="muted">${r.km_per_day} km/${t('day')} · +${money(r.extra_km_rate)}/km</p>` : ''}
-        ${r.driver_name ? html`<p class="muted">${t('Additional driver')}: ${r.driver_name} ${r.driver_license ? `· ${r.driver_license}` : ''}</p>` : ''}</section>
+        ${r.driver_name ? html`<p class="muted">${t('Additional driver')}: ${r.driver_name} ${r.driver_license ? `· ${r.driver_license}` : ''}</p>` : ''}
+        ${(() => { const tp = tollPricesOf(r, v, c); return html`<p class="muted">${icon('route')} ${t('salik')}: ${tollWords('salik', tp.salik)} · ${t('darb')}: ${tollWords('darb', tp.darb)}</p>`; })()}</section>
       <section><h3>${icon('calendar')} ${t('Days')}</h3><p>${fmtDateTime(r.start_at)} → ${fmtDateTime(r.end_at)}</p>
         ${r.returned_at ? html`<p class="muted">${t('returned')}: ${fmtDateTime(r.returned_at)}</p>` : ''}<p><b>${r.days}</b> × ${money(r.daily_rate)}</p>
         ${r.days_charged ? html`<p class="muted small">${icon('lock')} ${t('Days set by the super admin')}</p>` : ''}
@@ -442,9 +470,16 @@ function detail(r) {
         <button class="icon-btn danger" data-payrevoke="${p.id}" title="${t('Revoke payment (super admin)')}" aria-label="${t('Revoke payment (super admin)')}">${icon('ban')}</button>` : ''}
         <button class="icon-btn danger" data-paydel="${p.id}" title="${t('Delete payment (super admin)')}" aria-label="${t('Delete payment (super admin)')}">${icon('trash-2')}</button>` } : {})}
     ${pays.some((p) => p.status === 'cancelled' && p.cancel_reason) ? html`<p class="muted small">${pays.filter((p) => p.status === 'cancelled' && p.cancel_reason).map((p) => html`<span class="block">${icon('ban')} ${p.ref} ${t('Cancelled')}: ${p.cancel_reason}</span>`)}</p>` : ''}
-    ${fines.length ? html`<h3 class="sub">${icon('siren')} ${t('Fines & Salik')}</h3>${table(fines, [
-      { label: 'Occurred', cell: (f) => fmtDateTime(f.occurred_at) }, { label: 'Kind', cell: (f) => t(f.kind) },
-      { label: 'Amount', cell: (f) => money(+f.amount + +f.admin_fee), cls: 'num' }, { label: 'Status', cell: (f) => badge(f.status) }])}` : ''}
+    ${fines.length || canAddTolls(r) ? html`<h3 class="sub">${icon('siren')} ${t('Fines & Salik')}
+      ${canAddTolls(r) ? html`<button class="btn sm ghost" data-addtolls>${icon('plus')} ${t('Add Salik or Darb')}</button>` : ''}</h3>` : ''}
+    ${fines.length ? html`${table(fines, [
+      { label: 'Occurred', cell: (f) => fmtDateTime(f.occurred_at) }, { label: 'Kind', cell: (f) => html`${t(f.kind)}${f.location ? html`<small class="muted block">${f.location}</small>` : ''}` },
+      { label: 'Toll / fine', cell: (f) => money(f.amount), cls: 'num' },
+      { label: 'Admin fee', cell: (f) => html`${money(f.admin_fee)}${f.charge_rate != null ? html`<small class="muted block">${money(f.charge_rate)} ${t('per crossing')}</small>` : ''}`, cls: 'num' },
+      { label: 'Charged incl. VAT', cell: (f) => (f.status === 'charged' ? money(fineCharged(f, S.settings?.vat_rate)) : '—'), cls: 'num' },
+      { label: 'Status', cell: (f) => html`${badge(f.status)}${f.invoice_id ? html`<small class="muted block mono">${nameOf(S.data.invoices, f.invoice_id, (i) => i.ref)}</small>` : ''}` }])}
+      ${(() => { const ch = fines.filter((f) => f.status === 'charged'); const by = (k) => ch.filter((f) => f.kind === k);
+        return ch.length ? html`<p class="muted small">${PRICED_TOLLS.map((k) => (by(k).length ? `${t(k)} ${by(k).length} ${t('crossings')}: ${money(finesInvoiceTotals(by(k), S.settings?.vat_rate).total)}` : '')).filter(Boolean).join(' · ')}${PRICED_TOLLS.some((k) => by(k).length) ? ' · ' : ''}${t('Total charged')}: <b>${money(finesInvoiceTotals(ch, S.settings?.vat_rate).total)}</b></p>` : ''; })()}` : ''}
     ${invs.length ? html`<h3 class="sub">${icon('file-text')} ${t('Invoices')}</h3>${table(invs, [
       { label: 'Reference', cell: (i) => html`<span class="mono">${i.ref}</span>` }, { label: 'Date', cell: (i) => fmtDate(i.issued_on) },
       { label: 'Description', cell: (i) => html`${t(i.kind)} <small class="muted">${i.description}</small>` },
@@ -464,8 +499,57 @@ function detail(r) {
     const ed = e.target.closest('[data-payedit]'); if (ed) editPayment(r, ed.dataset.payedit);
     const rv = e.target.closest('[data-payrevoke]'); if (rv) revokePayment(r, rv.dataset.payrevoke);
     if (e.target.closest('[data-daysedit]')) editDays(r);
+    if (e.target.closest('[data-addtolls]')) addTolls(r);
   });
 }
+
+// Salik or Darb crossings typed by hand (for example read from the Salik app before the statement comes):
+// one row per crossing on this agreement's car, then matched and priced like an imported statement.
+const canAddTolls = (r) => S.can('fines', 'write') && ['active', 'returned'].includes(r.status);
+function addTolls(r) {
+  const car = S.data.vehicles.find((v) => v.id === r.vehicle_id);
+  const at = new Date(Math.min(Date.now(), new Date(r.returned_at || r.end_at).getTime()));
+  const fields = [
+    { key: 'kind', label: 'Kind', type: 'select', req: true, options: [['salik', t('salik')], ['darb', t('darb')]] },
+    { key: 'occurred_at', label: 'Date and time of the crossing', type: 'datetime', req: true },
+    { key: 'amount', label: 'Toll per crossing (what Salik or Darb charged)', type: 'money', req: true, min: 0 },
+    { key: 'count', label: 'Number of crossings', type: 'int', req: true, min: 1, max: 50, def: 1, help: 'Each crossing is added on its own, one minute apart.' },
+    { key: 'location', label: 'Location', max: 120 }, { key: 'reference', label: 'Reference', max: 50, help: 'Optional. Several crossings get -1, -2… added.' },
+  ];
+  const w = formModal({
+    title: `${t('Add Salik or Darb')} · ${r.ref}`, wide: false, fields, data: S.data,
+    row: { kind: 'salik', occurred_at: at.toISOString(), amount: 4, count: 1 },
+    extra: html`<div class="quote" data-quote></div>`,
+    submitText: t('Add'),
+    onSubmit: async (v) => {
+      const n = Math.max(1, Math.min(50, Math.trunc(num(v.count) || 1)));
+      const t0 = new Date(v.occurred_at).getTime();
+      if (t0 < new Date(r.start_at).getTime() || t0 > new Date(r.returned_at || Math.max(new Date(r.end_at).getTime(), Date.now())).getTime()) {
+        throw new Error(t('The crossing must be inside the rental period of this agreement.'));
+      }
+      for (let i = 0; i < n; i++) {
+        await S.backend.insert('fines', { kind: v.kind, source: v.kind === 'salik' ? 'Salik' : 'Darb (Abu Dhabi)', plate_code: car?.plate_code || '', plate_number: car?.plate_number || '',
+          occurred_at: new Date(t0 + i * 60000).toISOString(), amount: num(v.amount), location: v.location || '', description: t('Added by hand on the agreement'),
+          reference: v.reference ? (n > 1 ? `${v.reference}-${i + 1}` : v.reference) : '' });
+      }
+      await S.backend.rpc('match_fines');
+      toast(t('Saved')); await reload('fines', 'invoices', 'rental_balances');
+      // the form closes when this returns: open the agreement again right after
+      setTimeout(() => { const fresh = S.data.rentals.find((x) => x.id === r.id); if (fresh) detail(fresh); }, 0);
+    },
+  });
+  const form = $('form', w);
+  const refresh = () => {
+    const v = readForm(form, fields); const c = S.data.customers.find((x) => x.id === r.customer_id);
+    const tr = tollRate(v.kind, { rental: r, customer: c, vehicle: car, settings: S.settings });
+    const one = tollPriceOne(v.kind, num(v.amount), r, c, car);
+    const n = Math.max(1, Math.min(50, Math.trunc(num(v.count) || 1)));
+    $('[data-quote]', w).innerHTML = html`<div class="wide"><span>${t('Price')}</span><b>${tollWords(v.kind, tr)}</b></div>
+      <div class="big"><span>${t('Customer pays')} (${n} × ${money(fineCharged(one, S.settings?.vat_rate))})</span><b>${money(finesInvoiceTotals(Array(n).fill(one), S.settings?.vat_rate).total)}</b></div>`.toString();
+  };
+  form.addEventListener('input', refresh); form.addEventListener('change', refresh); refresh();
+}
+const tollPriceOne = (kind, amount, r, c, car) => ({ kind, amount, ...tollPrice({ kind, amount }, { rental: r, customer: c, vehicle: car, settings: S.settings }) });
 
 // Super admin only (public.delete_payment checks it again): remove a payment entered twice. Its journal entry is reversed.
 function deletePayment(r, id) {
@@ -617,8 +701,10 @@ function printContract(r) {
       <tr><th>Total</th><td colspan="3"><b>${money(r.total)}</b></td></tr>
       ${num(b.invoiced) ? html`<tr><th>Invoiced (fines etc.)</th><td colspan="3">${money(b.invoiced)}</td></tr>` : ''}
       <tr><th>Paid</th><td>${money(b.paid)}</td><th>Balance</th><td><b>${money(b.balance)}</b></td></tr>
-      <tr><th>Deposit</th><td colspan="3">${money(r.deposit)}</td></tr></table>
-    <ol class="terms"><li>The hirer is responsible for all traffic fines, Salik and Darb tolls and parking charges during the rental, plus an admin fee. They are invoiced when the car is returned or when the authority reports them.</li>
+      <tr><th>Deposit</th><td colspan="3">${money(r.deposit)}</td></tr>
+      ${(() => { const tp = tollPricesOf(r, v, c); const w = (k) => (tp[k].rate != null ? `${money(tp[k].rate)} per crossing${(r.price_includes_vat ?? v?.price_includes_vat) === false ? ' + VAT on the fee' : ' incl. VAT'}` : `toll + ${money(s.salik_fee)} admin fee + VAT`);
+        return html`<tr><th>Salik · سالك</th><td>${w('salik')}</td><th>Darb · درب</th><td>${w('darb')}</td></tr>`; })()}</table>
+    <ol class="terms"><li>The hirer is responsible for all traffic fines, Salik and Darb tolls and parking charges during the rental, plus an admin fee. Salik and Darb are charged at the price per crossing above (never less than the toll itself; free crossings are not charged). They are invoiced when the car is returned or when the authority reports them.</li>
       <li>The car must be returned with the same fuel level. Late returns are charged per started day after a 1-hour grace period.</li>
       <li>Only the named hirer may drive the car. Smoking is not permitted.</li><li>The deposit is returned after fines are checked.</li></ol>
     <div class="sign"><div>Hirer signature · توقيع المستأجر</div><div>For ${s.company_name}</div></div>`, { date: new Date() });

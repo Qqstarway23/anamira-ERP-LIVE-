@@ -6,13 +6,14 @@ import { html, icon, money, fmtDate, fmtDateTime, plate, carName, num, sum } fro
 import { t } from '../i18n.js';
 import { table, plateTag, badge, wireActions } from '../ui.js';
 import { lookups, nameOf } from '../schema.js';
-import { TOLL_KINDS } from '../rules.js';
+import { TOLL_KINDS, fineCharged } from '../rules.js';
 import { printDoc, exportCsv } from './doc.js';
 import { S } from '../store.js';
 
 const norm = (s) => String(s ?? '').toLowerCase().replace(/[^a-z0-9؀-ۿ]/g, '');
 const plateKey = (o) => norm(`${o?.plate_code || ''}${o?.plate_number || ''}`);
-const due = (f) => num(f.amount) + num(f.admin_fee);
+// what the customer pays for the fine: amount + admin fee + VAT on the fee (inside a Salik / Darb price that includes VAT)
+const due = (f) => fineCharged(f, S.settings?.vat_rate);
 const isToll = (f) => TOLL_KINDS.includes(f.kind);
 const empName = (id) => nameOf(S.data.employees, id, (e) => e.full_name);
 const rentalEnd = (r) => new Date(r.returned_at || (r.status === 'active' ? Math.max(Date.now(), +new Date(r.end_at)) : r.end_at));
@@ -130,8 +131,8 @@ export function mountFinesTolls(root, params) {
       csv: ({ w }) => (w.cust ? `${x.customers[w.cust]?.full_name || ''}${w.how === 'date' ? ' (by date, not charged yet)' : ''}` : w.emp ? `${empName(w.emp)} (staff)` : 'No rental at that time') },
       { label: 'Agreement', cell: ({ w }) => html`<span class="mono">${x.rentals[w.rental]?.ref || '—'}</span>`, csv: ({ w }) => x.rentals[w.rental]?.ref || '' },
       { label: 'Amount', cell: ({ f }) => money(f.amount, false), cls: 'num', csv: ({ f }) => num(f.amount) },
-      { label: 'Admin fee', cell: ({ f }) => money(f.admin_fee, false), cls: 'num', csv: ({ f }) => num(f.admin_fee) },
-      { label: 'Total', cell: ({ f }) => html`<b>${money(due(f), false)}</b>`, cls: 'num', csv: ({ f }) => due(f) },
+      { label: 'Admin fee', cell: ({ f }) => html`${money(f.admin_fee, false)}${f.charge_rate != null ? html`<small class="muted block">${money(f.charge_rate, false)} ${t('per crossing')}</small>` : ''}`, cls: 'num', csv: ({ f }) => num(f.admin_fee) },
+      { label: 'Total incl. VAT', cell: ({ f }) => html`<b>${money(due(f), false)}</b>`, cls: 'num', csv: ({ f }) => due(f) },
       { label: 'Status', cell: ({ f }) => html`${badge(f.status)}${f.invoice_id ? html`<small class="muted block mono">${nameOf(S.data.invoices, f.invoice_id, (i) => i.ref)}</small>` : ''}`, csv: ({ f }) => f.status },
     ];
     const period = st.from || st.to ? `${st.from ? fmtDate(st.from) : '…'} → ${st.to ? fmtDate(st.to) : fmtDate(new Date())}` : t('All dates');
@@ -153,7 +154,7 @@ export function mountFinesTolls(root, params) {
         ${st.from || st.to || st.cust || st.kind ? html`<button class="btn sm ghost" data-act="clear">${icon('x')} ${t('Clear')}</button>` : ''}
       </div></div>
       <div class="kpis">
-        <div class="kpi"><span>${t('Total')}</span><b>${money(sum(fs, due))}</b><em>${fs.length} ${t('rows')}</em></div>
+        <div class="kpi"><span>${t('Total incl. VAT')}</span><b>${money(sum(fs, due))}</b><em>${fs.length} ${t('rows')}</em></div>
         <div class="kpi"><span>${t('Fines')}</span><b>${money(sum(fs.filter((f) => !isToll(f)), due))}</b><em>${fs.length - tollsN}</em></div>
         <div class="kpi"><span>${t('Tolls')}</span><b>${money(sum(fs.filter(isToll), due))}</b><em>${tollsN}</em></div>
         <div class="kpi"><span>${t('Not charged to anyone yet')}</span><b>${rows.filter(({ w }) => w.how !== 'charged' && w.how !== 'employee').length}</b><em>${t('Fines & Salik → Match to rentals')}</em></div>
@@ -165,7 +166,7 @@ export function mountFinesTolls(root, params) {
           { label: 'Had the car', cell: (c) => (c.from ? `${fmtDate(c.from)} → ${c.now ? t('now') : fmtDate(c.to)}` : '—') },
           { label: 'Fines', cell: (c) => c.n - c.tolls, cls: 'num' },
           { label: 'Tolls', cell: (c) => c.tolls, cls: 'num' },
-          { label: 'Total', cell: (c) => html`<b>${money(c.total, false)}</b>`, cls: 'num' },
+          { label: 'Total incl. VAT', cell: (c) => html`<b>${money(c.total, false)}</b>`, cls: 'num' },
           { label: 'Not invoiced', cell: (c) => (c.open ? html`<b class="neg">${c.open}</b>` : '0'), cls: 'num' },
         ], { empty: 'Nobody has rented this car yet', actions: (c) => (c.n ? html`<button class="btn sm ghost" data-act="printcust" data-id="${c.id}" title="${t('Print this customer\'s fines on this car')}">${icon('printer')} ${t('Print')}</button>` : '') })}
       </section>
@@ -178,7 +179,7 @@ export function mountFinesTolls(root, params) {
   // ── Print / CSV ──
   const printRows = (rows, cols, x) => {
     const pc = cols.filter((c) => c.label !== 'Status');
-    return html`${table(rows, pc)}<p class="r"><b>${t('Total')} ${money(sum(rows.map((r) => r.f), due))}</b></p>`;
+    return html`${table(rows, pc)}<p class="r"><b>${t('Total incl. VAT')} ${money(sum(rows.map((r) => r.f), due))}</b></p>`;
   };
   const printCar = (onlyCust) => {
     const { v, cols, period, kindLabel, x } = view;
@@ -193,7 +194,7 @@ export function mountFinesTolls(root, params) {
         <tr><th>${t('ID / Passport no.')}</th><td>${[c.id_number, c.passport_number].filter(Boolean).join(' / ') || '—'}</td><th>${t('Agreements')}</th><td>${refs || '—'}</td></tr></table>`;
     };
     const head = html`<table><tr><th>${t('Car')}</th><td>${plate(v)} · ${carName(v)}${v.year ? ` ${v.year}` : ''}</td><th>${t('Showing')}</th><td>${kindLabel}</td></tr>
-      <tr><th>${t('Fines & tolls')}</th><td>${rows.length}</td><th>${t('Total')}</th><td><b>${money(sum(rows.map((r) => r.f), due))}</b></td></tr></table>`;
+      <tr><th>${t('Fines & tolls')}</th><td>${rows.length}</td><th>${t('Total incl. VAT')}</th><td><b>${money(sum(rows.map((r) => r.f), due))}</b></td></tr></table>`;
     const body = onlyCust
       ? html`${head}${custHead(onlyCust)}${printRows(rows, cols.filter((c) => c.label !== 'Customer'), x)}
         <p class="terms">${t('These fines and tolls were issued while the car was on rent to the customer under the agreements above. They are payable by the hirer with the admin fee shown.')}</p>
