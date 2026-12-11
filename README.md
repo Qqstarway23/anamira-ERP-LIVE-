@@ -38,13 +38,19 @@ Most car prices are quoted with VAT inside: a Hyundai Sonata at AED 170 a day is
 * Fines invoices: VAT is on the admin fee only, and only the fee counts as a standard-rated sale in the VAT return.
 * **Accounting → VAT check** lists every agreement, open invoice, open bill and expense with its VAT treatment, marks VAT that is wrong (for example 5% added on top of a price that already includes it) or worth a look (no VAT at all), and fixes one with a click. The ledger entry is reversed and posted again.
 
+## Fines and Tolls page (v3.11)
+
+* **Money → Fines and Tolls**: type a car name or plate in the search bar (for example *Sonata*, *Jetour* or part of the plate) and pick the car. The page shows every fine and toll (Salik, Darb, parking) of that car with the customer who had it each time: the customer the fine is charged to, or, for a fine not charged yet, the agreement whose rental period covers the fine's date and time (marked *by date, not charged yet*).
+* **Customers who had this car** lists past and current renters (newest first, *On rent now* for the current one) with their agreements, dates, fines, tolls and totals.
+* Filter by **All / Fines / Tolls**, a date range and a customer. **Print** puts the car's statement on the letterhead, grouped by customer; the **Print** button on a customer's row prints only that customer's fines on that car, with signature lines. **Export CSV** too. No SQL changes.
+
 ## Fines portal exports and fines statements (v3.10)
 
 * **Fines & Salik → Import statement** also reads the fines portal's per-car export: the `.csv` that is not a table, one block of lines per fine (issuer, amount, source, location, speed, ticket number, date & time, Arabic / English details). The file names no plate, so the form asks for the **Car** and picks it from the file name when it can (for example *nissan sentra 2024 fines_dec.csv*). Every ticket is imported, matched to the agreement that had the car at that time, and skipped if it is already in the system.
 * Kinds are read better: Abu Dhabi Transportation toll fines are **Darb**, municipality parking fines (no valid ticket, over-staying, pavement) are **Parking**.
 * **Operational reports → Fines by customer**: totals per customer for the period; pick a customer for their **fines statement** (customer details, agreements, each fine with amount, admin fee and total, signature lines). **Fines by vehicle**: totals per car with how many are charged and how many are still unmatched; pick a car for its statement with the customer who had it at each fine. Both print on the letterhead (the print dialog saves as PDF) and export to CSV. The Fines & Salik page has a **Fines reports** button.
 * No SQL for this release.
-* **v3.10.1:** **Operational reports → Fines & Salik: who is charged** lays fines out like *Tolls & mall parking*: one row per kind and status, with count, amount, admin fee and total. Each fine has one plain status: red **Not charged** (no rental found yet), amber **Charged, not invoiced**, violet **Company** / **Employee**, blue **Invoiced**, green **Paid**. The same status badges replace the counts on *Fines by customer* and *Fines by vehicle*, and their statements show each fine's status. The **Fines reports** button opens this report.
+* **v3.11.1:** the **Fines & Salik** page has a chip per state with its count: red **Not charged**, **Charged, not invoiced**, **Invoiced**, **Company**, **Charged to employees**; one click lists those fines. **Operational reports → Fines & Salik: who is charged** lays fines out like *Tolls & mall parking*: one row per kind and status, with count, amount, admin fee and total. Each fine has one plain status: red **Not charged** (no rental found yet), amber **Charged, not invoiced**, violet **Company** / **Employee**, blue **Invoiced**, green **Paid**. The same status badges replace the counts on *Fines by customer* and *Fines by vehicle*, and their statements show each fine's status. The **Fines reports** button opens this report.
 
 ## Super admin corrections of payments and days (v3.9)
 

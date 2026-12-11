@@ -12,6 +12,7 @@ import { mountReports } from './views/reports.js';
 import { mountTeam, mountSettings, mountActivity } from './views/admin.js';
 import { recordsView } from './views/records.js';
 import { openFinesImport } from './views/fines-import.js';
+import { mountFinesTolls } from './views/fines-tolls.js';
 import { fleetPage, movementsPage, maintenancePage } from './views/fleet.js';
 import { mountCheckCard } from './views/checkcard.js';
 import { invoicesPage, billsPage, vouchersPage, paymentsPage, expensesPage } from './views/money.js';
@@ -40,9 +41,17 @@ function finesPage(root) {
     headerExtra: () => [S.can('fines', 'write') ? html`<button class="btn ghost" data-act="import">${icon('upload')} ${t('Import statement')}</button>
       <button class="btn ghost" data-act="match">${icon('link-2')} ${t('Match to rentals')}</button>
       <a class="btn ghost" href="#/opsreports?r=tolls">${icon('badge-check')} ${t('Reconcile')}</a>` : '',
+      html`<a class="btn ghost" href="#/finestolls">${icon('car-front')} ${t('Fines and Tolls')}</a>`,
       S.can('reports', 'read') ? html`<a class="btn ghost" href="#/opsreports?r=fines">${icon('printer')} ${t('Fines reports')}</a>` : ''],
-    presets: { notinv: { label: 'Charged, not invoiced', fn: (f) => f.status === 'charged' && !f.invoice_id }, staff: { label: 'Charged to employees', fn: (f) => f.status === 'employee' } },
-    initial: { preset: new URLSearchParams(location.hash.split('?')[1] || '').get('preset') === 'notinv' ? 'notinv' : '' },
+    // One chip per billing state, red first: what still needs charging is one click away (counts on each chip).
+    presets: {
+      tocharge: { label: 'Not charged', alert: true, fn: (f) => ['new', 'unmatched'].includes(f.status) },
+      notinv: { label: 'Charged, not invoiced', fn: (f) => f.status === 'charged' && !f.invoice_id },
+      invoiced: { label: 'Invoiced', fn: (f) => f.status === 'charged' && !!f.invoice_id },
+      company: { label: 'Company', fn: (f) => f.status === 'company' },
+      staff: { label: 'Charged to employees', fn: (f) => f.status === 'employee' },
+    },
+    initial: { preset: ['notinv', 'tocharge'].includes(new URLSearchParams(location.hash.split('?')[1] || '').get('preset')) ? new URLSearchParams(location.hash.split('?')[1] || '').get('preset') : '' },
     beforeTable: () => html`<p class="muted small">${icon('info')} <b>${t('Import statement')}</b> reads the Salik, Darb, mall parking, Dubai Police, RTA or other emirates' export (Excel or CSV) and links every row to the rental and customer that had the car at that time, even after a vehicle replacement. Fines during staff use or custody go to the employee. <b>${t('Match to rentals')}</b> does the same for rows added by hand. The admin fee comes from Settings.</p>`,
   });
   const draw = () => v.render(root);
@@ -75,6 +84,7 @@ const ROUTES = [
   { id: 'payments', area: 'payments', label: 'Payments', icon: 'wallet', group: 'Money', mount: paymentsPage },
   { id: 'invoices', area: 'invoices', label: 'Invoices', icon: 'file-text', group: 'Money', mount: invoicesPage },
   { id: 'fines', area: 'fines', label: 'Fines & Salik', icon: 'siren', group: 'Money', mount: finesPage },
+  { id: 'finestolls', area: 'fines', label: 'Fines and Tolls', icon: 'car-front', group: 'Money', mount: mountFinesTolls },
   { id: 'bills', label: 'Supplier bills', icon: 'scroll', group: 'Money', mount: billsPage, perm: ['bills', 'read'] },
   { id: 'vouchers', label: 'Vouchers', icon: 'banknote', group: 'Money', mount: vouchersPage, perm: ['vouchers', 'read'] },
   { id: 'expenses', label: 'Expenses', icon: 'receipt', group: 'Money', mount: expensesPage, perm: ['expenses', 'read'] },
