@@ -783,6 +783,37 @@ export function createDemoBackend() {
     } finally { purging = false; }
     return { code: c.code, name: c.full_name, mode, rentals: nr, invoices: ni, payments: np, allocations: nal, fines: nf };
   }
+  // Mirror of public.take_fines_payment (v3.14): invoice the picked recorded fines + an amount typed by hand,
+  // and record the customer's payment of their total, allocated to those invoices. All or nothing (tx).
+  function takeFinesPayment(a) {
+    if (!['admin', 'manager', 'agent', 'accountant', 'staff'].includes(role) || !canMe('payments', 'write')) throw new Error('You do not have access to take payments');
+    const r = find('rentals', a.p_rental); if (!r) throw new Error('Rental not found');
+    if (r.status === 'cancelled') throw new Error(`Rental ${r.ref} is cancelled`);
+    if (!['cash', 'card', 'bank', 'cheque'].includes(a.p_method)) throw new Error('Pick how the customer paid');
+    const amt = round2(+a.p_amount || 0); if (amt < 0) throw new Error('The amount cannot be negative');
+    const descr = String(a.p_description || '').trim().slice(0, 200) || 'salik-darb-parking';
+    const want = new Set(a.p_fines || []); const invs = [];
+    if (want.size) {
+      const ok = db.fines.filter((f) => want.has(f.id) && f.rental_id === r.id && f.status === 'charged' && !f.invoice_id && f.customer_id);
+      if (ok.length !== want.size) throw new Error(`Some of the picked fines are already invoiced or are not charged to ${r.ref}. Reload and try again.`);
+      invoicePending(null, want);
+      const inv = find('invoices', ok[0].invoice_id); inv.description = `${descr} · ${inv.description}`.slice(0, 500); invs.push(inv);
+    }
+    if (amt > 0) {
+      const inv = { ...DEFAULTS.invoices, id: uuid(), customer_id: r.customer_id, rental_id: r.id, kind: 'fines', issued_on: new Date().toISOString().slice(0, 10), description: descr,
+        amount: amt, vat: 0, vat_treatment: a.p_includes_vat ? 'inclusive' : 'none', vat_rate: null, entered_amount: amt, created_by: meId(), created_at: new Date().toISOString() };
+      beforeWrite('invoices', inv, null); db.invoices.unshift(inv); log('invoices', inv, 'insert'); invs.push(inv);
+    }
+    const total = round2(invs.reduce((s, i) => s + +i.amount + +i.vat, 0));
+    if (!(total > 0)) throw new Error('Pick the fines or enter the amount');
+    const note = [`Fines: ${descr}`, invs.map((i) => i.ref).join(', '), String(a.p_note || '').trim()].filter(Boolean).join(' · ').slice(0, 500);
+    const p = { ...DEFAULTS.payments, id: uuid(), ref: `P-${db.seq.payment++}`, rental_id: r.id, customer_id: r.customer_id, kind: 'payment', method: a.p_method, amount: total,
+      paid_at: new Date().toISOString(), note, status: 'posted', currency: 'AED', fx_rate: 1, amount_base: total, created_by: meId(), created_at: new Date().toISOString() };
+    beforeWrite('payments', p, null); db.payments.unshift(p); log('payments', p, 'insert');
+    for (const i of invs) db.allocations.push({ id: uuid(), payment_id: p.id, invoice_id: i.id, voucher_id: null, bill_id: null, amount: round2(+i.amount + +i.vat),
+      allocated_on: p.paid_at.slice(0, 10), note: 'Fines paid at Take payment', created_by: meId(), created_at: p.created_at });
+    return { invoices: invs.map((i) => i.ref), payment: p.ref, total };
+  }
   // Mirror of public.invoice_selected_fines: the picked fines, one invoice per agreement, ignoring the date limit.
   function invoiceSelected(ids) {
     if (!['admin', 'manager', 'accountant'].includes(role)) throw new Error('Only admin, manager or accountant can create invoices');
@@ -1086,6 +1117,7 @@ export function createDemoBackend() {
         else if (name === 'match_fines') { need('fines', 'write'); out = matchCore(); }
         else if (name === 'invoice_fines') { need('invoices', 'write'); out = invoicePending(null); }
         else if (name === 'reprice_tolls') { if (!['admin', 'manager', 'accountant'].includes(role)) throw new Error('Only admin, manager or accountant can update toll prices'); out = repriceTolls(); }
+        else if (name === 'take_fines_payment') { out = takeFinesPayment(args); save(); listener('payments'); return structuredClone(out); }
         else if (name === 'invoice_selected_fines') { out = invoiceSelected(args.p_ids); save(); listener('invoices'); return out; }
         else if (name === 'delete_customer_preview') { needSuper(); return customerScope(args.p_id); }
         else if (name === 'delete_payment') {
