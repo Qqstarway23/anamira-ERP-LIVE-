@@ -5,7 +5,7 @@ import { html, icon, money, fmtDate, fmtDateTime, plate, carName, todayISO, num,
 import { t } from '../i18n.js';
 import { table, plateTag, badge, toast, wireActions } from '../ui.js';
 import { lookups, nameOf, fineRentalRef } from '../schema.js';
-import { TOLL_KINDS } from '../rules.js';
+import { TOLL_KINDS, PRICED_TOLLS, fineCharged, finesInvoiceTotals } from '../rules.js';
 import { BUCKETS } from '../ledger.js';
 import { agingRows, openStatement } from './accounts.js';
 import { printDoc, exportCsv } from './doc.js';
@@ -246,11 +246,12 @@ const REPORTS = {
       const list = S.data.fines.filter((f) => TOLL_KINDS.includes(f.kind) && inRange(f.occurred_at, p.from, p.to) && (!p.kind || f.kind === p.kind));
       const rows = TOLL_KINDS.filter((k) => !p.kind || k === p.kind).flatMap((k) => ['charged', 'employee', 'company', 'unmatched', 'new', 'paid', 'disputed'].map((s) => {
         const g = list.filter((f) => f.kind === k && f.status === s);
-        return { k, s, n: g.length, amount: sum(g, 'amount'), fee: sum(g, 'admin_fee'), invoiced: g.filter((f) => f.invoice_id).length, recon: g.filter((f) => f.reconciled_at).length };
+        return { k, s, n: g.length, amount: sum(g, 'amount'), fee: sum(g, 'admin_fee'), total: sum(g, fineDue), invoiced: g.filter((f) => f.invoice_id).length, recon: g.filter((f) => f.reconciled_at).length };
       })).filter((r) => r.n);
       return { rows, tollFilter: true, reconcile: true, total: sum(rows, 'amount'), note: 'Reconcile marks every toll of that kind in the period as checked against the authority\'s statement.', cols: [
         { label: 'Kind', cell: (r) => t(r.k), csv: (r) => r.k }, { label: 'Status', cell: (r) => badge(r.s), csv: (r) => r.s }, { label: 'Count', cell: (r) => r.n, cls: 'num', csv: (r) => r.n },
         { label: 'Amount', cell: (r) => money(r.amount, false), cls: 'num', csv: (r) => r.amount }, { label: 'Admin fee', cell: (r) => money(r.fee, false), cls: 'num', csv: (r) => r.fee },
+        { label: 'Total incl. VAT', cell: (r) => html`<b>${money(r.total, false)}</b>`, cls: 'num', csv: (r) => r.total },
         { label: 'Invoiced', cell: (r) => r.invoiced, cls: 'num', csv: (r) => r.invoiced }, { label: 'Reconciled', cell: (r) => `${r.recon}/${r.n}`, cls: 'num', csv: (r) => r.recon }] };
     },
   },
@@ -266,7 +267,32 @@ const REPORTS = {
       return { rows, fineFilter: true, total: sum(rows, 'amount'), note: 'Red rows still need someone to charge: no rental was found, or the fine is new. Amber rows are charged to a customer but not invoiced yet.', cols: [
         { label: 'Kind', cell: (r) => t(r.k), csv: (r) => r.k }, { label: 'Status', cell: (r) => billBadge(r.s), csv: (r) => billLabel(r.s) },
         { label: 'Count', cell: (r) => r.n, cls: 'num', csv: (r) => r.n }, { label: 'Amount', cell: (r) => money(r.amount, false), cls: 'num', csv: (r) => r.amount },
-        { label: 'Admin fee', cell: (r) => money(r.fee, false), cls: 'num', csv: (r) => r.fee }, { label: 'Total', cell: (r) => html`<b>${money(r.total, false)}</b>`, cls: 'num', csv: (r) => r.total }] };
+        { label: 'Admin fee', cell: (r) => money(r.fee, false), cls: 'num', csv: (r) => r.fee }, { label: 'Total incl. VAT', cell: (r) => html`<b>${money(r.total, false)}</b>`, cls: 'num', csv: (r) => r.total }] };
+    },
+  },
+  // v3.13: Salik and Darb charged to customers, per customer and car, with the price per crossing used and what is left
+  // after the real toll and the VAT (the company's fee). Past rentals (before the ERP) are included.
+  tollsCustomer: {
+    label: 'Salik & Darb by customer and car', icon: 'route',
+    build(p, x) {
+      const list = S.data.fines.filter((f) => PRICED_TOLLS.includes(f.kind) && f.status === 'charged' && f.customer_id && inRange(f.occurred_at, p.from, p.to)
+        && (!p.kind || f.kind === p.kind) && (!p.cust || f.customer_id === p.cust));
+      const rate = S.settings?.vat_rate;
+      const groups = groupBy(list, (f) => `${f.customer_id}|${f.vehicle_id}`);
+      const rows = Object.values(groups).map((g) => {
+        const tot = finesInvoiceTotals(g, rate); const prices = [...new Set(g.map((f) => (f.charge_rate != null ? num(f.charge_rate).toFixed(2) : t('toll + fee'))))];
+        return { c: x.customers[g[0].customer_id], v: x.vehicles[g[0].vehicle_id], salik: g.filter((f) => f.kind === 'salik').length, darb: g.filter((f) => f.kind === 'darb').length,
+          prices: prices.join(', '), toll: tot.cost, fee: tot.fee, vat: tot.vat, total: tot.total, open: g.filter((f) => !f.invoice_id).length };
+      }).sort((a, b) => String(a.c?.full_name).localeCompare(String(b.c?.full_name)) || plate(a.v).localeCompare(plate(b.v)));
+      return { rows, custFilter: true, tollKinds: true, total: sum(rows, 'total'),
+        note: 'Every Salik and Darb crossing charged to a customer in the period, also from past rentals. Price per crossing: agreement, else customer, else car, else company. Fee = what the customer pays above the real toll, before VAT.', cols: [
+        { label: 'Customer', cell: (r) => html`<b>${r.c?.full_name || '—'}</b><small class="muted block mono">${r.c?.code || ''}</small>`, csv: (r) => r.c?.full_name },
+        { label: 'Car', cell: (r) => html`${plateTag(r.v)}<small class="muted block">${carName(r.v)}</small>`, csv: (r) => `${plate(r.v)} ${carName(r.v)}` },
+        { label: 'salik', cell: (r) => r.salik, cls: 'num', csv: (r) => r.salik }, { label: 'darb', cell: (r) => r.darb, cls: 'num', csv: (r) => r.darb },
+        { label: 'Price per crossing', cell: (r) => r.prices, csv: (r) => r.prices },
+        { label: 'Tolls', cell: (r) => money(r.toll, false), cls: 'num', csv: (r) => r.toll }, { label: 'Fee', cell: (r) => money(r.fee, false), cls: 'num', csv: (r) => r.fee },
+        { label: 'VAT', cell: (r) => money(r.vat, false), cls: 'num', csv: (r) => r.vat },
+        { label: 'Total incl. VAT', cell: (r) => html`<b>${money(r.total, false)}</b>${r.open ? html`<small class="muted block">${r.open} ${t('not invoiced yet')}</small>` : ''}`, cls: 'num', csv: (r) => r.total }] };
     },
   },
   finesCustomer: {
@@ -313,14 +339,14 @@ const REPORTS = {
       const rows = list.filter((f) => f.vehicle_id === v.id);
       return { rows, carFilter: true, total: sum(rows, fineDue), printTitle: `${t('Fines statement')} · ${plate(v)} ${carName(v)}`,
         printHead: html`<table><tr><th>${t('Car')}</th><td>${plate(v)} · ${carName(v)}${v.year ? ` ${v.year}` : ''}</td><th>${t('Fines')}</th><td>${rows.length}</td></tr>
-          <tr><th>${t('Charged to customers')}</th><td>${rows.filter((f) => f.customer_id).length}</td><th>${t('Total')}</th><td><b>${money(sum(rows, fineDue))}</b></td></tr></table>`,
+          <tr><th>${t('Charged to customers')}</th><td>${rows.filter((f) => f.customer_id).length}</td><th>${t('Total incl. VAT')}</th><td><b>${money(sum(rows, fineDue))}</b></td></tr></table>`,
         cols: fineCols(x, { car: false, who: true }) };
     },
   },
 };
 
-// Fines reports: amount + admin fee per fine, and the totals of a group.
-const fineDue = (f) => num(f.amount) + num(f.admin_fee);
+// Fines reports: what the customer pays for a fine, VAT on the fee included (v3.13), and the totals of a group.
+const fineDue = (f) => fineCharged(f, S.settings?.vat_rate);
 const fineTotals = (g) => ({ n: g.length, amount: sum(g, 'amount'), fee: sum(g, 'admin_fee'), total: sum(g, fineDue),
   states: Object.fromEntries(BILL_STATES.map(([s]) => [s, g.filter((f) => billState(f) === s).length]).filter(([, n]) => n)) });
 // Where each fine stands, in the order an admin works through them: red (nobody charged yet) first.
@@ -340,7 +366,7 @@ const TOTAL_COLS = [
   { label: 'Fines', cell: (r) => r.n, cls: 'num', csv: (r) => r.n },
   { label: 'Amount', cell: (r) => money(r.amount, false), cls: 'num', csv: (r) => r.amount },
   { label: 'Admin fee', cell: (r) => money(r.fee, false), cls: 'num', csv: (r) => r.fee },
-  { label: 'Total', cell: (r) => html`<b>${money(r.total, false)}</b>`, cls: 'num', csv: (r) => r.total },
+  { label: 'Total incl. VAT', cell: (r) => html`<b>${money(r.total, false)}</b>`, cls: 'num', csv: (r) => r.total },
 ];
 function fineCols(x, { car, who }) {
   return [
@@ -354,8 +380,8 @@ function fineCols(x, { car, who }) {
       { label: 'Agreement', cell: (f) => html`<span class="mono">${fineRentalRef(f, x) || '—'}</span>`, csv: (f) => fineRentalRef(f, x) }]),
     { label: 'Status', cell: (f) => billBadge(billState(f)), csv: (f) => billLabel(billState(f)) },
     { label: 'Amount', cell: (f) => money(f.amount, false), cls: 'num', csv: (f) => f.amount },
-    { label: 'Admin fee', cell: (f) => money(f.admin_fee, false), cls: 'num', csv: (f) => num(f.admin_fee) },
-    { label: 'Total', cell: (f) => html`<b>${money(fineDue(f), false)}</b>`, cls: 'num', csv: (f) => fineDue(f) },
+    { label: 'Admin fee', cell: (f) => html`${money(f.admin_fee, false)}${f.charge_rate != null ? html`<small class="muted block">${money(f.charge_rate, false)} ${t('per crossing')}</small>` : ''}`, cls: 'num', csv: (f) => num(f.admin_fee) },
+    { label: 'Total incl. VAT', cell: (f) => html`<b>${money(fineDue(f), false)}</b>`, cls: 'num', csv: (f) => fineDue(f) },
   ];
 }
 
@@ -376,6 +402,7 @@ export function mountOpsReports(root, params) {
           ${out.carFilter ? html`<label class="mini-select">${t('Car')} <select data-p="car"><option value="">${t('All')}</option>${S.data.vehicles.map((v) => html`<option value="${v.id}" ${p.car === v.id ? 'selected' : ''}>${plate(v)}</option>`)}</select></label>` : ''}
           ${out.custFilter ? html`<label class="mini-select">${t('Customer')} <select data-p="cust"><option value="">${t('All')}</option>${S.data.customers.filter((c) => !c.deleted_at).map((c) => html`<option value="${c.id}" ${p.cust === c.id ? 'selected' : ''}>${c.code ? `${c.code} · ` : ''}${c.full_name}</option>`)}</select></label>` : ''}
           ${out.statusFilter ? html`<label class="mini-select">${t('Status')} <select data-p="status"><option value="">${t('All')}</option>${['booked', 'active', 'returned', 'cancelled'].map((s) => html`<option value="${s}" ${p.status === s ? 'selected' : ''}>${t(s)}</option>`)}</select></label>` : ''}
+          ${out.tollKinds ? html`<label class="mini-select">${t('Kind')} <select data-p="kind"><option value="">${t('All')}</option>${PRICED_TOLLS.map((s) => html`<option value="${s}" ${p.kind === s ? 'selected' : ''}>${t(s)}</option>`)}</select></label>` : ''}
           ${out.tollFilter ? html`<label class="mini-select">${t('Kind')} <select data-p="kind"><option value="">${t('All')}</option>${TOLL_KINDS.map((s) => html`<option value="${s}" ${p.kind === s ? 'selected' : ''}>${t(s)}</option>`)}</select></label>` : ''}
           ${out.fineFilter ? html`<label class="mini-select">${t('Kind')} <select data-p="kind"><option value="">${t('All')}</option>${ALL_KINDS.map((s) => html`<option value="${s}" ${p.kind === s ? 'selected' : ''}>${t(s)}</option>`)}</select></label>` : ''}
           ${out.reconcile && S.can('fines', 'write') ? html`<button class="btn ghost" data-act="recon" ${p.kind ? '' : 'disabled'} title="${t('Pick a kind first')}">${icon('badge-check')} ${t('Reconcile period')}</button>` : ''}

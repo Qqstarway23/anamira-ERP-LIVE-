@@ -105,6 +105,19 @@ Object.assign(AR, { 'Fines and Tolls': 'المخالفات والرسوم', 'All
   'Nobody has rented this car yet': 'لم يستأجر أحد هذه السيارة بعد', 'No fines or tolls for this car': 'لا توجد مخالفات أو رسوم لهذه السيارة', 'Showing': 'المعروض',
   'Prepared by': 'أعدّه', 'Clear': 'مسح', 'now': 'الآن', 'Agreements': 'العقود',
   'The customer is the one the fine is charged to. A fine not charged yet shows the agreement that had the car at that date and time; press Match to rentals on Fines & Salik to charge it.': 'العميل هو من حُمّلت عليه المخالفة. المخالفة غير المحمّلة بعد تُظهر العقد الذي كانت السيارة عليه في ذلك التاريخ والوقت؛ اضغط مطابقة مع الإيجارات في صفحة المخالفات وسالك لتحميلها.' });
+// v3.13 Salik and Darb price per crossing
+Object.assign(AR, { 'darb': 'درب', 'mall_parking': 'مواقف المول', 'Salik price per crossing': 'سعر سالك لكل عبور', 'Darb price per crossing': 'سعر درب لكل عبور',
+  'Salik price per crossing (this customer)': 'سعر سالك لكل عبور (لهذا العميل)', 'Darb price per crossing (this customer)': 'سعر درب لكل عبور (لهذا العميل)',
+  'Salik price per crossing (company)': 'سعر سالك لكل عبور (الشركة)', 'Darb price per crossing (company)': 'سعر درب لكل عبور (الشركة)',
+  'per crossing': 'لكل عبور', 'crossings': 'عبور', 'agreement price': 'سعر العقد', 'customer price': 'سعر العميل', 'car price': 'سعر السيارة', 'company price': 'سعر الشركة',
+  'Company price': 'سعر الشركة', 'Real toll + admin fee': 'الرسم الفعلي + الرسوم الإدارية', 'real toll': 'الرسم الفعلي', 'admin fee': 'الرسوم الإدارية',
+  'Add Salik or Darb': 'إضافة سالك أو درب', 'Update Salik & Darb prices': 'تحديث أسعار سالك ودرب', 'tolls updated': 'رسوم تم تحديثها',
+  'Salik & Darb not invoiced': 'سالك ودرب غير مفوترة', 'Salik & Darb by customer and car': 'سالك ودرب حسب العميل والسيارة', 'Charged incl. VAT': 'المحصل شامل الضريبة',
+  'Total incl. VAT': 'الإجمالي شامل الضريبة', 'Total charged': 'إجمالي المحصل', 'Toll / fine': 'الرسم / المخالفة', 'Price per crossing': 'السعر لكل عبور',
+  'Customer pays': 'يدفع العميل', 'invoiced on return': 'تُفوتر عند الإرجاع', 'Fines & parking': 'المخالفات والمواقف', 'not invoiced yet': 'لم تُفوتر بعد',
+  'Number of crossings': 'عدد مرات العبور', 'Date and time of the crossing': 'تاريخ ووقت العبور', 'Toll per crossing (what Salik or Darb charged)': 'الرسم لكل عبور (حسب سالك أو درب)',
+  'The crossing must be inside the rental period of this agreement.': 'يجب أن يكون العبور ضمن فترة هذا العقد.', 'Added by hand on the agreement': 'أضيف يدويًا على العقد',
+  'Fee': 'الرسوم', 'toll + fee': 'الرسم + الرسوم' });
 
 let lang = 'en';
 try { lang = localStorage.getItem('anamira.lang') || 'en'; } catch { /* storage blocked */ }

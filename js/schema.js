@@ -5,7 +5,7 @@ import { html, round2 } from './util.js';
 import { plate, carName, fmtDate, fmtDateTime, money, daysUntil, byId, num } from './util.js';
 import { badge, plateTag } from './ui.js';
 import { t } from './i18n.js';
-import { ACRISS, describeSipp, FUEL, VAT_TREATMENTS, VAT_LABEL, splitVat } from './rules.js';
+import { ACRISS, describeSipp, FUEL, VAT_TREATMENTS, VAT_LABEL, splitVat, fineCharged } from './rules.js';
 import { S } from './store.js';
 import { customerEntries, supplierEntries, employeeEntries, lastBalance } from './ledger.js';
 
@@ -35,6 +35,10 @@ const companyInclusive = () => S.settings?.prices_include_vat !== false;
 // A car or tariff price: does it include VAT?
 const priceVatField = { key: 'price_includes_vat', label: 'Price includes VAT', type: 'checkbox', def: companyInclusive };
 export const vatBasis = (inclusive) => html`<small class="muted block">${t(inclusive === false ? '+ VAT' : 'incl. VAT')}</small>`;
+// Salik / Darb price per crossing: the company price (Settings) as the hint of an empty box, and a short note under a car's price.
+const companyToll = (k) => (S.settings?.[`${k}_rate`] != null ? `${t('Company price')}: ${num(S.settings[`${k}_rate`]).toFixed(2)}` : t('Real toll + admin fee'));
+export const tollNote = (r) => (r.salik_rate != null || r.darb_rate != null
+  ? html`<small class="muted block">${[r.salik_rate != null ? `${t('salik')} ${num(r.salik_rate).toFixed(2)}` : '', r.darb_rate != null ? `${t('darb')} ${num(r.darb_rate).toFixed(2)}` : ''].filter(Boolean).join(' · ')}</small>` : '');
 const SHORT = { inclusive: 'incl. VAT', exclusive: '+ VAT', none: 'No VAT', manual: '' };
 // Invoices, bills, expenses: how the amount relates to VAT. The database splits it (private.doc_vat_split).
 const docVatFields = (def, min = 0) => [
@@ -110,7 +114,12 @@ export const RESOURCES = {
       { key: 'branch_id', label: 'Branch', type: 'ref', ref: 'branches', refLabel: (b) => b.name, refFilter: active },
       { key: 'tariff_group_id', label: 'Tariff group', type: 'ref', ref: 'tariff_groups', refLabel: (g) => g.name, refFilter: active },
       { key: 'daily_rate', label: 'Daily rate', type: 'money', help: 'Leave empty if the price is not decided yet.' }, { key: 'weekly_rate', label: 'Weekly rate', type: 'money' },
-      { key: 'monthly_rate', label: 'Monthly rate', type: 'money' }, priceVatField, { key: 'odometer', label: 'Odometer', type: 'int', def: 0 },
+      { key: 'monthly_rate', label: 'Monthly rate', type: 'money' }, priceVatField,
+      { key: 'salik_rate', label: 'Salik price per crossing', type: 'money', blank: true, max: 1000, placeholder: () => companyToll('salik'),
+        help: 'What the customer pays for each Salik crossing in this car, on the same VAT basis as the car price. Empty = the company price (Settings). A customer or an agreement can have its own price.' },
+      { key: 'darb_rate', label: 'Darb price per crossing', type: 'money', blank: true, max: 1000, placeholder: () => companyToll('darb'),
+        help: 'Same for Darb (Abu Dhabi tolls).' },
+      { key: 'odometer', label: 'Odometer', type: 'int', def: 0 },
       { key: 'insurance_expiry', label: 'Insurance expiry', type: 'date' }, { key: 'registration_expiry', label: 'Registration expiry', type: 'date' },
       { key: 'service_interval_km', label: 'Service every (km)', type: 'int', max: 100000, help: 'Empty = the default from Settings.' },
       { key: 'last_service_km', label: 'Last service at (km)', type: 'int' }, { key: 'next_service_date', label: 'Next service date', type: 'date' },
@@ -130,7 +139,7 @@ export const RESOURCES = {
       { label: 'Plate', cell: (r) => plateTag(r), csv: plate },
       { label: 'Car', cell: (r) => html`<b>${carName(r)}</b><small class="muted block">${r.year || ''} · ${t(r.category)}${r.sipp_code ? html` · <span class="mono" title="${describeSipp(r.sipp_code)}">${r.sipp_code}</span>` : ''}</small>`, csv: carName },
       { label: 'Branch', cell: (r, x) => nameOf(x.data.branches, r.branch_id) || '—', csv: (r, x) => nameOf(x.data.branches, r.branch_id) },
-      { label: 'Daily rate', cell: (r) => (+r.daily_rate > 0 ? html`${money(r.daily_rate)}${vatBasis(r.price_includes_vat)}` : html`<span class="muted">${t('Price not set')}</span>`), cls: 'num', key: 'daily_rate' },
+      { label: 'Daily rate', cell: (r) => html`${+r.daily_rate > 0 ? html`${money(r.daily_rate)}${vatBasis(r.price_includes_vat)}` : html`<span class="muted">${t('Price not set')}</span>`}${tollNote(r)}`, cls: 'num', key: 'daily_rate' },
       { label: 'Odometer', cell: (r, x) => html`${(+r.odometer || 0).toLocaleString()} km${serviceDue(r, x.settings) ? html`<small class="block">${badge('maintenance', t('Service due'))}</small>` : ''}`, cls: 'num', key: 'odometer' },
       { label: 'Insurance expiry', cell: (r) => expiry(r.insurance_expiry), key: 'insurance_expiry' },
       { label: 'Registration expiry', cell: (r) => expiry(r.registration_expiry), key: 'registration_expiry' },
@@ -159,6 +168,9 @@ export const RESOURCES = {
       { key: 'passport_number', label: 'Passport no.', max: 40 }, { key: 'passport_expiry', label: 'Passport expiry', type: 'date' },
       { key: 'license_number', label: 'Licence no.', max: 40 }, { key: 'license_expiry', label: 'Licence expiry', type: 'date' },
       { key: 'address', label: 'Address', max: 200, span: true },
+      { key: 'salik_rate', label: 'Salik price per crossing (this customer)', type: 'money', blank: true, max: 1000,
+        help: 'Only if this customer has a special price: it is used instead of the car price on every car. Empty = the car price.' },
+      { key: 'darb_rate', label: 'Darb price per crossing (this customer)', type: 'money', blank: true, max: 1000 },
       { key: 'blacklisted', label: 'Blacklisted', type: 'checkbox', span: true },
       { key: 'notes', label: 'Notes', type: 'textarea', span: true },
     ],
@@ -216,7 +228,7 @@ export const RESOURCES = {
       { key: 'plate_code', label: 'Plate code', max: 4 }, { key: 'plate_number', label: 'Plate number', req: true, max: 10 },
       { key: 'occurred_at', label: 'Occurred', type: 'datetime', req: true }, { key: 'location', label: 'Location', max: 120 },
       { key: 'description', label: 'Description', max: 300 }, { key: 'black_points', label: 'Black points', type: 'int', max: 24, def: 0 },
-      { key: 'amount', label: 'Amount', type: 'money', req: true }, { key: 'admin_fee', label: 'Admin fee', type: 'money' },
+      { key: 'amount', label: 'Amount', type: 'money', req: true }, { key: 'admin_fee', label: 'Admin fee', type: 'money', help: 'Set by the price per crossing or Settings when matched. A fee typed here stays as typed, with VAT added on top.' },
       { key: 'status', label: 'Status', type: 'select', req: true, def: 'new', options: FINE_STATUS },
       { key: 'employee_id', label: 'Employee', type: 'ref', ref: 'employees', refLabel: (e) => `${e.code} · ${e.full_name}`, show: (v) => v.status === 'employee' },
     ],
@@ -227,7 +239,10 @@ export const RESOURCES = {
       { label: 'Charged to', cell: (r, x) => (r.customer_id ? html`${x.customers[r.customer_id]?.full_name}<small class="muted block mono">${fineRentalRef(r, x)}</small>`
         : r.employee_id ? html`${nameOf(x.data.employees, r.employee_id, (e) => e.full_name)}<small class="muted block">${t('Staff use')}</small>` : '—'),
       csv: (r, x) => x.customers[r.customer_id]?.full_name || nameOf(x.data.employees, r.employee_id, (e) => e.full_name) },
-      { label: 'Amount', cell: (r) => html`${money(r.amount)}${+r.admin_fee ? html`<small class="muted block">+ ${money(r.admin_fee)}</small>` : ''}`, cls: 'num', key: 'amount' },
+      { label: 'Amount', cell: (r) => html`${money(r.amount)}${+r.admin_fee ? html`<small class="muted block">+ ${money(r.admin_fee)}</small>` : ''}${r.charge_rate != null ? html`<small class="muted block">${t(r.kind)} ${money(r.charge_rate)} ${t('per crossing')}</small>` : ''}${r.status === 'charged' ? html`<small class="block"><b>${money(fineCharged(r, S.settings?.vat_rate))}</b> ${t('incl. VAT')}</small>` : ''}`, cls: 'num', key: 'amount', csv: (r) => r.amount },
+      { label: 'Admin fee', cell: () => '', csvOnly: true, csv: (r) => num(r.admin_fee) },
+      { label: 'Price per crossing', cell: () => '', csvOnly: true, csv: (r) => (r.charge_rate != null ? num(r.charge_rate) : '') },
+      { label: 'Charged incl. VAT', cell: () => '', csvOnly: true, csv: (r) => (r.status === 'charged' ? fineCharged(r, S.settings?.vat_rate) : '') },
       { label: 'Status', cell: (r, x) => html`${badge(r.status)}${r.invoice_id ? html`<small class="muted block mono">${nameOf(x.data.invoices, r.invoice_id, (i) => i.ref)}</small>` : ''}${r.reconciled_at ? html`<small class="muted block">${t('Reconciled')}</small>` : ''}`, key: 'status' },
     ],
   },

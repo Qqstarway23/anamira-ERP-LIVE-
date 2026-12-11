@@ -59,7 +59,8 @@ export function recordsView(name, opts = {}) {
       const canRemove = S.can(name, 'remove') && !R.noDelete;
       const flags = flagsFor(name);
       const numCol = R.columns.findIndex((c) => c.cls === 'num');
-      const cols = R.columns.map((c, i) => ({ ...c, cell: (r) => (i === numCol ? warnCell(c.cell(r, x), flags.get(r.id)) : c.cell(r, x)) }));
+      // csvOnly columns go to the CSV export, not on screen
+      const cols = R.columns.map((c, i) => ({ ...c, cell: (r) => (i === numCol ? warnCell(c.cell(r, x), flags.get(r.id)) : c.cell(r, x)) })).filter((c) => !c.csvOnly);
       const chips = (F, cur, act) => {
         if (!F) return '';
         const counts = Object.fromEntries(F.values.map((v) => [v, S.data[name].filter((r) => String(r[F.key]) === v).length]));

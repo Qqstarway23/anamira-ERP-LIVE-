@@ -1,6 +1,6 @@
 // Demo backend: runs entirely in this browser with sample data, so anyone can explore the system
 // without an account. It re-implements the database rules so the demo behaves like the real thing.
-import { priceRental, RENTAL_FLOW, overlaps, balanceOf, can, superAdmin, superAdminOnly, TOLL_KINDS, STAFF_AREAS, STAFF_DEFAULT, applyDocVat, vatCheckRows } from './rules.js';
+import { priceRental, RENTAL_FLOW, overlaps, balanceOf, can, superAdmin, superAdminOnly, TOLL_KINDS, STAFF_AREAS, STAFF_DEFAULT, applyDocVat, vatCheckRows, tollPrice, finesInvoiceTotals, PRICED_TOLLS } from './rules.js';
 import { uuid, round2, num, dateInput } from './util.js';
 import { createGL, seedAccounting, todayDxb } from './gl.js';
 
@@ -47,11 +47,11 @@ function seed() {
     sipp_code: '', service_interval_km: null, last_service_km: 12000 + i * 3150 - 4000, next_service_date: null, defleeted_on: null, defleet_reason: '', defleet_price: 0, price_includes_vat: true, ...extra,
   });
   const vehicles = [
-    V(1, 'G', '18703', 'Chevrolet', 'Corvette Stingray', 2023, 'sports', 1200, 7200, 26400, { color: 'Red', tariff_group_id: id('9', 3), sipp_code: 'XTAR', engine_capacity: '6.2L V8' }),
+    V(1, 'G', '18703', 'Chevrolet', 'Corvette Stingray', 2023, 'sports', 1200, 7200, 26400, { color: 'Red', tariff_group_id: id('9', 3), sipp_code: 'XTAR', engine_capacity: '6.2L V8', salik_rate: 6 }),
     V(2, 'CC', '60743', 'Chevrolet', 'Camaro', 2023, 'sports', 600, 3600, 13200, { color: 'Yellow', tariff_group_id: id('9', 3), sipp_code: 'SSAR' }),
     V(3, 'B', '42894', 'GMC', 'Yukon', 2024, 'suv', 750, 4500, 16500, { color: 'Black', insurance_expiry: day(9), tariff_group_id: id('9', 2), sipp_code: 'FFAR' }),
     V(4, 'CC', '76781', 'Ford', 'Mustang', 2025, 'sports', 650, 3900, 14300, { color: 'Blue', tariff_group_id: id('9', 3), sipp_code: 'STAR' }),
-    V(5, 'D', '87201', 'Nissan', 'Rogue', 2024, 'suv', 250, 1500, 5500, { color: 'White', tariff_group_id: id('9', 2), sipp_code: 'IFAR', last_service_km: 17000 }),
+    V(5, 'D', '87201', 'Nissan', 'Rogue', 2024, 'suv', 250, 1500, 5500, { color: 'White', tariff_group_id: id('9', 2), sipp_code: 'IFAR', last_service_km: 17000, salik_rate: 5, darb_rate: 5 }),
     V(6, 'DD', '71278', 'Nissan', 'Sentra', 2024, 'sedan', 170, 1020, 3740, { color: 'Silver', registration_expiry: day(5), tariff_group_id: id('9', 1), sipp_code: 'CDAR' }),
     V(7, 'Q', '83931', 'Nissan', 'Sentra', 2025, 'sedan', 180, 1080, 3960, { color: 'Grey', tariff_group_id: id('9', 1), sipp_code: 'CDAR' }),
     V(8, 'DD', '83795', 'Nissan', 'Sentra', 2023, 'sedan', 160, 960, 3520, { color: 'White', tariff_group_id: id('9', 1), sipp_code: 'CDAR' }),
@@ -192,7 +192,7 @@ function seed() {
     { id: 'demo-new', email: 'new.hire@demo.local', full_name: 'New hire', role: 'agent', active: false, branch_id: null, department_id: null, created_at: at(-1) },
   ];
   const settings = { id: true, company_name: 'Anamira Car Rental', company_phone: '+971 4 000 0000', company_address: 'Al Quoz, Dubai, UAE', trn: '100000000000003', currency: 'AED', vat_rate: 5, salik_fee: 1, fine_fee_pct: 10,
-    company_email: 'info@anamira.example', company_website: '', trade_license: '', default_deposit: 1000, alert_days: 30, service_interval_km: 10000, invoice_fines_on_close: true, fines_invoice_from: day(-60), prices_include_vat: true };
+    company_email: 'info@anamira.example', company_website: '', trade_license: '', default_deposit: 1000, alert_days: 30, service_interval_km: 10000, invoice_fines_on_close: true, fines_invoice_from: day(-60), prices_include_vat: true, salik_rate: null, darb_rate: null };
   const db = { vehicles, customers, rentals, payments, fines, maintenance, expenses, profiles, settings, activity_log: [], branches, departments, masters, employees, suppliers,
     tariff_groups, tariff_cards, movements, invoices: [], team_invites: [], bills, vouchers, inspections, damages, vehicle_replacements: [], rental_events, photos: {},
     seq: { rental: 1009, payment: 5010, log: 1, event: rental_events.length + 1, customer: 1010, supplier: 104, employee: 104, movement: 1003, invoice: 1001, bill: 1004, voucher: 1004, inspection: 1001 + inspections.length } };
@@ -558,7 +558,7 @@ export function createDemoBackend() {
     rentals: { status: 'booked', extras: 0, discount: 0, vat_rate: 5, deposit: 0, fuel_out: 'full', notes: '', returned_at: null, odometer_in: null, fuel_in: null,
       branch_out_id: null, branch_in_id: null, tariff_card_id: null, km_per_day: 0, extra_km_rate: 0, extra_km_charge: 0, driver_name: '', driver_license: '', driver_phone: '', cancel_reason: '', cancelled_at: null },
     payments: { kind: 'payment', method: 'cash', note: '' },
-    fines: { kind: 'salik', source: '', reference: '', plate_code: '', location: '', description: '', black_points: 0, admin_fee: 0, status: 'new', vehicle_id: null, rental_id: null, customer_id: null, employee_id: null, invoice_id: null, reconciled_at: null },
+    fines: { kind: 'salik', source: '', reference: '', plate_code: '', location: '', description: '', black_points: 0, admin_fee: 0, fee_vat: null, charge_rate: null, fee_typed: false, status: 'new', vehicle_id: null, rental_id: null, customer_id: null, employee_id: null, invoice_id: null, reconciled_at: null },
     maintenance: { kind: 'service', job_type: '', description: '', vendor: '', supplier_id: null, employee_id: null, cost: 0, status: 'open', closed_on: null, expected_on: null },
     expenses: { category: 'other', description: '', vat: 0, method: 'cash', vehicle_id: null },
     branches: { address: '', phone: '', active: true }, departments: { active: true }, masters: { parent: '', sort: 0, active: true },
@@ -587,6 +587,12 @@ export function createDemoBackend() {
     }
     if (['vehicles', 'tariff_cards'].includes(table) && next.price_includes_vat == null) next.price_includes_vat = db.settings.prices_include_vat ?? true;
     if (table === 'rentals') rentalRules(next, prev);
+    if (table === 'fines') {   // private.fines_price_guard: the price columns are set by the pricing only
+      if (!prev) Object.assign(next, { fee_vat: null, charge_rate: null, fee_typed: false });
+      else if (+next.admin_fee !== +prev.admin_fee) Object.assign(next, { fee_vat: null, charge_rate: null, fee_typed: true });
+      else Object.assign(next, { fee_vat: prev.fee_vat ?? null, charge_rate: prev.charge_rate ?? null, fee_typed: !!prev.fee_typed });
+    }
+    for (const k of ['salik_rate', 'darb_rate']) if (['rentals', 'customers', 'vehicles'].includes(table) && k in next && next[k] != null && !(+next[k] >= 0 && +next[k] <= 1000)) throw new Error('A Salik or Darb price must be between 0 and 1000');
     if (table === 'maintenance') maintenanceRules(next, prev);
     if (table === 'movements') movementRules(next, prev);
     // v3.7: only delete_customer sets the deleted columns; a deleted customer gets no new documents
@@ -683,13 +689,14 @@ export function createDemoBackend() {
         const leg = legs(v.id).filter((l) => t >= new Date(l.from) && t <= new Date(l.to)).sort((a, b) => new Date(b.from) - new Date(a.from))[0];
         f.vehicle_id = v.id;
         const past = leg ? null : db.past_rentals.filter((p) => p.vehicle_id === v.id && t >= new Date(p.from_at) && t <= new Date(p.to_at)).sort((a, b) => new Date(b.from_at) - new Date(a.from_at))[0];
-        const fee = TOLL_KINDS.includes(f.kind) ? s.salik_fee : round2(f.amount * s.fine_fee_pct / 100);
-        if (leg) Object.assign(f, { rental_id: leg.rental.id, past_rental_id: null, customer_id: leg.rental.customer_id, employee_id: null, status: 'charged', admin_fee: fee });
-        else if (past) Object.assign(f, { rental_id: null, past_rental_id: past.id, customer_id: past.customer_id, employee_id: null, status: 'charged', admin_fee: fee });
+        const cid = leg ? leg.rental.customer_id : past?.customer_id;
+        const price = { ...tollPrice(f, { rental: leg?.rental, customer: find('customers', cid), vehicle: v, settings: s }), fee_typed: false };
+        if (leg) Object.assign(f, { rental_id: leg.rental.id, past_rental_id: null, customer_id: cid, employee_id: null, status: 'charged', ...price });
+        else if (past) Object.assign(f, { rental_id: null, past_rental_id: past.id, customer_id: cid, employee_id: null, status: 'charged', ...price });
         else {
           const m = db.movements.filter((x) => x.vehicle_id === v.id && t >= new Date(x.out_at) && t <= new Date(x.in_at || Date.now())).sort((a, b) => new Date(b.out_at) - new Date(a.out_at))[0];
-          if (m) Object.assign(f, { employee_id: m.employee_id, rental_id: null, past_rental_id: null, customer_id: null, status: 'employee', admin_fee: 0 });
-          else Object.assign(f, { past_rental_id: null, status: 'company', admin_fee: 0 });
+          if (m) Object.assign(f, { employee_id: m.employee_id, rental_id: null, past_rental_id: null, customer_id: null, status: 'employee', admin_fee: 0, fee_vat: null, charge_rate: null, fee_typed: false });
+          else Object.assign(f, { past_rental_id: null, status: 'company', admin_fee: 0, fee_vat: null, charge_rate: null, fee_typed: false });
         }
       }
       n++;
@@ -705,14 +712,24 @@ export function createDemoBackend() {
     }
     let n = 0;
     for (const list of Object.values(groups)) {
-      const amt = round2(list.reduce((a, f) => a + +f.amount + +f.admin_fee, 0)); const fee = list.reduce((a, f) => a + +f.admin_fee, 0);
+      const tot = finesInvoiceTotals(list, db.settings.vat_rate);
+      const counts = {}; list.forEach((f) => { counts[f.kind] = (counts[f.kind] || 0) + 1; });
       const times = list.map((f) => new Date(f.occurred_at)).sort((a, b) => a - b);
       const d = (x) => x.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
       const inv = { ...DEFAULTS.invoices, id: uuid(), ref: nextRef('INV-', 'invoice'), customer_id: list[0].customer_id, rental_id: list[0].rental_id, kind: 'fines',
-        issued_on: new Date().toISOString().slice(0, 10), description: `${list.length} charge(s): ${[...new Set(list.map((f) => f.kind.replace('_', ' ')))].join(', ')}, ${d(times[0])} to ${d(times[times.length - 1])}`,
-        amount: amt, vat: round2(fee * db.settings.vat_rate / 100), vat_treatment: 'manual', vat_rate: +db.settings.vat_rate || 0, entered_amount: amt, taxable_amount: round2(fee),
+        issued_on: new Date().toISOString().slice(0, 10), description: `${list.length} charge(s): ${Object.keys(counts).sort().map((k) => `${k.replace('_', ' ')} ${counts[k]}`).join(', ')}, ${d(times[0])} to ${d(times[times.length - 1])}`,
+        amount: tot.amount, vat: tot.vat, vat_treatment: 'manual', vat_rate: +db.settings.vat_rate || 0, entered_amount: tot.amount, taxable_amount: tot.taxable,
         created_by: meId(), created_at: new Date().toISOString() };
       db.invoices.unshift(inv); list.forEach((f) => { f.invoice_id = inv.id; }); log('invoices', inv, 'insert'); n++;
+    }
+    return n;
+  }
+  // Same as private.reprice_tolls(): charged Salik / Darb not invoiced yet (no typed fee) follow the current prices.
+  function repriceTolls(match = () => true) {
+    let n = 0;
+    for (const f of db.fines.filter((x) => x.status === 'charged' && !x.invoice_id && PRICED_TOLLS.includes(x.kind) && !x.fee_typed && match(x))) {
+      const p = tollPrice(f, { rental: find('rentals', f.rental_id), customer: find('customers', f.customer_id), vehicle: find('vehicles', f.vehicle_id), settings: db.settings });
+      if (p.admin_fee !== +f.admin_fee || (p.fee_vat ?? null) !== (f.fee_vat ?? null) || (p.charge_rate ?? null) !== (f.charge_rate ?? null)) { Object.assign(f, p); n++; }
     }
     return n;
   }
@@ -903,7 +920,14 @@ export function createDemoBackend() {
     async signOut() { try { localStorage.removeItem(KEY); } catch { /* ignore */ } },
     async me() { return { ...find('profiles', meId()), role, active: true }; },
     async settings() { return { ...db.settings }; },
-    async saveSettings(patch) { need('settings', 'write'); Object.assign(db.settings, patch); save(); return { ...db.settings }; },
+    async saveSettings(patch) {
+      need('settings', 'write');
+      for (const k of ['salik_rate', 'darb_rate']) if (patch[k] === '' || patch[k] === undefined) { if (k in patch) patch[k] = null; } else if (patch[k] != null && !(+patch[k] >= 0 && +patch[k] <= 1000)) throw new Error('A Salik or Darb price must be between 0 and 1000');
+      const was = [db.settings.salik_rate ?? null, db.settings.darb_rate ?? null];
+      Object.assign(db.settings, patch);
+      if (was[0] !== (db.settings.salik_rate ?? null) || was[1] !== (db.settings.darb_rate ?? null)) { repriceTolls(); listener('fines'); }
+      save(); return { ...db.settings };
+    },
     async list(table) {
       if (table === 'rental_balances') return db.rentals.map((r) => balanceOf(r, db.payments, db.invoices));
       if (table === 'bill_balances') return canMe('bills', 'read') ? gl.billBalances() : [];
@@ -1002,6 +1026,13 @@ export function createDemoBackend() {
         beforeWrite(table, next, prev);
         Object.assign(prev, next);
         if (table === 'rentals') afterRental(prev, before);
+        // private.toll_price_changed: a new price reaches the tolls not invoiced yet
+        const moved = (keys) => keys.some((k) => (before[k] ?? null) !== (prev[k] ?? null));
+        let repriced = 0;
+        if (table === 'rentals' && moved(['salik_rate', 'darb_rate', 'price_includes_vat'])) repriced = repriceTolls((f) => f.rental_id === id);
+        if (table === 'customers' && moved(['salik_rate', 'darb_rate'])) repriced = repriceTolls((f) => f.customer_id === id);
+        if (table === 'vehicles' && moved(['salik_rate', 'darb_rate', 'price_includes_vat'])) repriced = repriceTolls((f) => f.vehicle_id === id);
+        if (repriced) listener('fines');
         log(table, prev, 'update', patch.status && patch.status !== before.status ? ` → ${patch.status}` : '', diff(before, prev), before); save(); listener(table);
         return structuredClone(prev);
       });
@@ -1054,6 +1085,7 @@ export function createDemoBackend() {
         else if (name === 'import_past_rentals') { out = importPastRentals(args.rows || []); save(); listener('past_rentals'); return structuredClone(out); }
         else if (name === 'match_fines') { need('fines', 'write'); out = matchCore(); }
         else if (name === 'invoice_fines') { need('invoices', 'write'); out = invoicePending(null); }
+        else if (name === 'reprice_tolls') { if (!['admin', 'manager', 'accountant'].includes(role)) throw new Error('Only admin, manager or accountant can update toll prices'); out = repriceTolls(); }
         else if (name === 'invoice_selected_fines') { out = invoiceSelected(args.p_ids); save(); listener('invoices'); return out; }
         else if (name === 'delete_customer_preview') { needSuper(); return customerScope(args.p_id); }
         else if (name === 'delete_payment') {

@@ -3,11 +3,20 @@ import { html, icon, money, fmtDate, fmtDateTime, plate, num, round2, payBase, v
 import { t } from '../i18n.js';
 import { actBtn, confirmBox, toast, openModal, closeModal, formModal, table, empty, badge } from '../ui.js';
 import { lookups, nameOf, RESOURCES } from '../schema.js';
+import { fineCharged, PRICED_TOLLS } from '../rules.js';
 import { recordsView } from './records.js';
 import { printDoc, amountInWords } from './doc.js';
 import { S, reload } from '../store.js';
 
 const cur = () => S.settings?.currency || 'AED';
+
+// "Salik 3 · Darb 1 · Traffic 1": how many of each kind a list holds.
+const kindCounts = (list) => { const n = {}; list.forEach((f) => { n[f.kind] = (n[f.kind] || 0) + 1; }); return Object.keys(n).sort().map((k) => `${t(k)} ${n[k]}`).join(' · '); };
+// Charged Salik and Darb not invoiced yet: how many and what the customers pay (VAT included).
+export function tollsWaiting() {
+  const list = S.data.fines.filter((f) => f.status === 'charged' && !f.invoice_id && f.customer_id && PRICED_TOLLS.includes(f.kind));
+  return { n: list.length, total: round2(list.reduce((a, f) => a + fineCharged(f, S.settings?.vat_rate), 0)) };
+}
 
 export function printInvoice(inv) {
   const x = lookups(S.data); const c = x.customers[inv.customer_id]; const r = x.rentals[inv.rental_id];
@@ -19,13 +28,14 @@ export function printInvoice(inv) {
       ${c?.trn ? html`<p>TRN ${c.trn}</p>` : ''}${c?.address ? html`<p>${c.address}</p>` : ''}</section>
       <section><h3>Details</h3><p>Date ${fmtDate(inv.issued_on)}${inv.due_on ? ` · Due ${fmtDate(inv.due_on)}` : ''}</p>
       ${r ? html`<p>Agreement <b class="mono">${r.ref}</b> · ${plate(x.vehicles[r.vehicle_id])}</p>` : ''}<p>${inv.description}</p></section></div>
-    ${fines.length ? html`<table><tr><th>Date</th><th>Kind</th><th>Reference</th><th>Plate</th><th>Location</th><th class="num">Amount</th><th class="num">Admin fee</th></tr>
+    ${fines.length ? html`<table><tr><th>Date</th><th>Kind</th><th>Reference</th><th>Plate</th><th>Location</th><th class="num">Toll / fine</th><th class="num">Admin fee</th><th class="num">Price per crossing</th></tr>
       ${fines.map((f) => html`<tr><td>${fmtDateTime(f.occurred_at)}</td><td>${t(f.kind)}</td><td>${f.reference}</td><td>${f.plate_code} ${f.plate_number}</td><td>${f.location}</td>
-        <td class="num">${money(f.amount, false)}</td><td class="num">${money(f.admin_fee, false)}</td></tr>`)}</table>` : ''}
+        <td class="num">${money(f.amount, false)}</td><td class="num">${money(f.admin_fee, false)}</td><td class="num">${f.charge_rate != null ? money(f.charge_rate, false) : ''}</td></tr>`)}</table>
+      <p class="small">${kindCounts(fines)}</p>` : ''}
     <table class="totals"><tr><th>Amount before VAT</th><td class="num">${money(inv.amount)}</td></tr><tr><th>VAT${num(inv.vat) ? ` ${num(inv.vat_rate ?? S.settings?.vat_rate)}%` : ''}</th><td class="num">${money(inv.vat)}</td></tr>
       <tr><th>Total</th><td class="num"><b>${money(total)}</b></td></tr></table>
     <p class="words">${amountInWords(total, cur())}</p>
-    ${inv.kind === 'fines' ? html`<p class="terms">Government fines and tolls are passed on at cost. VAT applies to the admin fee only.</p>` : ''}
+    ${inv.kind === 'fines' ? html`<p class="terms">Government fines and tolls are passed on at cost. VAT applies to the admin fee only.${fines.some((f) => f.charge_rate != null) ? ' Salik and Darb are charged at the agreed price per crossing: the part above the toll is the admin fee (VAT included in the price when the agreement\'s price includes VAT).' : ''}</p>` : ''}
     <div class="sign"><div>Received by</div><div>For ${S.settings?.company_name}</div></div>`, { date: inv.issued_on });
 }
 
@@ -150,7 +160,8 @@ export function paymentsPage(root) {
       return html`<div class="kpis sm"><div class="kpi"><span>${t('Received')}</span><b class="pos">${money(s('payment') + s('advance'))}</b></div>
         <div class="kpi"><span>${t('Deposits held')}</span><b>${money(s('deposit') - s('deposit_return'))}</b></div>
         <div class="kpi"><span>${t('Refunds')}</span><b class="neg">${money(s('refund'))}</b></div>
-        <div class="kpi"><span>${t('Advances not used yet')}</span><b>${money(adv)}</b></div></div>`;
+        <div class="kpi"><span>${t('Advances not used yet')}</span><b>${money(adv)}</b></div>
+        ${(() => { const w = tollsWaiting(); return w.n ? html`<a class="kpi clickable" href="#/invoices"><span>${t('Salik & Darb not invoiced')}</span><b>${money(w.total)}</b><em>${w.n} ${t('crossings')} · ${t('incl. VAT')}</em></a>` : ''; })()}</div>`;
     },
     rowActions: (p) => html`${actBtn('receipt', p.id, 'printer', 'Print receipt')}${actBtn('files', p.id, 'file-text', 'Documents')}
       ${p.status !== 'cancelled' && ['payment', 'advance'].includes(p.kind) && !p.rental_id && S.can('allocations', 'write') ? actBtn('alloc', p.id, 'link-2', 'Allocate to invoices') : ''}
@@ -187,7 +198,8 @@ export function invoicesPage(root) {
       const pend = S.data.fines.filter((f) => f.status === 'charged' && !f.invoice_id && f.customer_id).length;
       return html`<div class="kpis sm"><div class="kpi"><span>${t('Open')}</span><b>${money(open.reduce((a, i) => a + num(i.amount) + num(i.vat), 0))}</b><em>${open.length}</em></div>
         <div class="kpi"><span>${t('Outstanding')}</span><b class="${due > 0 ? 'neg' : ''}">${money(due)}</b></div>
-        <button type="button" class="kpi clickable" data-act="pendfines" title="${t('Show the list')}"><span>${t('Charged fines not invoiced')}</span><b>${pend}</b><em>${t('Invoice date limit')}: ${fmtDate(S.settings?.fines_invoice_from)}</em><em class="go">${t('Show the list')} →</em></button></div>`;
+        <button type="button" class="kpi clickable" data-act="pendfines" title="${t('Show the list')}"><span>${t('Charged fines not invoiced')}</span><b>${pend}</b><em>${t('Invoice date limit')}: ${fmtDate(S.settings?.fines_invoice_from)}</em><em class="go">${t('Show the list')} →</em></button>
+        ${(() => { const w = tollsWaiting(); return html`<button type="button" class="kpi clickable" data-act="pendfines" title="${t('Show the list')}"><span>${t('Salik & Darb not invoiced')}</span><b>${money(w.total)}</b><em>${w.n} ${t('crossings')} · ${t('incl. VAT')}</em></button>`; })()}</div>`;
     },
     rowActions: (i) => html`${actBtn('print', i.id, 'printer', 'Print')}${actBtn('files', i.id, 'file-text', 'Documents')}
       ${i.status === 'open' && num(S.data.invoice_balances.find((b) => b.invoice_id === i.id)?.outstanding) > 0 && S.can('payments', 'write') ? actBtn('receive', i.id, 'hand-coins', 'Receive payment') : ''}
@@ -245,8 +257,10 @@ export function openPendingFines() {
         { label: 'Customer', cell: (f) => x.customers[f.customer_id]?.full_name || '—' },
         { label: 'Agreement', cell: (f) => (f.rental_id ? html`<a class="mono" href="#/rentals?open=${f.rental_id}">${x.rentals[f.rental_id]?.ref || '—'}</a>` : '—') },
         { label: 'Amount', cell: (f) => money(num(f.amount)), cls: 'num' },
-        { label: 'Admin fee', cell: (f) => money(num(f.admin_fee)), cls: 'num' },
+        { label: 'Admin fee', cell: (f) => html`${money(num(f.admin_fee))}${f.charge_rate != null ? html`<small class="muted block">${money(f.charge_rate)} ${t('per crossing')}</small>` : ''}`, cls: 'num' },
+        { label: 'Charged incl. VAT', cell: (f) => money(fineCharged(f, S.settings?.vat_rate)), cls: 'num' },
       ], { rowAttr: () => 'class="fine-pick"' })}
+      <p class="muted small">${kindCounts(list)}</p>
       <div class="form-actions"><a class="btn ghost" href="#/fines?preset=notinv" data-close>${icon('list')} ${t('Open in Fines & Salik')}</a>
         ${canInv ? html`<button class="btn primary" data-invsel>${icon('file-check')} ${t('Invoice selected')}</button>` : ''}</div>`
       : empty('No charged fines are waiting for an invoice', 'circle-check'),

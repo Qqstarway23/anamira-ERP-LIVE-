@@ -55,7 +55,7 @@ export function confirmBox(message, { okText = t('Confirm'), danger = false } = 
 }
 
 // ── Forms ────────────────────────────────────────────────────────────────────
-// Field: { key, label, type, options, req, min, max, step, span, help, ref, refLabel, refFilter, def, show }
+// Field: { key, label, type, options, req, min, max, step, span, help, ref, refLabel, refFilter, def, show, blank, placeholder }
 export function field(f, value, ctx = {}) {
   const id = `f-${f.key}`;
   const v = value ?? (typeof f.def === 'function' ? f.def() : f.def) ?? '';
@@ -82,7 +82,7 @@ export function field(f, value, ctx = {}) {
     case 'datetime': input = html`<input type="datetime-local" id="${id}" name="${f.key}" value="${localInput(v)}"${req}>`; break;
     case 'date': input = html`<input type="date" id="${id}" name="${f.key}" value="${dateInput(v)}"${req}>`; break;
     case 'money': case 'number': case 'int':
-      input = html`<input type="number" inputmode="decimal" id="${id}" name="${f.key}" value="${v}" min="${f.min ?? 0}" ${f.max != null ? raw(`max="${esc(f.max)}"`) : ''} step="${f.step ?? (f.type === 'int' ? 1 : '0.01')}"${req}>`;
+      input = html`<input type="number" inputmode="decimal" id="${id}" name="${f.key}" value="${v}" min="${f.min ?? 0}" ${f.max != null ? raw(`max="${esc(f.max)}"`) : ''} step="${f.step ?? (f.type === 'int' ? 1 : '0.01')}"${req} ${f.placeholder ? raw(`placeholder="${esc(typeof f.placeholder === 'function' ? f.placeholder(ctx.row || {}) : f.placeholder)}"`) : ''}>`;
       break;
     default: {
       // f.list: suggestions (array, or function of the form data) shown as a datalist; the field stays free text.
@@ -104,7 +104,8 @@ export function readForm(form, fields) {
     const raw = el instanceof HTMLSelectElement ? (el.disabled ? null : el.value) : fd.get(f.key);
     switch (f.type) {
       case 'checkbox': out[f.key] = form.elements[f.key].checked; break;
-      case 'money': case 'number': out[f.key] = raw === '' || raw == null ? (f.req ? null : 0) : Math.round(num(raw) * 100) / 100; break;
+      // f.blank: an empty box means "not set" (null), not 0 (Salik / Darb prices)
+      case 'money': case 'number': out[f.key] = raw === '' || raw == null ? (f.req || f.blank ? null : 0) : Math.round(num(raw) * 100) / 100; break;
       case 'int': out[f.key] = raw === '' || raw == null ? null : Math.trunc(num(raw)); break;
       case 'datetime': out[f.key] = raw ? new Date(raw).toISOString() : null; break;
       case 'date': case 'ref': case 'select': out[f.key] = raw || null; break;
