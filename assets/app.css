@@ -422,3 +422,9 @@ tr.row-warn > td:first-child { box-shadow: inset 3px 0 0 var(--red); }
 .kpi.clickable:hover, .kpi.clickable:focus-visible { border-color: var(--brand); outline: none; box-shadow: 0 0 0 3px var(--brand-soft), var(--shadow); }
 .kpi.clickable em.go { color: var(--brand); font-weight: 700; }
 .fine-pick td:first-child { width: 2rem; }
+
+/* Fines and Tolls (v3.11) */
+.ft-search { flex: 1 1 520px; min-width: min(520px, 100%); } .ft-search input { height: 2.9rem; font-size: 1.05rem; }
+.ft-car { cursor: pointer; } .ft-car:hover, .ft-car:focus-visible { border-color: var(--brand); outline: 0; box-shadow: 0 0 0 3px var(--brand-soft); }
+.ft-head .ft-name { font-size: 1.15rem; margin-inline: .4rem; }
+@media print { .contract h3 { margin: 12pt 0 4pt; font-size: 11pt; } }

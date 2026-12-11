@@ -5,5 +5,5 @@ export const CONFIG = Object.freeze({
   supabaseUrl: 'https://yloxwfmgaiyednlepvvv.supabase.co',
   supabaseKey: 'sb_publishable_3pUjiT4Y609BhGei2y-aAQ_wpYlwCTq',
   appName: 'Anamira Car Rental',
-  version: '3.10.0',
+  version: '3.11.0',
 });
