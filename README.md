@@ -52,6 +52,12 @@ Most car prices are quoted with VAT inside: a Hyundai Sonata at AED 170 a day is
 * No SQL for this release.
 * **v3.11.1:** the **Fines & Salik** page has a chip per state with its count: red **Not charged**, **Charged, not invoiced**, **Invoiced**, **Company**, **Charged to employees**; one click lists those fines. **Operational reports → Fines & Salik: who is charged** lays fines out like *Tolls & mall parking*: one row per kind and status, with count, amount, admin fee and total. Each fine has one plain status: red **Not charged** (no rental found yet), amber **Charged, not invoiced**, violet **Company** / **Employee**, blue **Invoiced**, green **Paid**. The same status badges replace the counts on *Fines by customer* and *Fines by vehicle*, and their statements show each fine's status. The **Fines reports** button opens this report.
 
+## Fines plate matching (v3.11.2)
+
+* A fine used to stay red **Unmatched** unless its plate code and number were written exactly as in Fleet. Now **Match to rentals** (and every import) also finds the car when the code carries an emirate word (*DXB CC*, *Dubai-CC*) or is missing or different, as long as only one car in the fleet has that plate number. A number shared by several cars still needs the right code, so nothing is charged to the wrong car.
+* Fines that are unmatched now are matched again when the SQL is applied. A fine stays unmatched only when its car is not in **Fleet**: add the car, then press **Match to rentals**.
+* SQL: `supabase/migrations/20261211000001_fines_plate_match.sql` (tests: `supabase/tests/13_fines_plate_match.sql`).
+
 ## Super admin corrections of payments and days (v3.9)
 
 Only the **super admin** (see the activity log section) can change money that was already taken. The database checks it; the buttons only show for the super admin.
@@ -165,6 +171,7 @@ psql -d <db> -f supabase/tests/04_staff_accountant.sql  # prints STAFF / ACCOUNT
 psql -d <db> -f supabase/tests/05_accounting.sql     # prints ACCOUNTING TESTS PASSED
 psql -d <db> -f supabase/tests/06_team_access.sql    # prints TEAM ACCESS TESTS PASSED
 (cd supabase && psql -d <db> -f tests/10_balance_check.sql)   # prints balance check ok
+psql -d <db> -f supabase/tests/13_fines_plate_match.sql   # prints PLATE MATCH TESTS PASSED
 ```
 
 ## Checking the books (v3.6)
