@@ -44,6 +44,7 @@ Most car prices are quoted with VAT inside: a Hyundai Sonata at AED 170 a day is
 * Kinds are read better: Abu Dhabi Transportation toll fines are **Darb**, municipality parking fines (no valid ticket, over-staying, pavement) are **Parking**.
 * **Operational reports → Fines by customer**: totals per customer for the period; pick a customer for their **fines statement** (customer details, agreements, each fine with amount, admin fee and total, signature lines). **Fines by vehicle**: totals per car with how many are charged and how many are still unmatched; pick a car for its statement with the customer who had it at each fine. Both print on the letterhead (the print dialog saves as PDF) and export to CSV. The Fines & Salik page has a **Fines reports** button.
 * No SQL for this release.
+* **v3.10.1:** **Operational reports → Fines & Salik: who is charged** lays fines out like *Tolls & mall parking*: one row per kind and status, with count, amount, admin fee and total. Each fine has one plain status: red **Not charged** (no rental found yet), amber **Charged, not invoiced**, violet **Company** / **Employee**, blue **Invoiced**, green **Paid**. The same status badges replace the counts on *Fines by customer* and *Fines by vehicle*, and their statements show each fine's status. The **Fines reports** button opens this report.
 
 ## Super admin corrections of payments and days (v3.9)
 

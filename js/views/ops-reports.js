@@ -255,6 +255,20 @@ const REPORTS = {
     },
   },
 
+  fines: {
+    label: 'Fines & Salik: who is charged', icon: 'siren',
+    build(p) {
+      const list = S.data.fines.filter((f) => inRange(f.occurred_at, p.from, p.to) && (!p.kind || f.kind === p.kind));
+      const rows = ALL_KINDS.filter((k) => !p.kind || k === p.kind).flatMap((k) => BILL_STATES.map(([s]) => {
+        const g = list.filter((f) => f.kind === k && billState(f) === s);
+        return { k, s, n: g.length, amount: sum(g, 'amount'), fee: sum(g, 'admin_fee'), total: sum(g, fineDue) };
+      })).filter((r) => r.n);
+      return { rows, fineFilter: true, total: sum(rows, 'amount'), note: 'Red rows still need someone to charge: no rental was found, or the fine is new. Amber rows are charged to a customer but not invoiced yet.', cols: [
+        { label: 'Kind', cell: (r) => t(r.k), csv: (r) => r.k }, { label: 'Status', cell: (r) => billBadge(r.s), csv: (r) => billLabel(r.s) },
+        { label: 'Count', cell: (r) => r.n, cls: 'num', csv: (r) => r.n }, { label: 'Amount', cell: (r) => money(r.amount, false), cls: 'num', csv: (r) => r.amount },
+        { label: 'Admin fee', cell: (r) => money(r.fee, false), cls: 'num', csv: (r) => r.fee }, { label: 'Total', cell: (r) => html`<b>${money(r.total, false)}</b>`, cls: 'num', csv: (r) => r.total }] };
+    },
+  },
   finesCustomer: {
     label: 'Fines by customer', icon: 'users',
     build(p, x) {
@@ -266,7 +280,7 @@ const REPORTS = {
         return { rows, custFilter: true, total: sum(rows, 'total'), note: 'Fines and tolls charged to each customer: the rental that had the car at that time. Pick a customer for their statement, ready to print or save as PDF.', cols: [
           { label: 'Code', cell: (r) => html`<span class="mono">${r.code}</span>`, csv: (r) => r.code },
           { label: 'Customer', cell: (r) => html`<button class="link" data-act="cust" data-id="${r.id}">${r.name}</button>`, csv: (r) => r.name },
-          ...TOTAL_COLS] };
+          ...TOTAL_COLS, STATE_COL] };
       }
       const rows = list.filter((f) => f.customer_id === c.id);
       const refs = [...new Set(rows.map((f) => x.rentals[f.rental_id]?.ref).filter(Boolean))].join(', ');
@@ -289,14 +303,12 @@ const REPORTS = {
         const rows = Object.entries(groupBy(list, key)).map(([k, g]) => {
           const car = x.vehicles[k];
           return { id: car ? k : '', plate: car ? plate(car) : k.slice(6), car: car ? `${carName(car)}${car.year ? ` ${car.year}` : ''}` : t('Not in the fleet'),
-            charged: g.filter((f) => f.customer_id).length, open: g.filter((f) => ['new', 'unmatched'].includes(f.status)).length, ...fineTotals(g) };
+            ...fineTotals(g) };
         }).sort((a, b) => b.total - a.total);
         return { rows, carFilter: true, total: sum(rows, 'total'), note: 'Every fine and toll per car, and how many are charged to a customer. Pick a car for its statement with the customer who had it at each fine.', cols: [
           { label: 'Plate', cell: (r) => (r.id ? html`<button class="link" data-act="car" data-id="${r.id}">${r.plate}</button>` : r.plate), csv: (r) => r.plate },
           { label: 'Car', cell: (r) => r.car, csv: (r) => r.car },
-          { label: 'Charged', cell: (r) => `${r.charged}/${r.n}`, cls: 'num', csv: (r) => r.charged },
-          { label: 'Not matched', cell: (r) => (r.open ? html`<b class="neg">${r.open}</b>` : '0'), cls: 'num', csv: (r) => r.open },
-          ...TOTAL_COLS] };
+          ...TOTAL_COLS, STATE_COL] };
       }
       const rows = list.filter((f) => f.vehicle_id === v.id);
       return { rows, carFilter: true, total: sum(rows, fineDue), printTitle: `${t('Fines statement')} · ${plate(v)} ${carName(v)}`,
@@ -309,13 +321,26 @@ const REPORTS = {
 
 // Fines reports: amount + admin fee per fine, and the totals of a group.
 const fineDue = (f) => num(f.amount) + num(f.admin_fee);
-const fineTotals = (g) => ({ n: g.length, amount: sum(g, 'amount'), fee: sum(g, 'admin_fee'), total: sum(g, fineDue), invoiced: g.filter((f) => f.invoice_id).length });
+const fineTotals = (g) => ({ n: g.length, amount: sum(g, 'amount'), fee: sum(g, 'admin_fee'), total: sum(g, fineDue),
+  states: Object.fromEntries(BILL_STATES.map(([s]) => [s, g.filter((f) => billState(f) === s).length]).filter(([, n]) => n)) });
+// Where each fine stands, in the order an admin works through them: red (nobody charged yet) first.
+const ALL_KINDS = ['traffic', 'parking', 'salik', 'darb', 'mall_parking', 'other'];
+const BILL_STATES = [['to_charge', 'Not charged', 'unmatched'], ['not_invoiced', 'Charged, not invoiced', 'new'], ['company', 'Company', 'company'],
+  ['employee', 'Employee', 'employee'], ['invoiced', 'Invoiced', 'charged'], ['paid', 'Paid', 'paid'], ['disputed', 'Disputed', 'disputed']];
+function billState(f) {
+  if (['new', 'unmatched'].includes(f.status)) return 'to_charge';
+  if (f.status === 'charged') return f.invoice_id ? 'invoiced' : 'not_invoiced';
+  return f.status;
+}
+const billLabel = (s) => BILL_STATES.find((x) => x[0] === s)?.[1] || s;
+const billBadge = (s, n) => badge(BILL_STATES.find((x) => x[0] === s)?.[2] || s, `${n != null ? `${n} ` : ''}${t(billLabel(s))}`);
+const STATE_COL = { label: 'Status', cell: (r) => html`${Object.entries(r.states).map(([s, n]) => html`${billBadge(s, n)} `)}`,
+  csv: (r) => Object.entries(r.states).map(([s, n]) => `${n} ${billLabel(s)}`).join(', ') };
 const TOTAL_COLS = [
   { label: 'Fines', cell: (r) => r.n, cls: 'num', csv: (r) => r.n },
   { label: 'Amount', cell: (r) => money(r.amount, false), cls: 'num', csv: (r) => r.amount },
   { label: 'Admin fee', cell: (r) => money(r.fee, false), cls: 'num', csv: (r) => r.fee },
   { label: 'Total', cell: (r) => html`<b>${money(r.total, false)}</b>`, cls: 'num', csv: (r) => r.total },
-  { label: 'Invoiced', cell: (r) => `${r.invoiced}/${r.n}`, cls: 'num', csv: (r) => r.invoiced },
 ];
 function fineCols(x, { car, who }) {
   return [
@@ -324,9 +349,10 @@ function fineCols(x, { car, who }) {
     { label: 'Fine', cell: (f) => html`<b>${t(f.kind)}</b>${f.source ? html` <small class="muted">${f.source}</small>` : ''}<small class="muted block mono">${f.reference}</small>`, csv: (f) => [f.kind, f.source, f.reference].filter(Boolean).join(' | ') },
     { label: 'Details', cell: (f) => html`<small>${[f.description, f.location].filter(Boolean).join(' · ') || '—'}</small>`, csv: (f) => [f.description, f.location].filter(Boolean).join(' | ') },
     ...(who ? [{ label: 'Charged to', cell: (f) => (f.customer_id ? html`${x.customers[f.customer_id]?.full_name || '—'}<small class="muted block mono">${x.rentals[f.rental_id]?.ref || ''}</small>`
-      : f.employee_id ? html`${empName(f.employee_id)}<small class="muted block">${t('Staff use')}</small>` : badge(f.status)),
+      : f.employee_id ? html`${empName(f.employee_id)}<small class="muted block">${t('Staff use')}</small>` : '—'),
     csv: (f) => x.customers[f.customer_id]?.full_name || (f.employee_id ? empName(f.employee_id) : f.status) }] : [
       { label: 'Agreement', cell: (f) => html`<span class="mono">${x.rentals[f.rental_id]?.ref || '—'}</span>`, csv: (f) => x.rentals[f.rental_id]?.ref || '' }]),
+    { label: 'Status', cell: (f) => billBadge(billState(f)), csv: (f) => billLabel(billState(f)) },
     { label: 'Amount', cell: (f) => money(f.amount, false), cls: 'num', csv: (f) => f.amount },
     { label: 'Admin fee', cell: (f) => money(f.admin_fee, false), cls: 'num', csv: (f) => num(f.admin_fee) },
     { label: 'Total', cell: (f) => html`<b>${money(fineDue(f), false)}</b>`, cls: 'num', csv: (f) => fineDue(f) },
@@ -351,6 +377,7 @@ export function mountOpsReports(root, params) {
           ${out.custFilter ? html`<label class="mini-select">${t('Customer')} <select data-p="cust"><option value="">${t('All')}</option>${S.data.customers.filter((c) => !c.deleted_at).map((c) => html`<option value="${c.id}" ${p.cust === c.id ? 'selected' : ''}>${c.code ? `${c.code} · ` : ''}${c.full_name}</option>`)}</select></label>` : ''}
           ${out.statusFilter ? html`<label class="mini-select">${t('Status')} <select data-p="status"><option value="">${t('All')}</option>${['booked', 'active', 'returned', 'cancelled'].map((s) => html`<option value="${s}" ${p.status === s ? 'selected' : ''}>${t(s)}</option>`)}</select></label>` : ''}
           ${out.tollFilter ? html`<label class="mini-select">${t('Kind')} <select data-p="kind"><option value="">${t('All')}</option>${TOLL_KINDS.map((s) => html`<option value="${s}" ${p.kind === s ? 'selected' : ''}>${t(s)}</option>`)}</select></label>` : ''}
+          ${out.fineFilter ? html`<label class="mini-select">${t('Kind')} <select data-p="kind"><option value="">${t('All')}</option>${ALL_KINDS.map((s) => html`<option value="${s}" ${p.kind === s ? 'selected' : ''}>${t(s)}</option>`)}</select></label>` : ''}
           ${out.reconcile && S.can('fines', 'write') ? html`<button class="btn ghost" data-act="recon" ${p.kind ? '' : 'disabled'} title="${t('Pick a kind first')}">${icon('badge-check')} ${t('Reconcile period')}</button>` : ''}
         </div>
         ${out.total != null ? html`<div class="kpis sm"><div class="kpi"><span>${t('Total')}</span><b>${money(out.total)}</b><em>${out.rows.length} ${t('rows')}</em></div></div>` : ''}
@@ -360,7 +387,7 @@ export function mountOpsReports(root, params) {
   };
   root.addEventListener('change', (e) => { const k = e.target.dataset.p; if (!k) return; p[k] = e.target.value; if (k === 'from' && p.to < p.from) p.to = p.from; render(); });
   wireActions(root, {
-    pick: (id) => { p.id = id; history.replaceState(null, '', `#/opsreports?r=${id}`); render(); },
+    pick: (id) => { p.id = id; p.kind = ''; history.replaceState(null, '', `#/opsreports?r=${id}`); render(); },
     csv: () => { const R = REPORTS[p.id]; exportCsv(`${p.id}-${p.from}-${p.to}.csv`, R.label, out.rows, out.cols.map((c) => ({ label: c.label, csv: c.csv })), { period: R.single ? fmtDate(p.to) : `${fmtDate(p.from)} → ${fmtDate(p.to)}` }); },
     print: () => {
       const R = REPORTS[p.id]; const period = R.single ? fmtDate(p.to) : `${fmtDate(p.from)} → ${fmtDate(p.to)}`;
