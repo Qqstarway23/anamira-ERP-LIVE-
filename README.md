@@ -38,6 +38,15 @@ Most car prices are quoted with VAT inside: a Hyundai Sonata at AED 170 a day is
 * Fines invoices: VAT is on the admin fee only, and only the fee counts as a standard-rated sale in the VAT return.
 * **Accounting → VAT check** lists every agreement, open invoice, open bill and expense with its VAT treatment, marks VAT that is wrong (for example 5% added on top of a price that already includes it) or worth a look (no VAT at all), and fixes one with a click. The ledger entry is reversed and posted again.
 
+## Fines at Take payment (v3.14)
+
+* **Rentals → Take payment → Kind: Fines · salik-darb-parking** takes the customer's payment for fines, Salik, Darb and parking on the agreement in one step. The description is *salik-darb-parking* (it can be changed).
+* The fines of the agreement already recorded in **Fines & Salik** (charged, not invoiced yet) are listed and ticked: they are invoiced with their own prices and VAT, exactly like the invoice made on return, and are **not invoiced again** when the car comes back. **Fines amount** is for charges not recorded there; it has no VAT unless *This amount includes VAT* is ticked.
+* The fines are invoiced on the agreement (kind *fines*: "Invoices · fines & tolls" income, VAT output on the VAT part, customer receivable) and the payment is recorded and allocated to those invoices, all or nothing. The balance does not change: the fines are added and paid at the same time.
+* **Hand over car**, **Return & settle**, the agreement and the printed contract show **Fines · salik-darb-parking** under the rental total and the **Total with fines**.
+* Who: everyone who can take payments (team members need *edit* on Payments).
+* SQL: `supabase/migrations/20261211000004_fines_payment.sql` (safe to run more than once). Tests: `supabase/tests/16_fines_payment.sql`.
+
 ## Salik and Darb price per crossing (v3.13)
 
 * A **Salik price** and a **Darb price per crossing** can be set on the company (**Settings**), each car (**Fleet**), a customer (**Customers**, for a special price on every car) and an agreement (**New rental / Edit**, for a deal on that agreement). The first one set wins: agreement, then customer, then car, then company. With none set, Salik and Darb are charged as before: the real toll + the admin fee from Settings, VAT on the fee.
@@ -192,6 +201,8 @@ psql -d <db> -f supabase/tests/06_team_access.sql    # prints TEAM ACCESS TESTS 
 (cd supabase && psql -d <db> -f tests/10_balance_check.sql)   # prints balance check ok
 psql -d <db> -f supabase/tests/13_fines_plate_match.sql   # prints PLATE MATCH TESTS PASSED
 psql -d <db> -f supabase/tests/14_past_rentals.sql        # prints PAST RENTALS TESTS PASSED
+psql -d <db> -f supabase/tests/15_toll_prices.sql         # prints TOLL PRICE TESTS PASSED
+psql -d <db> -f supabase/tests/16_fines_payment.sql       # prints FINES PAYMENT TESTS PASSED
 ```
 
 ## Checking the books (v3.6)

@@ -239,8 +239,12 @@ async function handOver(r) {
     }
     const v = readForm(form, fields); const p = priceRental({ ...r, ...v });
     $('[data-quote]', w).innerHTML = html`<div><span>${t('Booked')}</span><b>${fmtDateTime(r.start_at)} → ${fmtDateTime(r.end_at)} · ${r.days} ${t('Days')} · ${money(r.total)}</b></div>
-      <div><span>${t('Days')}</span><b>${p.days}</b></div><div class="big"><span>${t('Total')}</span><b>${money(p.total)}</b></div>`.toString();
+      <div><span>${t('Days')}</span><b>${p.days}</b></div><div class="${fx.fines || fx.other ? '' : 'big'}"><span>${t('Total')}</span><b>${money(p.total)}</b></div>
+      ${fx.fines ? html`<div><span>${t('Fines')} · ${FINES_DESC}</span><b>${money(fx.fines)}</b></div>` : ''}
+      ${fx.other ? html`<div><span>${t('Invoiced')}</span><b>${money(fx.other)}</b></div>` : ''}
+      ${fx.fines || fx.other ? html`<div class="big"><span>${t('Total with fines')}</span><b>${money(round2(p.total + fx.fines + fx.other))}</b></div>` : ''}`.toString();
   };
+  const fx = finesOf(r);
   form.addEventListener('input', refresh); form.addEventListener('change', refresh); refresh();
 }
 // Fines and tolls that the database invoices by itself when the car comes back (see private.invoice_pending_fines).
@@ -323,6 +327,7 @@ function returnCar(r) {
     },
   });
   const done = new Set();
+  const fx = finesOf(r, bal);
   const form = $('form', w);
   // Bill after the return: rental total (recalculated from the return details) + open invoices + fines invoiced at return − paid.
   const calc = (v) => {
@@ -344,9 +349,11 @@ function returnCar(r) {
     $('[data-quote]', w).innerHTML = html`${p ? html`<div><span>${t('Days')}</span><b>${p.days}</b></div>` : ''}
       ${settleOnly ? '' : kmLine({ odometer_out: r.odometer_out, odometer_in: v.odometer_in })}
       ${p?.extra_km_charge ? html`<div><span>${t('Extra km')}</span><b>${money(p.extra_km_charge)}</b></div>` : ''}
-      <div><span>${t('Total')}</span><b>${money(s.total)}</b></div>${num(bal.invoiced) ? html`<div><span>${t('Invoiced')}</span><b>${money(bal.invoiced)}</b></div>` : ''}
+      <div><span>${t('Total')}</span><b>${money(s.total)}</b></div>${fx.fines ? html`<div><span>${t('Fines')} · ${FINES_DESC}</span><b>${money(fx.fines)}</b></div>` : ''}
+      ${fx.other ? html`<div><span>${t('Invoiced')}</span><b>${money(fx.other)}</b></div>` : ''}
       ${fines.total ? html`<div><span>${t('Fines & Salik')} · ${t('invoiced on return')}</span><b>${money(fines.total)}</b></div>
         ${fines.parts.length > 1 || fines.parts[0]?.label !== 'Fines & parking' ? fines.parts.map((x) => html`<div class="sub"><span>${t(x.label)} (${x.n})</span><b>${money(x.total)}</b></div>`) : ''}` : ''}
+      ${fx.fines || fines.total ? html`<div><span>${t('Total with fines')}</span><b>${money(round2(s.total + num(bal.invoiced) + fines.total))}</b></div>` : ''}
       <div><span>${t('Paid')}</span><b>${money(bal.paid)}</b></div>
       ${held ? html`<div><span>${t('Deposit held')}</span><b>${money(held)}</b></div>` : ''}
       <div class="big"><span>${t('Balance')}</span><b class="${s.due > 0 ? 'neg' : ''}">${money(s.due)}</b></div>
@@ -405,22 +412,72 @@ function cancelBooking(r) {
   });
 }
 
+// v3.14: "Fines · salik-darb-parking" at Take payment. The fines are invoiced on the agreement and paid in the same
+// step (public.take_fines_payment): the recorded fines picked from Fines & Salik with their own prices, plus an amount
+// typed for charges not recorded. They then show as fines on the agreement, its printout and its total.
+export const FINES_DESC = 'salik-darb-parking';
+// Fines of the agreement still to invoice (charged to it, not invoiced yet), as the return would invoice them.
+const finesOpen = (r) => S.data.fines.filter((f) => f.rental_id === r.id && f.status === 'charged' && !f.invoice_id && f.customer_id)
+  .sort((a, b) => new Date(a.occurred_at) - new Date(b.occurred_at));
+// Fines invoices of the agreement (open), and the rest of what was invoiced on it.
+export function finesOf(r, b = balanceOf(r)) {
+  const fines = round2(S.data.invoices.filter((i) => i.rental_id === r.id && i.kind === 'fines' && i.status !== 'void').reduce((a, i) => a + (i.total != null ? num(i.total) : num(i.amount) + num(i.vat)), 0));
+  return { fines, other: Math.max(0, round2(num(b.invoiced) - fines)), all: round2(num(r.total) + num(b.invoiced)) };
+}
+
 export function takePayment(r, kind = 'payment') {
   const bal = S.data.rental_balances.find((b) => b.rental_id === r.id);
   const suggested = kind === 'deposit' ? r.deposit : kind === 'deposit_return' ? num(bal?.deposit_held) : Math.max(0, num(bal?.balance));
-  formModal({
-    title: `${t('Take payment')} · ${r.ref}`, wide: false,
-    fields: [
-      { key: 'kind', label: 'Kind', type: 'select', req: true, options: ['payment', 'deposit', 'refund', 'deposit_return'] },
-      { key: 'method', label: 'Method', type: 'select', req: true, options: ['cash', 'card', 'bank', 'cheque'] },
-      { key: 'amount', label: 'Amount', type: 'money', req: true, min: 0.01 }, { key: 'note', label: 'Notes', type: 'textarea', span: true },
-    ],
-    row: { kind, method: 'card', amount: suggested || '' },
+  const open = finesOpen(r); const rate = num(S.settings?.vat_rate);
+  const isFines = (v) => v.kind === 'fines';
+  const fields = [
+    { key: 'kind', label: 'Kind', type: 'select', req: true, options: ['payment', 'deposit', 'refund', 'deposit_return', ['fines', `${t('Fines')} · ${FINES_DESC}`]] },
+    { key: 'method', label: 'Method', type: 'select', req: true, options: ['cash', 'card', 'bank', 'cheque'] },
+    { key: 'amount', label: 'Amount', type: 'money', req: true, min: 0.01, show: (v) => !isFines(v) },
+    { key: 'fines_desc', label: 'Description', max: 200, req: true, show: isFines, list: [FINES_DESC, 'salik', 'darb', 'parking', 'traffic fine'] },
+    { key: 'fines_amount', label: 'Fines amount', type: 'money', show: isFines,
+      help: open.length ? 'Only for charges not in the list above (not recorded in Fines & Salik).' : 'Salik, Darb, parking or traffic fines the customer pays now.' },
+    { key: 'fines_vat', label: 'This amount includes VAT', type: 'checkbox', span: true, show: isFines },
+    { key: 'note', label: 'Notes', type: 'textarea', span: true },
+  ];
+  const w = formModal({
+    title: `${t('Take payment')} · ${r.ref}`, wide: false, fields,
+    row: { kind, method: 'card', amount: suggested || '', fines_desc: FINES_DESC, fines_vat: false },
+    extra: html`<div data-finesbox hidden>
+        ${open.length ? html`<p class="muted small">${icon('receipt')} ${t('Recorded in Fines & Salik for this agreement, not invoiced yet')}:</p>
+          <div class="fine-picks">${open.map((f) => html`<label><input type="checkbox" data-fine="${f.id}" checked>
+            <span>${t(f.kind)} · ${fmtDateTime(f.occurred_at)}${f.location ? ` · ${f.location}` : ''}</span><b>${money(fineCharged(f, rate))}</b></label>`)}</div>` : ''}
+        <p class="muted small">${icon('info')} ${t('The fines are invoiced on this agreement and paid now, so they are added to its total. Recorded fines paid here are not invoiced again on return.')}</p>
+        <div class="quote" data-finesquote></div></div>`,
+    submitText: t('Save payment'),
     onSubmit: async (v) => {
-      await S.backend.insert('payments', { ...v, rental_id: r.id, customer_id: r.customer_id, paid_at: new Date().toISOString() });
+      if (isFines(v)) {
+        const ids = [...w.querySelectorAll('[data-fine]:checked')].map((x) => x.dataset.fine);
+        if (!ids.length && !(num(v.fines_amount) > 0)) throw new Error(t('Pick the fines or enter the amount'));
+        const out = await S.backend.rpc('take_fines_payment', { p_rental: r.id, p_fines: ids, p_amount: num(v.fines_amount), p_includes_vat: !!v.fines_vat,
+          p_description: v.fines_desc || FINES_DESC, p_method: v.method, p_note: v.note || '' });
+        toast(`${t('Saved')} · ${t('Fines')} ${money(out?.total)}`); await reload('payments', 'invoices', 'fines', 'rental_balances');
+        return;
+      }
+      await S.backend.insert('payments', { kind: v.kind, method: v.method, amount: v.amount, note: v.note, rental_id: r.id, customer_id: r.customer_id, paid_at: new Date().toISOString() });
       toast(t('Saved')); await reload('payments');
     },
   });
+  const form = $('form', w);
+  const refresh = () => {
+    const v = readForm(form, fields); const box = $('[data-finesbox]', w); box.hidden = !isFines(v);
+    if (box.hidden) return;
+    const picked = open.filter((f) => w.querySelector(`[data-fine="${f.id}"]`)?.checked);
+    const rec = finesInvoiceTotals(picked, rate).total; const typed = num(v.fines_amount);
+    const f = finesOf(r); const now = round2(rec + typed);
+    $('[data-finesquote]', w).innerHTML = html`${picked.length ? html`<div><span>${t('Recorded fines')} (${picked.length})</span><b>${money(rec)}</b></div>` : ''}
+      ${typed ? html`<div><span>${v.fines_desc || FINES_DESC}${v.fines_vat ? ` · ${t('incl. VAT')}` : ''}</span><b>${money(typed)}</b></div>` : ''}
+      <div class="big"><span>${t('Customer pays now')}</span><b>${money(now)}</b></div>
+      <div><span>${t('Rental total')}</span><b>${money(r.total)}</b></div>
+      <div><span>${t('Fines')} · ${FINES_DESC}</span><b>${money(round2(f.fines + now))}</b></div>
+      <div class="wide"><span>${t('Total with fines')}</span><b>${money(round2(f.all + now))}</b></div>`.toString();
+  };
+  form.addEventListener('input', refresh); form.addEventListener('change', refresh); refresh();
 }
 
 // ── Detail drawer ────────────────────────────────────────────────────────────
@@ -452,7 +509,9 @@ function detail(r) {
         ${S.isSuperAdmin && r.status !== 'cancelled' ? html`<button class="btn sm ghost" data-daysedit>${icon('pencil')} ${t('Edit days (super admin)')}</button>` : ''}</section>
       <section class="money-box"><div><span>${t('Before VAT')}</span><b>${money(r.subtotal)}</b></div><div><span>${t('VAT')} ${num(r.vat_rate)}% · ${t(r.price_includes_vat ? 'incl. VAT' : '+ VAT')}</span><b>${money(r.vat)}</b></div>
         ${num(r.extra_km_charge) ? html`<div><span>${t('Extra km')}</span><b>${money(r.extra_km_charge)}</b></div>` : ''}
-        <div><span>${t('Total')}</span><b>${money(r.total)}</b></div>${num(b.invoiced) ? html`<div><span>${t('Invoiced')}</span><b>${money(b.invoiced)}</b></div>` : ''}<div><span>${t('Paid')}</span><b>${money(b.paid)}</b></div>
+        <div><span>${t('Total')}</span><b>${money(r.total)}</b></div>${(() => { const fx = finesOf(r, b); return html`${fx.fines ? html`<div><span>${t('Fines')} · ${FINES_DESC}</span><b>${money(fx.fines)}</b></div>` : ''}
+        ${fx.other ? html`<div><span>${t('Invoiced')}</span><b>${money(fx.other)}</b></div>` : ''}
+        ${fx.fines || fx.other ? html`<div><span>${t('Total with fines')}</span><b>${money(fx.all)}</b></div>` : ''}`; })()}<div><span>${t('Paid')}</span><b>${money(b.paid)}</b></div>
         <div class="big"><span>${t('Balance')}</span><b class="${num(b.balance) > 0 ? 'neg' : 'pos'}">${money(b.balance)}</b></div>
         <div><span>${t('Deposit')}</span><b>${money(b.deposit_held)}</b></div></section>
     </div>
@@ -699,7 +758,9 @@ function printContract(r) {
       ${num(r.extra_km_charge) ? html`<tr><th>Extra km</th><td colspan="3">${money(r.extra_km_charge)}</td></tr>` : ''}
       <tr><th>Amount before VAT</th><td>${money(r.subtotal)}</td><th>VAT ${num(r.vat_rate)}%${r.price_includes_vat ? ' (included)' : ''}</th><td>${money(r.vat)}</td></tr>
       <tr><th>Total</th><td colspan="3"><b>${money(r.total)}</b></td></tr>
-      ${num(b.invoiced) ? html`<tr><th>Invoiced (fines etc.)</th><td colspan="3">${money(b.invoiced)}</td></tr>` : ''}
+      ${(() => { const fx = finesOf(r, b); return html`${fx.fines ? html`<tr><th>Fines · المخالفات (${FINES_DESC})</th><td colspan="3">${money(fx.fines)}</td></tr>` : ''}
+        ${fx.other ? html`<tr><th>Other invoices</th><td colspan="3">${money(fx.other)}</td></tr>` : ''}
+        ${fx.fines || fx.other ? html`<tr><th>Total with fines · الإجمالي مع المخالفات</th><td colspan="3"><b>${money(fx.all)}</b></td></tr>` : ''}`; })()}
       <tr><th>Paid</th><td>${money(b.paid)}</td><th>Balance</th><td><b>${money(b.balance)}</b></td></tr>
       <tr><th>Deposit</th><td colspan="3">${money(r.deposit)}</td></tr>
       ${(() => { const tp = tollPricesOf(r, v, c); const w = (k) => (tp[k].rate != null ? `${money(tp[k].rate)} per crossing${(r.price_includes_vat ?? v?.price_includes_vat) === false ? ' + VAT on the fee' : ' incl. VAT'}` : `toll + ${money(s.salik_fee)} admin fee + VAT`);

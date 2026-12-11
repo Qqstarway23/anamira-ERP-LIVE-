@@ -430,3 +430,7 @@ tr.row-warn > td:first-child { box-shadow: inset 3px 0 0 var(--red); }
 @media print { .contract h3 { margin: 12pt 0 4pt; font-size: 11pt; } }
 /* v3.13: Salik / Darb parts of the fines line on Return & settle */
 .quote .sub b { font-size: .9rem; color: var(--muted); }
+/* v3.14: recorded fines to pick at Take payment */
+.fine-picks { display: flex; flex-direction: column; gap: .3rem; margin: .4rem 0 .6rem; max-height: 14rem; overflow: auto; }
+.fine-picks label { display: flex; align-items: center; gap: .5rem; font-weight: 400; padding: .35rem .5rem; border: 1px solid var(--line, #e3e6ea); border-radius: var(--radius-sm); }
+.fine-picks label b { margin-inline-start: auto; font-variant-numeric: tabular-nums; }

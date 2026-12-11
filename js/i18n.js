@@ -118,6 +118,14 @@ Object.assign(AR, { 'darb': 'درب', 'mall_parking': 'مواقف المول', '
   'Number of crossings': 'عدد مرات العبور', 'Date and time of the crossing': 'تاريخ ووقت العبور', 'Toll per crossing (what Salik or Darb charged)': 'الرسم لكل عبور (حسب سالك أو درب)',
   'The crossing must be inside the rental period of this agreement.': 'يجب أن يكون العبور ضمن فترة هذا العقد.', 'Added by hand on the agreement': 'أضيف يدويًا على العقد',
   'Fee': 'الرسوم', 'toll + fee': 'الرسم + الرسوم' });
+// v3.14: fines at Take payment
+Object.assign(AR, { 'Fines amount': 'مبلغ المخالفات', 'This amount includes VAT': 'هذا المبلغ يشمل ضريبة القيمة المضافة', 'Invoiced': 'مفوتر',
+  'Recorded fines': 'مخالفات مسجلة', 'Customer pays now': 'يدفع العميل الآن', 'Rental total': 'إجمالي الإيجار', 'Total with fines': 'الإجمالي مع المخالفات',
+  'Pick the fines or enter the amount': 'اختر المخالفات أو أدخل المبلغ',
+  'Recorded in Fines & Salik for this agreement, not invoiced yet': 'مسجلة في المخالفات وسالك لهذا العقد ولم تُفوتر بعد',
+  'Only for charges not in the list above (not recorded in Fines & Salik).': 'فقط للرسوم غير الموجودة في القائمة أعلاه (غير مسجلة في المخالفات وسالك).',
+  'Salik, Darb, parking or traffic fines the customer pays now.': 'سالك أو درب أو المواقف أو المخالفات المرورية التي يدفعها العميل الآن.',
+  'The fines are invoiced on this agreement and paid now, so they are added to its total. Recorded fines paid here are not invoiced again on return.': 'تُفوتر المخالفات على هذا العقد وتُدفع الآن، فتُضاف إلى إجماليه. المخالفات المسجلة المدفوعة هنا لا تُفوتر مرة أخرى عند الإرجاع.' });
 
 let lang = 'en';
 try { lang = localStorage.getItem('anamira.lang') || 'en'; } catch { /* storage blocked */ }
