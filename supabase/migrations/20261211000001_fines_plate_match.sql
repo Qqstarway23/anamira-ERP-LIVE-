@@ -73,3 +73,6 @@ revoke all on function private.plate_code_core(text), private.fine_vehicle(text,
 
 -- Match the fines that are red now.
 select private.match_fines_core();
+
+-- Make the change visible to the website straight away.
+notify pgrst, 'reload schema';
