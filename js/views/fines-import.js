@@ -1,21 +1,23 @@
 // "Import statement" on the Fines & Salik page: read an official export, check the columns, preview, import, match.
-import { html, icon, $, mount, money, fmtDateTime, download } from '../util.js';
+import { html, icon, $, mount, money, fmtDateTime, download, plate, carName } from '../util.js';
 import { t } from '../i18n.js';
 import { openModal, closeModal, toast, badge, plateTag } from '../ui.js';
 import { S, reload } from '../store.js';
-import { FIELDS, readFile, parseText, detect, toFines, TEMPLATE } from '../importer.js';
+import { FIELDS, readFile, parseText, detect, toFines, guessVehicle, TEMPLATE } from '../importer.js';
 
 const KINDS = [['auto', 'Detect from each row'], ['salik', 'Salik trips and Salik fines'], ['darb', 'Darb (Abu Dhabi tolls)'], ['mall_parking', 'Mall parking (Salik e-parking)'], ['traffic', 'Traffic fines (Police / RTA)'], ['parking', 'Parking fines']];
 const SOURCES = ['Salik', 'Dubai Police', 'RTA', 'Abu Dhabi Police', 'Sharjah Police', 'Ajman Police', 'Umm Al Quwain Police', 'Ras Al Khaimah Police', 'Fujairah Police'];
 const CHUNK = 1000;
 
 export function openFinesImport() {
-  const st = { rows: null, headerIndex: 0, map: {}, kind: 'auto', source: '', fileName: '' };
+  const st = { rows: null, headerIndex: 0, map: {}, kind: 'auto', source: '', fileName: '', vehicleId: '' };
+  const cars = () => S.data.vehicles.filter((v) => v.status !== 'retired');
+  const car = () => S.data.vehicles.find((v) => v.id === st.vehicleId) || null;
 
   const w = openModal({
     title: t('Import statement'), wide: true,
     body: html`<div class="form import">
-      <p class="muted small">${icon('info')} Download the statement from the Salik business account, Dubai Police, RTA or another emirate's portal as Excel (.xlsx) or CSV, then drop it here. You can also copy the rows in Excel and paste them below. Rows already in the system are skipped, and every new row is matched to the rental that had the car at that time.</p>
+      <p class="muted small">${icon('info')} Download the statement from the Salik business account, Dubai Police, RTA or another emirate's portal as Excel (.xlsx) or CSV, then drop it here. You can also copy the rows in Excel and paste them below. The fines portal's per-car export (one block of lines per fine) works too: pick the car it is for. Rows already in the system are skipped, and every new row is matched to the rental that had the car at that time.</p>
       <div class="grid-form">
         <div class="fld"><label for="imp-kind">${t('Statement type')}</label><select id="imp-kind">${KINDS.map(([v, l]) => html`<option value="${v}">${t(l)}</option>`)}</select></div>
         <div class="fld"><label for="imp-src">${t('Authority')}</label><input id="imp-src" list="imp-src-list" maxlength="60" placeholder="${t('Taken from the file when it has a column for it')}" autocomplete="off">
@@ -33,13 +35,16 @@ export function openFinesImport() {
 
   const err = $('.form-error', w);
   const showErr = (m) => { err.textContent = m; err.hidden = !m; };
-  const parsed = () => (st.rows ? toFines(st.rows, st.headerIndex, st.map, { kind: st.kind, source: st.source }) : []);
+  const parsed = () => (st.rows ? toFines(st.rows, st.headerIndex, st.map, { kind: st.kind, source: st.source, vehicle: car() }) : []);
+  // A statement with no plate in it (the fines portal exports one file per car) needs the car picked here.
+  const noPlates = () => st.rows && !toFines(st.rows, st.headerIndex, st.map, { kind: st.kind }).some((f) => f.plate_number);
 
   function load(rows, name) {
     showErr('');
     if (!rows?.length) { st.rows = null; showErr(t('No rows found.')); return draw(); }
     const d = detect(rows);
     Object.assign(st, { rows, headerIndex: d.headerIndex, map: d.map, fileName: name });
+    if (noPlates()) st.vehicleId = guessVehicle(name, cars())?.id || '';
     draw();
   }
 
@@ -52,7 +57,10 @@ export function openFinesImport() {
     const good = list.filter((f) => !f.error); const bad = list.length - good.length;
     go.disabled = !good.length;
     go.lastChild.textContent = ` ${t('Import and match')} (${good.length})`;
-    mount(box, html`
+    const pick = noPlates() ? html`<div class="grid-form"><div class="fld span"><label for="imp-car">${t('Car')}<b class="req">*</b></label>
+        <select id="imp-car" data-car><option value="">${t('Pick the car this statement is for')}</option>${cars().map((v) => html`<option value="${v.id}" ${v.id === st.vehicleId ? 'selected' : ''}>${plate(v)} · ${carName(v)}${v.year ? ` ${v.year}` : ''}</option>`)}</select>
+        <small class="muted">${icon('info')} ${t('This statement has no plate numbers (one file per car).')} ${st.vehicleId ? t('The car was picked from the file name: check it.') : ''}</small></div></div>` : '';
+    mount(box, html`${pick}
       <h3 class="small">${icon('sliders-horizontal')} ${t('Columns')} <span class="muted">· ${st.fileName}</span></h3>
       <div class="grid-form map-grid">${FIELDS.map((f) => html`<div class="fld"><label for="map-${f.key}">${t(f.label)}${f.req ? html`<b class="req">*</b>` : ''}</label>
         <select id="map-${f.key}" data-map="${f.key}"><option value="">—</option>${cols.map(([i, h]) => html`<option value="${i}" ${String(st.map[f.key]) === String(i) ? 'selected' : ''}>${h}</option>`)}</select></div>`)}</div>
@@ -72,6 +80,7 @@ export function openFinesImport() {
     try { load(await readFile(file), file.name); } catch (ex) { st.rows = null; draw(); showErr(ex.message); }
   });
   $('#imp-paste', w).addEventListener('input', (e) => load(parseText(e.target.value), t('Pasted rows')));
+  w.addEventListener('change', (e) => { if (e.target.dataset?.car !== undefined) { st.vehicleId = e.target.value; draw(); } });
   $('#imp-kind', w).addEventListener('change', (e) => { st.kind = e.target.value; if (st.kind === 'salik' && !$('#imp-src', w).value) { $('#imp-src', w).value = 'Salik'; st.source = 'Salik'; } draw(); });
   $('#imp-src', w).addEventListener('input', (e) => { st.source = e.target.value.trim(); draw(); });
   w.addEventListener('change', (e) => { const k = e.target.dataset?.map; if (k) { st.map[k] = e.target.value === '' ? undefined : +e.target.value; draw(); } });

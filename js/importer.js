@@ -40,8 +40,49 @@ export async function readFile(file) {
   return parseText(await file.text());
 }
 
+// The fines portal's per-vehicle export (saved as .csv but not a table): one fine is a block of lines
+//   Issuer · Payable · (dirham sign) · amount · Source · <authority> · Location · <place> · [Speed · <km/h>]
+//   Ticket Number · <no> · Date & Time · dd/mm/yyyy - HH:MM · Fine Details · <Arabic / English>
+// and the file may end with "Fines · <count> · Total Amount …". It names no plate (one file per car),
+// so the rows come back with empty plate columns for the import form to fill from the car picked there.
+const CARD_LABELS = { 'Source': 'source', 'Location': 'location', 'Speed': 'speed', 'Ticket Number': 'reference', 'Date & Time': 'when', 'Fine Details': 'details' };
+export const CARD_HEADER = ['Reference', 'Date', 'Plate code', 'Plate number', 'Amount', 'Authority', 'Location', 'Description'];
+export function parseCards(text) {
+  const lines = String(text || '').replace(/^﻿/, '').split(/\r?\n/).map((l) => l.trim());
+  if (!lines.includes('Ticket Number') || !lines.includes('Date & Time') || !lines.includes('Fine Details')) return null;
+  const cards = []; let cur = null;
+  for (let i = 0; i < lines.length; i++) {
+    const s = lines[i];
+    if (s === 'Fines' && /^\d+$/.test(lines[i + 1] || '')) break;          // summary footer
+    if (s === 'Payable' || (s === 'Source' && (!cur || cur.source !== undefined))) {
+      cur = { issuer: s === 'Payable' ? lines[i - 1] || '' : '' }; cards.push(cur);
+      if (s === 'Payable') {                                                  // the amount follows the currency sign
+        let j = i + 1; while (j < lines.length && j < i + 4 && !/^[\d,]+(\.\d+)?$/.test(lines[j])) j++;
+        if (/^[\d,]+(\.\d+)?$/.test(lines[j] || '')) { cur.amount = lines[j].replace(/,/g, ''); i = j; }
+        continue;
+      }
+    }
+    const key = CARD_LABELS[s];
+    if (!key || !cur) continue;                                               // a stray line before the first card
+    const next = lines[i + 1] ?? '';
+    if (CARD_LABELS[next] || next === 'Payable') { cur[key] = ''; continue; } // empty value (no location, for example)
+    cur[key] = next; i++;
+  }
+  const english = (d) => {                                                    // "عربي / English" → English, else as is
+    const m = d.search(/[A-Za-z]/); const k = m < 0 ? -1 : d.lastIndexOf(' / ', m);
+    return k >= 0 ? d.slice(k + 3).trim() : d;
+  };
+  const rows = cards.filter((c) => c.reference || c.when).map((c) => [
+    c.reference || '', c.when || '', '', '', c.amount ?? '', c.source || c.issuer || '', c.location === '0' ? '' : c.location || '',
+    [english(c.details || ''), c.speed ? `${c.speed} km/h` : ''].filter(Boolean).join(' · '),
+  ]);
+  return rows.length ? [CARD_HEADER, ...rows] : null;
+}
+
 export function parseText(text) {
   text = String(text || '').replace(/^﻿/, '');
+  const cards = parseCards(text);
+  if (cards) return cards;
   const first = text.split(/\r?\n/).slice(0, 20).join('\n');
   const count = (c) => (first.match(new RegExp(c === '\t' ? '\t' : `\\${c}`, 'g')) || []).length;
   const delim = ['\t', ',', ';', '|'].sort((a, b) => count(b) - count(a))[0];
@@ -224,20 +265,22 @@ export function parseAmount(v) {
 export function guessKind(defaultKind, source, description) {
   const s = `${source || ''} ${description || ''}`.toLowerCase();
   if (defaultKind !== 'auto') return defaultKind;
-  if (/darb|درب|abu dhabi toll|itc/.test(s)) return 'darb';
+  if (/darb|درب|abu dhabi toll|abu dhabi transportation|itc/.test(s)) return 'darb';
   if (/mall|e-?parking|dubai mall|mall of the emirates|مول/.test(s)) return 'mall_parking';
   if (/salik|سالك|toll/.test(s)) return 'salik';
-  if (/parking|mawaqif|مواقف/.test(s)) return 'parking';
+  if (/parking|mawaqif|مواقف|municipality|valid ticket|over ?staying|time ?limit|pavement/.test(s)) return 'parking';
   return 'traffic';
 }
 
 // rows → [{ kind, source, reference, plate_code, plate_number, occurred_at, location, description, amount, black_points, error }]
-export function toFines(rows, headerIndex, map, { kind = 'auto', source = '' } = {}) {
+// vehicle: the car picked in the form, for statements that name no plate (one export per car).
+export function toFines(rows, headerIndex, map, { kind = 'auto', source = '', vehicle = null } = {}) {
   const at = (r, k) => (map[k] === undefined || map[k] === '' ? '' : r[+map[k]] ?? '');
   return rows.slice(headerIndex + 1).map((r) => {
     const plate = map.plate !== undefined && map.plate !== '' ? splitPlate(at(r, 'plate')) : { plate_code: '', plate_number: '' };
     if (at(r, 'plate_number') !== '') plate.plate_number = String(at(r, 'plate_number')).replace(/\D/g, '');
     if (at(r, 'plate_code') !== '') plate.plate_code = String(at(r, 'plate_code')).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+    if (!plate.plate_number && vehicle) Object.assign(plate, { plate_code: vehicle.plate_code || '', plate_number: vehicle.plate_number || '' });
     const src = String(at(r, 'source') || source || '').slice(0, 60);
     const desc = String(at(r, 'description')).slice(0, 300);
     const f = {
@@ -252,6 +295,29 @@ export function toFines(rows, headerIndex, map, { kind = 'auto', source = '' } =
     f.error = !f.plate_number ? 'No plate number' : !f.occurred_at ? 'Date not understood' : f.amount == null ? 'No amount' : '';
     return f;
   }).filter((f) => f.plate_number || f.occurred_at); // drop totals and blank lines
+}
+
+// The car a file is about, from its name ("nissan sentra 2024 fines_dec.csv" → the 2024 Nissan Sentra).
+// Make and model words must all appear (or the make alone, when the fleet has one car of it); the year
+// decides between cars of the same model. null when unsure: the person picks the car.
+export function guessVehicle(fileName, vehicles) {
+  const words = new Set(String(fileName || '').toLowerCase().replace(/\.[a-z]+$/, '').split(/[^a-z0-9]+/).filter(Boolean));
+  const alias = { chevy: 'chevrolet', gms: 'gmc', merc: 'mercedes', benz: 'benz' };
+  for (const w of [...words]) if (alias[w]) words.add(alias[w]);
+  const toks = (x) => String(x || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const fits = (v) => {
+    const make = toks(v.make); const model = toks(v.model);
+    if (!make.some((w) => words.has(w)) || !model.length || !model.every((w) => words.has(w))) return 0;
+    return words.has(String(v.year)) ? 2 : 1;
+  };
+  const live = (vehicles || []).filter((v) => v.status !== 'retired');
+  const scored = live.map((v) => [fits(v), v]).filter(([s]) => s > 0).sort((a, b) => b[0] - a[0]);
+  if (!scored.length) {                                   // no model in the name: the only car of that make
+    const byMake = live.filter((v) => toks(v.make).every((w) => words.has(w)));
+    return byMake.length === 1 ? byMake[0] : null;
+  }
+  const top = scored.filter(([s]) => s === scored[0][0]);
+  return top.length === 1 ? top[0][1] : null;
 }
 
 export const TEMPLATE = 'Reference,Date,Time,Plate code,Plate number,Amount,Authority,Location,Description,Black points\n'

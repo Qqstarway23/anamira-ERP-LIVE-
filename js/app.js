@@ -37,9 +37,10 @@ applyTheme(store.get('anamira.theme'));
 // ── Pages built from the generic records view ────────────────────────────────
 function finesPage(root) {
   const v = recordsView('fines', {
-    headerExtra: () => (S.can('fines', 'write') ? html`<button class="btn ghost" data-act="import">${icon('upload')} ${t('Import statement')}</button>
+    headerExtra: () => [S.can('fines', 'write') ? html`<button class="btn ghost" data-act="import">${icon('upload')} ${t('Import statement')}</button>
       <button class="btn ghost" data-act="match">${icon('link-2')} ${t('Match to rentals')}</button>
-      <a class="btn ghost" href="#/opsreports?r=tolls">${icon('badge-check')} ${t('Reconcile')}</a>` : ''),
+      <a class="btn ghost" href="#/opsreports?r=tolls">${icon('badge-check')} ${t('Reconcile')}</a>` : '',
+      S.can('reports', 'read') ? html`<a class="btn ghost" href="#/opsreports?r=finesCustomer">${icon('printer')} ${t('Fines reports')}</a>` : ''],
     presets: { notinv: { label: 'Charged, not invoiced', fn: (f) => f.status === 'charged' && !f.invoice_id }, staff: { label: 'Charged to employees', fn: (f) => f.status === 'employee' } },
     initial: { preset: new URLSearchParams(location.hash.split('?')[1] || '').get('preset') === 'notinv' ? 'notinv' : '' },
     beforeTable: () => html`<p class="muted small">${icon('info')} <b>${t('Import statement')}</b> reads the Salik, Darb, mall parking, Dubai Police, RTA or other emirates' export (Excel or CSV) and links every row to the rental and customer that had the car at that time, even after a vehicle replacement. Fines during staff use or custody go to the employee. <b>${t('Match to rentals')}</b> does the same for rows added by hand. The admin fee comes from Settings.</p>`,
