@@ -52,6 +52,14 @@ Most car prices are quoted with VAT inside: a Hyundai Sonata at AED 170 a day is
 * No SQL for this release.
 * **v3.11.1:** the **Fines & Salik** page has a chip per state with its count: red **Not charged**, **Charged, not invoiced**, **Invoiced**, **Company**, **Charged to employees**; one click lists those fines. **Operational reports → Fines & Salik: who is charged** lays fines out like *Tolls & mall parking*: one row per kind and status, with count, amount, admin fee and total. Each fine has one plain status: red **Not charged** (no rental found yet), amber **Charged, not invoiced**, violet **Company** / **Employee**, blue **Invoiced**, green **Paid**. The same status badges replace the counts on *Fines by customer* and *Fines by vehicle*, and their statements show each fine's status. The **Fines reports** button opens this report.
 
+## Past rentals and rental numbers check (v3.12)
+
+* **Fines & Salik → Import past rentals** brings in rentals from before the ERP, such as the old Google Sheet (download it as CSV or Excel, or paste the rows). Each row needs the customer's name, the car's plate and the start and return dates; rental number, phone, ID number and note are optional. A date without a time covers the whole day (Dubai time).
+* The preview marks every row **New**, **Already in the ERP** (same rental number, or an ERP rental had that car on those dates), **Already imported**, or **Car not found** (add the car in Fleet first). Only new rows are added, so importing the same file twice changes nothing.
+* A customer is found by ID number, then phone, then exact name; otherwise the customer is added with a note. Past rentals are used only to charge fines and Salik: no invoice, payment, accounting entry or car status is created. Fines from those dates that went to the company are matched again and charged to the customer, with the admin fee from Settings. On the fines list and the fines reports they show the sheet's rental number with *(before the ERP)*.
+* **Rental numbers** (next to Fleet, also a button on the Fleet page) lists every rental number on every car, ERP and past, and flags plates entered twice in Fleet (also when the code is written differently), rental numbers used twice, and two rentals on the same car at the same time. It prints on the letterhead.
+* SQL: `supabase/migrations/20261211000002_past_rentals.sql` (tests: `supabase/tests/14_past_rentals.sql`).
+
 ## Fines plate matching (v3.11.2)
 
 * A fine used to stay red **Unmatched** unless its plate code and number were written exactly as in Fleet. Now **Match to rentals** (and every import) also finds the car when the code carries an emirate word (*DXB CC*, *Dubai-CC*) or is missing or different, as long as only one car in the fleet has that plate number. A number shared by several cars still needs the right code, so nothing is charged to the wrong car.
@@ -172,6 +180,7 @@ psql -d <db> -f supabase/tests/05_accounting.sql     # prints ACCOUNTING TESTS P
 psql -d <db> -f supabase/tests/06_team_access.sql    # prints TEAM ACCESS TESTS PASSED
 (cd supabase && psql -d <db> -f tests/10_balance_check.sql)   # prints balance check ok
 psql -d <db> -f supabase/tests/13_fines_plate_match.sql   # prints PLATE MATCH TESTS PASSED
+psql -d <db> -f supabase/tests/14_past_rentals.sql        # prints PAST RENTALS TESTS PASSED
 ```
 
 ## Checking the books (v3.6)

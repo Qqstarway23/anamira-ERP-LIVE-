@@ -272,6 +272,7 @@ export function createDemoBackend() {
   try { db = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { db = null; }
   const fresh = !db || !db.seq || !db.movements;
   if (fresh) db = seed();
+  db.past_rentals ||= []; // v3.12
   let role = db.viewAs || 'admin';
   const glCtx = { me: () => meId(), hasRole: (...r) => r.includes(role) };
   let gl;
@@ -634,21 +635,61 @@ export function createDemoBackend() {
     }
     return out.filter((l) => l.vehicle_id === vehicleId);
   }
+  // Same as private.fine_vehicle(): exact plate, then the code without emirate words, then the only car with that number.
+  function fineVehicle(code, number) {
+    const N = (p) => String(p || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const core = (p) => N(String(p || '').toUpperCase().replace(/\b(DUBAI|DXB|AD|AUH|ABU ?DHABI|SHJ|SHARJAH|AJM|AJMAN|UAQ|RAK|FUJ|FUJAIRAH|PRIVATE|PVT|UAE)\b/g, ' '));
+    const n = N(number).replace(/^0+/, ''); if (!n) return null;
+    const same = db.vehicles.filter((v) => N(v.plate_number).replace(/^0+/, '') === n);
+    return same.find((v) => N(v.plate_code) === N(code)) || same.find((v) => core(v.plate_code) === core(code)) || (same.length === 1 ? same[0] : null);
+  }
+  // Same as public.import_past_rentals().
+  function importPastRentals(rows) {
+    if (!['admin', 'manager', 'accountant'].includes(role)) throw new Error('Only admin, manager or accountant can import past rentals');
+    const out = { received: rows.length, inserted: 0, duplicates: 0, invalid: 0, no_car: 0, in_erp: 0, customers_created: 0, fines_charged: 0 };
+    const before = db.fines.filter((f) => f.status === 'charged').length;
+    const name = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+    for (const x of rows) {
+      const ref = String(x.ref || '').trim().slice(0, 40); const nm = name(x.customer_name);
+      const a = x.start ? new Date(x.start) : null; const b = x.end ? new Date(x.end) : null;
+      if (!nm || !a || !b || isNaN(a) || isNaN(b) || b < a) { out.invalid++; continue; }
+      const v = fineVehicle(x.plate_code, x.plate_number); if (!v) { out.no_car++; continue; }
+      if ((ref && db.past_rentals.some((p) => p.ref === ref)) || db.past_rentals.some((p) => p.vehicle_id === v.id && +new Date(p.from_at) === +a)) { out.duplicates++; continue; }
+      if (legs(v.id).some((l) => new Date(l.from) <= b && new Date(l.to) >= a)) { out.in_erp++; continue; }
+      const ph = String(x.phone || '').replace(/\D/g, ''); const idn = String(x.id_number || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const live = db.customers.filter((c) => !c.deleted_at);
+      let c = (idn.length >= 5 && live.find((k) => String(k.id_number || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === idn))
+        || (ph.length >= 7 && live.find((k) => String(k.phone || '').replace(/\D/g, '').slice(-9) === ph.slice(-9)));
+      if (!c) { const same = live.filter((k) => name(k.full_name).toLowerCase() === nm.toLowerCase()); if (same.length === 1) c = same[0]; }
+      if (!c) {
+        c = { ...DEFAULTS.customers, full_name: nm, phone: x.phone || '', id_number: x.id_number || '', notes: `Imported from the old rental sheet${ref ? ` (${ref})` : ''}`, id: uuid(), created_at: new Date().toISOString(), created_by: meId() };
+        beforeWrite('customers', c, null); db.customers.unshift(c); log('customers', c, 'insert'); out.customers_created++;
+      }
+      const p = { id: uuid(), ref, customer_id: c.id, vehicle_id: v.id, from_at: a.toISOString(), to_at: b.toISOString(), note: String(x.note || '').slice(0, 500), created_at: new Date().toISOString(), created_by: meId() };
+      db.past_rentals.unshift(p); log('past_rentals', p, 'insert'); out.inserted++;
+      for (const f of db.fines) if (f.vehicle_id === v.id && ['company', 'unmatched'].includes(f.status) && !f.invoice_id && new Date(f.occurred_at) >= a && new Date(f.occurred_at) <= b) f.status = 'new';
+    }
+    matchCore();
+    out.fines_charged = db.fines.filter((f) => f.status === 'charged').length - before;
+    return out;
+  }
   function matchCore() {
     const s = db.settings; let n = 0;
-    const norm = (p) => String(p || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     for (const f of db.fines.filter((x) => ['new', 'unmatched'].includes(x.status))) {
-      const v = db.vehicles.find((x) => x.plate_number.replace(/^0+/, '') === f.plate_number.replace(/^0+/, '') && (!f.plate_code || norm(x.plate_code) === norm(f.plate_code)));
+      const v = fineVehicle(f.plate_code, f.plate_number);
       if (!v) f.status = 'unmatched';
       else {
         const t = new Date(f.occurred_at);
         const leg = legs(v.id).filter((l) => t >= new Date(l.from) && t <= new Date(l.to)).sort((a, b) => new Date(b.from) - new Date(a.from))[0];
         f.vehicle_id = v.id;
-        if (leg) Object.assign(f, { rental_id: leg.rental.id, customer_id: leg.rental.customer_id, employee_id: null, status: 'charged', admin_fee: TOLL_KINDS.includes(f.kind) ? s.salik_fee : round2(f.amount * s.fine_fee_pct / 100) });
+        const past = leg ? null : db.past_rentals.filter((p) => p.vehicle_id === v.id && t >= new Date(p.from_at) && t <= new Date(p.to_at)).sort((a, b) => new Date(b.from_at) - new Date(a.from_at))[0];
+        const fee = TOLL_KINDS.includes(f.kind) ? s.salik_fee : round2(f.amount * s.fine_fee_pct / 100);
+        if (leg) Object.assign(f, { rental_id: leg.rental.id, past_rental_id: null, customer_id: leg.rental.customer_id, employee_id: null, status: 'charged', admin_fee: fee });
+        else if (past) Object.assign(f, { rental_id: null, past_rental_id: past.id, customer_id: past.customer_id, employee_id: null, status: 'charged', admin_fee: fee });
         else {
           const m = db.movements.filter((x) => x.vehicle_id === v.id && t >= new Date(x.out_at) && t <= new Date(x.in_at || Date.now())).sort((a, b) => new Date(b.out_at) - new Date(a.out_at))[0];
-          if (m) Object.assign(f, { employee_id: m.employee_id, rental_id: null, customer_id: null, status: 'employee', admin_fee: 0 });
-          else Object.assign(f, { status: 'company', admin_fee: 0 });
+          if (m) Object.assign(f, { employee_id: m.employee_id, rental_id: null, past_rental_id: null, customer_id: null, status: 'employee', admin_fee: 0 });
+          else Object.assign(f, { past_rental_id: null, status: 'company', admin_fee: 0 });
         }
       }
       n++;
@@ -868,6 +909,7 @@ export function createDemoBackend() {
       if (table === 'bill_balances') return canMe('bills', 'read') ? gl.billBalances() : [];
       if (table === 'invoice_balances') return canMe('invoices', 'read') ? gl.invoiceBalances(db.rentals.map((r) => balanceOf(r, db.payments, db.invoices))) : [];
       if (table === 'asset_balances') return canMe('assets', 'read') ? gl.assetBalances() : [];
+      if (table === 'past_rentals') return canMe('fines', 'read') ? structuredClone(db.past_rentals || []) : [];
       if (['journals', 'journal_lines', 'fiscal_periods'].includes(table)) return canMe('journals', 'read') ? structuredClone(db[table]) : [];
       if (table === 'profiles' && !canMe('profiles', 'read')) return db.profiles.filter((p) => p.id === meId());
       if (table === 'activity_log') return superAdmin({ ...db.profiles.find((p) => p.id === meId()), role, active: true }) ? structuredClone(db.activity_log) : [];
@@ -1009,6 +1051,7 @@ export function createDemoBackend() {
       return tx(() => {
         let out;
         if (name === 'import_fines') out = importFines(args.rows || []);
+        else if (name === 'import_past_rentals') { out = importPastRentals(args.rows || []); save(); listener('past_rentals'); return structuredClone(out); }
         else if (name === 'match_fines') { need('fines', 'write'); out = matchCore(); }
         else if (name === 'invoice_fines') { need('invoices', 'write'); out = invoicePending(null); }
         else if (name === 'invoice_selected_fines') { out = invoiceSelected(args.p_ids); save(); listener('invoices'); return out; }

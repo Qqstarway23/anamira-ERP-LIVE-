@@ -224,7 +224,7 @@ export const RESOURCES = {
       { label: 'Occurred', cell: (r) => fmtDateTime(r.occurred_at), key: 'occurred_at' },
       { label: 'Kind', cell: (r) => html`<b>${t(r.kind)}</b>${r.source ? html` <small class="muted">${r.source}</small>` : ''}<small class="muted block mono">${r.reference}</small>${r.description || r.location ? html`<small class="muted block">${[r.description, r.location].filter(Boolean).join(' · ')}</small>` : ''}`, csv: (r) => [r.kind, r.source, r.reference, r.description, r.location].filter(Boolean).join(' | ') },
       { label: 'Plate', cell: (r) => plateTag(r), csv: plate },
-      { label: 'Charged to', cell: (r, x) => (r.customer_id ? html`${x.customers[r.customer_id]?.full_name}<small class="muted block mono">${x.rentals[r.rental_id]?.ref || ''}</small>`
+      { label: 'Charged to', cell: (r, x) => (r.customer_id ? html`${x.customers[r.customer_id]?.full_name}<small class="muted block mono">${fineRentalRef(r, x)}</small>`
         : r.employee_id ? html`${nameOf(x.data.employees, r.employee_id, (e) => e.full_name)}<small class="muted block">${t('Staff use')}</small>` : '—'),
       csv: (r, x) => x.customers[r.customer_id]?.full_name || nameOf(x.data.employees, r.employee_id, (e) => e.full_name) },
       { label: 'Amount', cell: (r) => html`${money(r.amount)}${+r.admin_fee ? html`<small class="muted block">+ ${money(r.admin_fee)}</small>` : ''}`, cls: 'num', key: 'amount' },
@@ -608,10 +608,12 @@ const depthOf = (a, all) => { let n = 0; for (let p = a.parent_id; p && n < 8; n
 const memo = (fn) => { const m = new Map(); return (id) => { if (!m.has(id)) m.set(id, fn(id)); return m.get(id); }; };
 export const lookups = (data) => ({
   data, settings: data.settings,
-  vehicles: byId(data.vehicles), customers: byId([...(data.customers || []), ...(data.removed_customers || [])]), rentals: byId(data.rentals),
+  vehicles: byId(data.vehicles), customers: byId([...(data.customers || []), ...(data.removed_customers || [])]), rentals: byId(data.rentals), pastRentals: byId(data.past_rentals || []),
   balances: byId((data.rental_balances || []).map((b) => ({ ...b, id: b.rental_id }))),
   custBalance: memo((id) => lastBalance(customerEntries(id, data))),
   supBalance: memo((id) => lastBalance(supplierEntries(id, data))),
   empBalance: memo((id) => lastBalance(employeeEntries(id, data))),
 });
 export { carLabel, nameOf };
+// The agreement a fine is charged on: an ERP rental, or a rental from before the ERP (past rentals import).
+export const fineRentalRef = (f, x) => x.rentals[f.rental_id]?.ref || (f.past_rental_id ? `${x.pastRentals?.[f.past_rental_id]?.ref || ''} (${t('before the ERP')})`.trim() : '');
