@@ -18,10 +18,13 @@ create unique index if not exists past_rentals_ref_uq on public.past_rentals (re
 create index if not exists past_rentals_vehicle_idx on public.past_rentals (vehicle_id, from_at);
 
 alter table public.past_rentals enable row level security;
+drop policy if exists past_rentals_read on public.past_rentals;
+drop policy if exists past_rentals_delete on public.past_rentals;
 create policy past_rentals_read on public.past_rentals for select to authenticated using ((select private.is_member()));
 create policy past_rentals_delete on public.past_rentals for delete to authenticated using ((select private.has_role('admin')));
 -- Rows are added only through public.import_past_rentals().
 
+drop trigger if exists past_rentals_log on public.past_rentals;
 create trigger past_rentals_log after insert or update or delete on public.past_rentals
   for each row execute function private.log_change();
 
@@ -149,3 +152,6 @@ end $$;
 
 revoke all on function public.import_past_rentals(jsonb) from public, anon;
 grant execute on function public.import_past_rentals(jsonb) to authenticated;
+
+-- Make the new function visible to the website straight away.
+notify pgrst, 'reload schema';
