@@ -94,6 +94,18 @@ Object.assign(AR, { 'Return & settle': 'استلام السيارة والتسو
   'Press the button again to retry the payment.': 'اضغط الزر مرة أخرى لإعادة محاولة الدفع.',
   'Someone with access to Payments takes the payment afterwards.': 'يستلم الدفعة لاحقاً شخص لديه صلاحية المدفوعات.' });
 
+Object.assign(AR, { 'Fines and Tolls': 'المخالفات والرسوم', 'All cars': 'كل السيارات', 'Fines': 'المخالفات', 'Tolls': 'الرسوم', 'Tolls (Salik, Darb, parking)': 'الرسوم (سالك، درب، المواقف)',
+  'Customers who had this car': 'العملاء الذين استأجروا هذه السيارة', 'On rent now': 'مؤجرة الآن', 'On rent to': 'مؤجرة إلى', 'Had the car': 'فترة الاستئجار',
+  'All customers': 'كل العملاء', 'No customer': 'بدون عميل', 'Not charged to anyone yet': 'لم تُحمَّل على أحد بعد', 'by date, not charged yet': 'حسب التاريخ، لم تُحمَّل بعد',
+  'No rental at that time': 'لا يوجد إيجار في ذلك الوقت', 'Car name or plate, e.g. Sonata or 12345': 'اسم السيارة أو رقم اللوحة، مثل سوناتا أو 12345',
+  'Type a car name or plate, pick the car, and print its fines and tolls with the customer who had it each time.': 'اكتب اسم السيارة أو رقم اللوحة، اختر السيارة، واطبع مخالفاتها ورسومها مع اسم العميل في كل مرة.',
+  'fines & tolls': 'مخالفات ورسوم', 'customers had this car': 'عملاء استأجروا هذه السيارة', 'cars match': 'سيارات مطابقة', 'No car matches': 'لا توجد سيارة مطابقة',
+  'All cars, most fines first. Type to narrow the list.': 'كل السيارات، الأكثر مخالفات أولاً. اكتب لتضييق القائمة.', 'Show fines': 'عرض المخالفات', 'All dates': 'كل التواريخ',
+  'Fines only': 'المخالفات فقط', 'Tolls only': 'الرسوم فقط', 'Fines and tolls': 'المخالفات والرسوم', 'Fines & tolls': 'المخالفات والرسوم', 'Not invoiced': 'غير مفوترة',
+  'Nobody has rented this car yet': 'لم يستأجر أحد هذه السيارة بعد', 'No fines or tolls for this car': 'لا توجد مخالفات أو رسوم لهذه السيارة', 'Showing': 'المعروض',
+  'Prepared by': 'أعدّه', 'Clear': 'مسح', 'now': 'الآن', 'Agreements': 'العقود',
+  'The customer is the one the fine is charged to. A fine not charged yet shows the agreement that had the car at that date and time; press Match to rentals on Fines & Salik to charge it.': 'العميل هو من حُمّلت عليه المخالفة. المخالفة غير المحمّلة بعد تُظهر العقد الذي كانت السيارة عليه في ذلك التاريخ والوقت؛ اضغط مطابقة مع الإيجارات في صفحة المخالفات وسالك لتحميلها.' });
+
 let lang = 'en';
 try { lang = localStorage.getItem('anamira.lang') || 'en'; } catch { /* storage blocked */ }
 export const getLang = () => lang;

@@ -12,6 +12,7 @@ import { mountReports } from './views/reports.js';
 import { mountTeam, mountSettings, mountActivity } from './views/admin.js';
 import { recordsView } from './views/records.js';
 import { openFinesImport } from './views/fines-import.js';
+import { mountFinesTolls } from './views/fines-tolls.js';
 import { fleetPage, movementsPage, maintenancePage } from './views/fleet.js';
 import { mountCheckCard } from './views/checkcard.js';
 import { invoicesPage, billsPage, vouchersPage, paymentsPage, expensesPage } from './views/money.js';
@@ -40,6 +41,7 @@ function finesPage(root) {
     headerExtra: () => [S.can('fines', 'write') ? html`<button class="btn ghost" data-act="import">${icon('upload')} ${t('Import statement')}</button>
       <button class="btn ghost" data-act="match">${icon('link-2')} ${t('Match to rentals')}</button>
       <a class="btn ghost" href="#/opsreports?r=tolls">${icon('badge-check')} ${t('Reconcile')}</a>` : '',
+      html`<a class="btn ghost" href="#/finestolls">${icon('car-front')} ${t('Fines and Tolls')}</a>`,
       S.can('reports', 'read') ? html`<a class="btn ghost" href="#/opsreports?r=finesCustomer">${icon('printer')} ${t('Fines reports')}</a>` : ''],
     presets: { notinv: { label: 'Charged, not invoiced', fn: (f) => f.status === 'charged' && !f.invoice_id }, staff: { label: 'Charged to employees', fn: (f) => f.status === 'employee' } },
     initial: { preset: new URLSearchParams(location.hash.split('?')[1] || '').get('preset') === 'notinv' ? 'notinv' : '' },
@@ -75,6 +77,7 @@ const ROUTES = [
   { id: 'payments', area: 'payments', label: 'Payments', icon: 'wallet', group: 'Money', mount: paymentsPage },
   { id: 'invoices', area: 'invoices', label: 'Invoices', icon: 'file-text', group: 'Money', mount: invoicesPage },
   { id: 'fines', area: 'fines', label: 'Fines & Salik', icon: 'siren', group: 'Money', mount: finesPage },
+  { id: 'finestolls', area: 'fines', label: 'Fines and Tolls', icon: 'car-front', group: 'Money', mount: mountFinesTolls },
   { id: 'bills', label: 'Supplier bills', icon: 'scroll', group: 'Money', mount: billsPage, perm: ['bills', 'read'] },
   { id: 'vouchers', label: 'Vouchers', icon: 'banknote', group: 'Money', mount: vouchersPage, perm: ['vouchers', 'read'] },
   { id: 'expenses', label: 'Expenses', icon: 'receipt', group: 'Money', mount: expensesPage, perm: ['expenses', 'read'] },
