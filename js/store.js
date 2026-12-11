@@ -5,7 +5,7 @@ import { setCurrency, debounce } from './util.js';
 export const TABLES = ['vehicles', 'customers', 'rentals', 'payments', 'fines', 'maintenance', 'expenses', 'rental_balances',
   'branches', 'departments', 'masters', 'employees', 'suppliers', 'tariff_groups', 'tariff_cards', 'movements',
   'invoices', 'bills', 'vouchers', 'inspections', 'damages', 'vehicle_replacements', 'rental_events',
-  'accounts', 'gl_mappings', 'currencies', 'fiscal_periods', 'journals', 'allocations', 'assets', 'bill_balances', 'invoice_balances', 'asset_balances', 'profiles'];
+  'accounts', 'gl_mappings', 'currencies', 'fiscal_periods', 'journals', 'allocations', 'assets', 'bill_balances', 'invoice_balances', 'asset_balances', 'profiles', 'past_rentals'];
 // Tables that change when another one does (database triggers), so they are reloaded together.
 const DEPENDS = {
   rentals: ['rental_balances', 'vehicles', 'rental_events', 'vehicle_replacements', 'invoices', 'invoice_balances', 'fines', 'inspections', 'damages', 'journals'],
@@ -41,7 +41,7 @@ function put(t, rows) {
   if (t === 'customers') { S.data.customers = rows.filter((c) => !c.deleted_at); S.data.removed_customers = rows.filter((c) => c.deleted_at); return; }
   S.data[t] = rows;
 }
-const VIEWS = { rental_balances: null, profiles: null, bill_balances: 'bills', invoice_balances: 'invoices', asset_balances: 'assets' };
+const VIEWS = { rental_balances: null, profiles: null, past_rentals: 'fines', bill_balances: 'bills', invoice_balances: 'invoices', asset_balances: 'assets' };
 const readable = (t) => (t in VIEWS ? !VIEWS[t] || S.can(VIEWS[t], 'read') : S.can(t, 'read'));
 
 const listeners = new Set();

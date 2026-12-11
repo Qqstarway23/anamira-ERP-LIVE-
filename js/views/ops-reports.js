@@ -4,7 +4,7 @@
 import { html, icon, money, fmtDate, fmtDateTime, plate, carName, todayISO, num, round2, sum, groupBy, dateInput, payBase, vchBase } from '../util.js';
 import { t } from '../i18n.js';
 import { table, plateTag, badge, toast, wireActions } from '../ui.js';
-import { lookups, nameOf } from '../schema.js';
+import { lookups, nameOf, fineRentalRef } from '../schema.js';
 import { TOLL_KINDS } from '../rules.js';
 import { BUCKETS } from '../ledger.js';
 import { agingRows, openStatement } from './accounts.js';
@@ -283,7 +283,7 @@ const REPORTS = {
           ...TOTAL_COLS, STATE_COL] };
       }
       const rows = list.filter((f) => f.customer_id === c.id);
-      const refs = [...new Set(rows.map((f) => x.rentals[f.rental_id]?.ref).filter(Boolean))].join(', ');
+      const refs = [...new Set(rows.map((f) => fineRentalRef(f, x)).filter(Boolean))].join(', ');
       return { rows, custFilter: true, total: sum(rows, fineDue), printTitle: `${t('Fines statement')} · ${c.full_name}`,
         printHead: html`<table><tr><th>${t('Customer')}</th><td>${c.code ? `${c.code} · ` : ''}${c.full_name}</td><th>${t('Phone')}</th><td>${c.phone || '—'}</td></tr>
           <tr><th>${t('ID / Passport no.')}</th><td>${[c.id_number, c.passport_number].filter(Boolean).join(' / ') || '—'}</td><th>${t('Agreements')}</th><td>${refs || '—'}</td></tr>
@@ -348,10 +348,10 @@ function fineCols(x, { car, who }) {
     ...(car ? [{ label: 'Plate', cell: (f) => plateTag(f), csv: (f) => plate(f) }] : []),
     { label: 'Fine', cell: (f) => html`<b>${t(f.kind)}</b>${f.source ? html` <small class="muted">${f.source}</small>` : ''}<small class="muted block mono">${f.reference}</small>`, csv: (f) => [f.kind, f.source, f.reference].filter(Boolean).join(' | ') },
     { label: 'Details', cell: (f) => html`<small>${[f.description, f.location].filter(Boolean).join(' · ') || '—'}</small>`, csv: (f) => [f.description, f.location].filter(Boolean).join(' | ') },
-    ...(who ? [{ label: 'Charged to', cell: (f) => (f.customer_id ? html`${x.customers[f.customer_id]?.full_name || '—'}<small class="muted block mono">${x.rentals[f.rental_id]?.ref || ''}</small>`
+    ...(who ? [{ label: 'Charged to', cell: (f) => (f.customer_id ? html`${x.customers[f.customer_id]?.full_name || '—'}<small class="muted block mono">${fineRentalRef(f, x)}</small>`
       : f.employee_id ? html`${empName(f.employee_id)}<small class="muted block">${t('Staff use')}</small>` : '—'),
     csv: (f) => x.customers[f.customer_id]?.full_name || (f.employee_id ? empName(f.employee_id) : f.status) }] : [
-      { label: 'Agreement', cell: (f) => html`<span class="mono">${x.rentals[f.rental_id]?.ref || '—'}</span>`, csv: (f) => x.rentals[f.rental_id]?.ref || '' }]),
+      { label: 'Agreement', cell: (f) => html`<span class="mono">${fineRentalRef(f, x) || '—'}</span>`, csv: (f) => fineRentalRef(f, x) }]),
     { label: 'Status', cell: (f) => billBadge(billState(f)), csv: (f) => billLabel(billState(f)) },
     { label: 'Amount', cell: (f) => money(f.amount, false), cls: 'num', csv: (f) => f.amount },
     { label: 'Admin fee', cell: (f) => money(f.admin_fee, false), cls: 'num', csv: (f) => num(f.admin_fee) },

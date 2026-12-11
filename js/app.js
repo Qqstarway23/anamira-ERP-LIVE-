@@ -13,6 +13,8 @@ import { mountTeam, mountSettings, mountActivity } from './views/admin.js';
 import { recordsView } from './views/records.js';
 import { openFinesImport } from './views/fines-import.js';
 import { mountFinesTolls } from './views/fines-tolls.js';
+import { mountRentalCheck } from './views/rental-check.js';
+import { openPastRentalsImport } from './views/past-rentals-import.js';
 import { fleetPage, movementsPage, maintenancePage } from './views/fleet.js';
 import { mountCheckCard } from './views/checkcard.js';
 import { invoicesPage, billsPage, vouchersPage, paymentsPage, expensesPage } from './views/money.js';
@@ -39,6 +41,7 @@ applyTheme(store.get('anamira.theme'));
 function finesPage(root) {
   const v = recordsView('fines', {
     headerExtra: () => [S.can('fines', 'write') ? html`<button class="btn ghost" data-act="import">${icon('upload')} ${t('Import statement')}</button>
+      <button class="btn ghost" data-act="pastimport">${icon('history')} ${t('Import past rentals')}</button>
       <button class="btn ghost" data-act="match">${icon('link-2')} ${t('Match to rentals')}</button>
       <a class="btn ghost" href="#/opsreports?r=tolls">${icon('badge-check')} ${t('Reconcile')}</a>` : '',
       html`<a class="btn ghost" href="#/finestolls">${icon('car-front')} ${t('Fines and Tolls')}</a>`,
@@ -52,10 +55,10 @@ function finesPage(root) {
       staff: { label: 'Charged to employees', fn: (f) => f.status === 'employee' },
     },
     initial: { preset: ['notinv', 'tocharge'].includes(new URLSearchParams(location.hash.split('?')[1] || '').get('preset')) ? new URLSearchParams(location.hash.split('?')[1] || '').get('preset') : '' },
-    beforeTable: () => html`<p class="muted small">${icon('info')} <b>${t('Import statement')}</b> reads the Salik, Darb, mall parking, Dubai Police, RTA or other emirates' export (Excel or CSV) and links every row to the rental and customer that had the car at that time, even after a vehicle replacement. Fines during staff use or custody go to the employee. <b>${t('Match to rentals')}</b> does the same for rows added by hand. The admin fee comes from Settings.</p>`,
+    beforeTable: () => html`<p class="muted small">${icon('info')} <b>${t('Import statement')}</b> reads the Salik, Darb, mall parking, Dubai Police, RTA or other emirates' export (Excel or CSV) and links every row to the rental and customer that had the car at that time, even after a vehicle replacement. Fines during staff use or custody go to the employee. <b>${t('Match to rentals')}</b> does the same for rows added by hand. <b>${t('Import past rentals')}</b> brings in rentals from before the ERP (the old rental sheet), so fines from those dates go to the right customer. The admin fee comes from Settings.</p>`,
   });
   const draw = () => v.render(root);
-  v.wire(root, { import: () => openFinesImport(), match: async () => { try { const n = await S.backend.rpc('match_fines'); toast(`${n} ✓`); await reload('fines'); } catch (e) { toast(e.message, 'err'); } } });
+  v.wire(root, { import: () => openFinesImport(), pastimport: () => openPastRentalsImport(), match: async () => { try { const n = await S.backend.rpc('match_fines'); toast(`${n} ✓`); await reload('fines'); } catch (e) { toast(e.message, 'err'); } } });
   draw(); return draw;
 }
 
@@ -78,6 +81,7 @@ const ROUTES = [
   { id: 'rentals', area: 'rentals', label: 'Rentals', icon: 'key-round', group: 'Operations', mount: mountRentals },
   { id: 'checkcard', area: 'checkcard', label: 'Check-out / check-in', icon: 'clipboard-check', group: 'Operations', mount: mountCheckCard },
   { id: 'fleet', area: 'fleet', label: 'Fleet', icon: 'car', group: 'Operations', mount: fleetPage },
+  { id: 'rentalcheck', area: 'fleet', label: 'Rental numbers', icon: 'badge-check', group: 'Operations', mount: mountRentalCheck },
   { id: 'movements', area: 'movements', label: 'Staff & custody', icon: 'route', group: 'Operations', mount: movementsPage },
   { id: 'customers', area: 'customers', label: 'Customers', icon: 'users', group: 'Operations', mount: mountCustomers },
   { id: 'maintenance', area: 'maintenance', label: 'Garage & maintenance', icon: 'wrench', group: 'Operations', mount: maintenancePage },

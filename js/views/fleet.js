@@ -95,7 +95,8 @@ export function fleetPage(root, params) {
   let board = store.get('anamira.fleetView') !== 'list';
   const v = recordsView('vehicles', {
     presets: PRESETS, initial: { preset: params?.get('preset') || '' },
-    headerExtra: () => html`<button class="btn ghost" data-act="qrall">${icon('qr-code')} ${t('QR labels')}</button>`,
+    headerExtra: () => html`<button class="btn ghost" data-act="qrall">${icon('qr-code')} ${t('QR labels')}</button>
+      <a class="btn ghost" href="#/rentalcheck">${icon('badge-check')} ${t('Rental numbers')}</a>`,
     rowActions: (c) => html`${actBtn('hist', c.id, 'history', 'History')}${S.can('vehicles', 'write') && c.status !== 'retired' ? actBtn('defleet', c.id, 'flag', 'De-fleet') : ''}`,
     viewToggle: Object.assign(() => html`<div class="seg"><button class="${board ? 'on' : ''}" data-act="board" data-id="1">${t('Board')}</button><button class="${!board ? 'on' : ''}" data-act="board" data-id="">${t('List')}</button></div>`, {
       custom: (list) => (board ? html`<div class="car-grid">${list.map((c) => {
