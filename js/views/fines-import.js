@@ -4,6 +4,7 @@ import { t } from '../i18n.js';
 import { openModal, closeModal, toast, badge, plateTag } from '../ui.js';
 import { S, reload } from '../store.js';
 import { FIELDS, readFile, parseText, detect, toFines, guessVehicle, TEMPLATE } from '../importer.js';
+import { looksLikeRentals, openPastRentalsImport } from './past-rentals-import.js';
 
 const KINDS = [['auto', 'Detect from each row'], ['salik', 'Salik trips and Salik fines'], ['darb', 'Darb (Abu Dhabi tolls)'], ['mall_parking', 'Mall parking (Salik e-parking)'], ['traffic', 'Traffic fines (Police / RTA)'], ['parking', 'Parking fines']];
 const SOURCES = ['Salik', 'Dubai Police', 'RTA', 'Abu Dhabi Police', 'Sharjah Police', 'Ajman Police', 'Umm Al Quwain Police', 'Ras Al Khaimah Police', 'Fujairah Police'];
@@ -43,6 +44,12 @@ export function openFinesImport() {
     showErr('');
     if (!rows?.length) { st.rows = null; showErr(t('No rows found.')); return draw(); }
     const d = detect(rows);
+    // A rentals file (the old rental sheet) dropped here by mistake: open the past rentals import with it.
+    if (d.map.amount === undefined && looksLikeRentals(rows)) {
+      openPastRentalsImport({ rows, name });
+      toast(t('This file has rentals, not fines: opened Import past rentals.'));
+      return;
+    }
     Object.assign(st, { rows, headerIndex: d.headerIndex, map: d.map, fileName: name });
     if (noPlates()) st.vehicleId = guessVehicle(name, cars())?.id || '';
     draw();

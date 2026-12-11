@@ -58,6 +58,7 @@ Most car prices are quoted with VAT inside: a Hyundai Sonata at AED 170 a day is
 * The preview marks every row **New**, **Already in the ERP** (same rental number, or an ERP rental had that car on those dates), **Already imported**, or **Car not found** (add the car in Fleet first). Only new rows are added, so importing the same file twice changes nothing.
 * A customer is found by ID number, then phone, then exact name; otherwise the customer is added with a note. Past rentals are used only to charge fines and Salik: no invoice, payment, accounting entry or car status is created. Fines from those dates that went to the company are matched again and charged to the customer, with the admin fee from Settings. On the fines list and the fines reports they show the sheet's rental number with *(before the ERP)*.
 * **Rental numbers** (next to Fleet, also a button on the Fleet page) lists every rental number on every car, ERP and past, and flags plates entered twice in Fleet (also when the code is written differently), rental numbers used twice, and two rentals on the same car at the same time. It prints on the letterhead.
+* **v3.12.1:** a rentals file dropped on **Import statement** by mistake (it has customer names and start / return dates, no amounts) now opens **Import past rentals** with that file, instead of showing every row as *No amount*. No SQL.
 * SQL: `supabase/migrations/20261211000002_past_rentals.sql` (tests: `supabase/tests/14_past_rentals.sql`).
 
 ## Fines plate matching (v3.11.2)

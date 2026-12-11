@@ -103,7 +103,13 @@ export function toPastRentals(rows, headerIndex, map, data = S.data) {
 
 const STATE = { new: ['paid', 'New: will be added'], erp: ['company', 'Already in the ERP'], dup: ['company', 'Already imported'], nocar: ['unmatched', 'Car not found'], bad: ['unmatched', 'Will be skipped'] };
 
-export function openPastRentalsImport() {
+// A file of rentals (customer name, start and return dates, no amount): the fines import hands it over to this screen.
+export function looksLikeRentals(rows) {
+  const m = detectRentals(rows || []).map;
+  return m.customer_name !== undefined && m.start !== undefined && m.end !== undefined;
+}
+
+export function openPastRentalsImport(initial = null) {
   const st = { rows: null, headerIndex: 0, map: {}, fileName: '' };
   const w = openModal({
     title: t('Import past rentals'), wide: true,
@@ -153,6 +159,7 @@ export function openPastRentalsImport() {
           <td>${badge(STATE[x.state][0], t(STATE[x.state][1]))}${x.why && x.state !== 'new' ? html`<small class="muted block">${t(x.why)}</small>` : ''}</td></tr>`)}</tbody></table></div>`);
   }
 
+  if (initial?.rows) load(initial.rows, initial.name);
   $('#pr-file', w).addEventListener('change', async (e) => {
     const file = e.target.files[0]; if (!file) return;
     try { load(await readFile(file), file.name); } catch (ex) { st.rows = null; draw(); showErr(ex.message); }
