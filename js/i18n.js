@@ -126,6 +126,12 @@ Object.assign(AR, { 'Fines amount': 'مبلغ المخالفات', 'This amount 
   'Only for charges not in the list above (not recorded in Fines & Salik).': 'فقط للرسوم غير الموجودة في القائمة أعلاه (غير مسجلة في المخالفات وسالك).',
   'Salik, Darb, parking or traffic fines the customer pays now.': 'سالك أو درب أو المواقف أو المخالفات المرورية التي يدفعها العميل الآن.',
   'The fines are invoiced on this agreement and paid now, so they are added to its total. Recorded fines paid here are not invoiced again on return.': 'تُفوتر المخالفات على هذا العقد وتُدفع الآن، فتُضاف إلى إجماليه. المخالفات المسجلة المدفوعة هنا لا تُفوتر مرة أخرى عند الإرجاع.' });
+// v3.15: correct the return time
+Object.assign(AR, { 'Correct return time (super admin)': 'تصحيح وقت الإرجاع (المشرف العام)', 'Correct return time': 'تصحيح وقت الإرجاع',
+  'Use planned end': 'استخدم نهاية العقد', 'Planned end': 'نهاية العقد', 'Return time corrected': 'تم تصحيح وقت الإرجاع',
+  'Returned after the planned end': 'أُرجعت بعد نهاية العقد', 'day(s) charged': 'يوم/أيام محسوبة',
+  'If the car came back earlier, put the real return time.': 'إذا أُرجعت السيارة قبل ذلك، أدخل وقت الإرجاع الفعلي.',
+  'Days typed by the super admin are replaced by the days counted from the dates.': 'الأيام التي أدخلها المشرف العام تُستبدل بالأيام المحسوبة من التواريخ.' });
 
 let lang = 'en';
 try { lang = localStorage.getItem('anamira.lang') || 'en'; } catch { /* storage blocked */ }

@@ -298,6 +298,7 @@ function returnCar(r) {
       pay_method: 'cash', dep_method: 'cash', use_deposit: true },
     extra: html`${settleOnly ? '' : html`<p class="muted small">${icon('info')} ${t('For a check card with damages, photos and signatures use Check-out / check-in.')} <a href="#/checkcard?car=${r.vehicle_id}">${t('Open')}</a></p>`}
       ${canPay ? '' : html`<p class="muted small">${icon('info')} ${t('Someone with access to Payments takes the payment afterwards.')}</p>`}
+      ${settleOnly ? '' : html`<div class="checks-banner warn-glow" role="status" data-late hidden></div>`}
       <div class="quote" data-quote></div>`,
     submitText: t(settleOnly ? 'Save payment' : canPay ? 'Return & settle' : 'Return car'),
     onSubmit: async (v) => {
@@ -346,6 +347,18 @@ function returnCar(r) {
     const after = round2(s.due - s.cover - num(v2.pay_amount));
     const net = round2(num(v2.pay_amount) - num(v2.dep_amount));
     const p = settleOnly ? null : priceRental({ ...r, ...v, status: 'returned' }, { priorKm: priorKm(r.id), withKm: true });
+    if (!settleOnly) {
+      // v3.15: a car checked in later than it came back is charged extra days. Say so, with a one-tap fix.
+      const late = $('[data-late]', w);
+      const booked = priceRental({ ...r, returned_at: null }, { priorKm: priorKm(r.id), withKm: false }).days;
+      const extra = p.days - booked;
+      late.hidden = !(extra > 0);
+      if (extra > 0) {
+        late.innerHTML = html`${icon('triangle-alert')}<div><b>${t('Returned after the planned end')} (${fmtDateTime(r.end_at)})</b>
+          <small>+${extra} ${t('day(s) charged')}. ${t('If the car came back earlier, put the real return time.')}</small>
+          <button type="button" class="btn sm ghost" data-useend>${icon('calendar')} ${t('Use planned end')}</button></div>`.toString();
+      }
+    }
     $('[data-quote]', w).innerHTML = html`${p ? html`<div><span>${t('Days')}</span><b>${p.days}</b></div>` : ''}
       ${settleOnly ? '' : kmLine({ odometer_out: r.odometer_out, odometer_in: v.odometer_in })}
       ${p?.extra_km_charge ? html`<div><span>${t('Extra km')}</span><b>${money(p.extra_km_charge)}</b></div>` : ''}
@@ -360,6 +373,7 @@ function returnCar(r) {
       ${canPay ? html`<div class="wide settle"><span>${net >= 0 ? t('Customer pays you') : t('You give the customer')}</span><b>${money(Math.abs(net))}</b></div>
       <div class="wide"><span>${t('Still owed after this')}</span><b class="${after > 0.009 ? 'neg' : 'pos'}">${money(after)}</b></div>` : ''}`.toString();
   };
+  if (!settleOnly) w.addEventListener('click', (e) => { if (e.target.closest('[data-late] [data-useend]')) { form.elements.returned_at.value = localInput(r.end_at); refresh(); } });
   form.addEventListener('input', refresh); form.addEventListener('change', refresh); refresh();
 }
 
@@ -506,7 +520,8 @@ function detail(r) {
       <section><h3>${icon('calendar')} ${t('Days')}</h3><p>${fmtDateTime(r.start_at)} → ${fmtDateTime(r.end_at)}</p>
         ${r.returned_at ? html`<p class="muted">${t('returned')}: ${fmtDateTime(r.returned_at)}</p>` : ''}<p><b>${r.days}</b> × ${money(r.daily_rate)}</p>
         ${r.days_charged ? html`<p class="muted small">${icon('lock')} ${t('Days set by the super admin')}</p>` : ''}
-        ${S.isSuperAdmin && r.status !== 'cancelled' ? html`<button class="btn sm ghost" data-daysedit>${icon('pencil')} ${t('Edit days (super admin)')}</button>` : ''}</section>
+        ${S.isSuperAdmin && r.status !== 'cancelled' ? html`<button class="btn sm ghost" data-daysedit>${icon('pencil')} ${t('Edit days (super admin)')}</button>` : ''}
+        ${S.isSuperAdmin && r.status === 'returned' ? html`<button class="btn sm ghost" data-returnfix>${icon('clock')} ${t('Correct return time (super admin)')}</button>` : ''}</section>
       <section class="money-box"><div><span>${t('Before VAT')}</span><b>${money(r.subtotal)}</b></div><div><span>${t('VAT')} ${num(r.vat_rate)}% · ${t(r.price_includes_vat ? 'incl. VAT' : '+ VAT')}</span><b>${money(r.vat)}</b></div>
         ${num(r.extra_km_charge) ? html`<div><span>${t('Extra km')}</span><b>${money(r.extra_km_charge)}</b></div>` : ''}
         <div><span>${t('Total')}</span><b>${money(r.total)}</b></div>${(() => { const fx = finesOf(r, b); return html`${fx.fines ? html`<div><span>${t('Fines')} · ${FINES_DESC}</span><b>${money(fx.fines)}</b></div>` : ''}
@@ -558,6 +573,7 @@ function detail(r) {
     const ed = e.target.closest('[data-payedit]'); if (ed) editPayment(r, ed.dataset.payedit);
     const rv = e.target.closest('[data-payrevoke]'); if (rv) revokePayment(r, rv.dataset.payrevoke);
     if (e.target.closest('[data-daysedit]')) editDays(r);
+    if (e.target.closest('[data-returnfix]')) correctReturn(r);
     if (e.target.closest('[data-addtolls]')) addTolls(r);
   });
 }
@@ -716,6 +732,36 @@ function editDays(r) {
       <div class="big"><span>${t('Total')}</span><b>${money(p.total)}</b></div>
       <div class="wide"><span>${t('Was')}</span><b>${r.days} ${t('Days')} · ${money(r.total)}</b></div>`.toString();
   };
+  form.addEventListener('input', refresh); form.addEventListener('change', refresh); refresh();
+}
+
+// v3.15: the super admin corrects when a returned car really came back (for example it was checked in a day late).
+// The days and the total are counted again from the dates; the income entry is reversed and posted again (super_edit_rental).
+function correctReturn(r) {
+  const fields = [{ key: 'returned_at', label: 'Returned', type: 'datetime', req: true }, reasonField];
+  const w = formModal({
+    title: html`${icon('clock')} ${t('Correct return time')} · ${r.ref}`, wide: false, submitText: t('Save changes'),
+    fields, row: { returned_at: r.returned_at, reason: '' },
+    extra: html`<p class="muted small">${t('Planned end')}: <b>${fmtDateTime(r.end_at)}</b>
+        <button type="button" class="btn sm ghost" data-useend>${icon('calendar')} ${t('Use planned end')}</button></p>
+      <div class="quote" data-quote></div>
+      ${r.days_charged ? html`<p class="muted small">${icon('lock')} ${t('Days typed by the super admin are replaced by the days counted from the dates.')}</p>` : ''}
+      <p class="muted small">${icon('info')} ${t('Super admin only.')} ${t('The agreement is closed: its income entry is reversed and posted again with the new total.')}</p>`,
+    onSubmit: async (v) => {
+      const out = await S.backend.rpc('super_edit_rental', { p_id: r.id, p_start: r.start_at, p_end: r.end_at, p_returned: v.returned_at,
+        p_days: null, p_daily_rate: r.daily_rate, p_reason: `${t('Return time corrected')}: ${v.reason}` });
+      toast(`${out.ref}: ${out.days} ${t('Days')} · ${money(out.total)}`); await reload('rentals'); reopen(r);
+    },
+  });
+  const form = $('form', w);
+  const refresh = () => {
+    const v = readForm(form, fields);
+    const p = priceRental({ ...r, days_charged: null, returned_at: v.returned_at }, { priorKm: priorKm(r.id), withKm: true });
+    $('[data-quote]', w).innerHTML = html`<div><span>${t('Days')}</span><b>${p.days}</b></div>
+      <div class="big"><span>${t('Total')}</span><b>${money(p.total)}</b></div>
+      <div class="wide"><span>${t('Was')}</span><b>${r.days} ${t('Days')} · ${money(r.total)}</b></div>`.toString();
+  };
+  $('[data-useend]', w).addEventListener('click', () => { form.elements.returned_at.value = localInput(r.end_at); refresh(); });
   form.addEventListener('input', refresh); form.addEventListener('change', refresh); refresh();
 }
 
