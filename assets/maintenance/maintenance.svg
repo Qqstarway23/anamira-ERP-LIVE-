@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 380" role="img" aria-labelledby="t">
+  <title id="t">Server under maintenance</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6f7f4"/><stop offset="1" stop-color="#f6fbfa"/></linearGradient>
+    <linearGradient id="rack" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2c3b4b"/><stop offset="1" stop-color="#1b2733"/></linearGradient>
+    <linearGradient id="unit" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b4f63"/><stop offset="1" stop-color="#31434f"/></linearGradient>
+  </defs>
+  <ellipse cx="260" cy="190" rx="235" ry="165" fill="url(#bg)"/>
+  <ellipse cx="260" cy="338" rx="170" ry="14" fill="#0a857b" opacity=".12"/>
+  <!-- rack -->
+  <rect x="170" y="62" width="180" height="272" rx="14" fill="url(#rack)"/>
+  <g>
+    <rect x="186" y="80" width="148" height="50" rx="7" fill="url(#unit)"/>
+    <rect x="186" y="140" width="148" height="50" rx="7" fill="url(#unit)"/>
+    <rect x="186" y="200" width="148" height="50" rx="7" fill="url(#unit)"/>
+    <rect x="186" y="260" width="148" height="50" rx="7" fill="url(#unit)"/>
+  </g>
+  <g fill="#1b2733">
+    <rect x="200" y="99" width="70" height="5" rx="2.5"/><rect x="200" y="109" width="52" height="5" rx="2.5"/>
+    <rect x="200" y="159" width="70" height="5" rx="2.5"/><rect x="200" y="169" width="52" height="5" rx="2.5"/>
+    <rect x="200" y="219" width="70" height="5" rx="2.5"/><rect x="200" y="229" width="52" height="5" rx="2.5"/>
+    <rect x="200" y="279" width="70" height="5" rx="2.5"/><rect x="200" y="289" width="52" height="5" rx="2.5"/>
+  </g>
+  <g>
+    <circle cx="300" cy="105" r="5" fill="#f59e0b"/><circle cx="317" cy="105" r="5" fill="#4b5d6e"/>
+    <circle cx="300" cy="165" r="5" fill="#ef4444"/><circle cx="317" cy="165" r="5" fill="#4b5d6e"/>
+    <circle cx="300" cy="225" r="5" fill="#f59e0b"/><circle cx="317" cy="225" r="5" fill="#4b5d6e"/>
+    <circle cx="300" cy="285" r="5" fill="#2dd4bf"/><circle cx="317" cy="285" r="5" fill="#4b5d6e"/>
+  </g>
+  <!-- caution tape -->
+  <g transform="rotate(-12 260 200)">
+    <rect x="110" y="182" width="300" height="34" fill="#fbbf24"/>
+    <g fill="#1b2733">
+      <path d="M118 182h18l-20 34h-6z"/><path d="M150 182h18l-20 34h-18z"/>
+      <path d="M346 182h18l-20 34h-18z"/><path d="M378 182h18l-20 34h-18z"/><path d="M410 182h0l-20 34h-8z"/>
+    </g>
+    <rect x="176" y="182" width="168" height="34" fill="#fbbf24"/>
+    <text x="260" y="205" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="800" font-size="15" letter-spacing="2" fill="#1b2733">MAINTENANCE</text>
+  </g>
+  <!-- gear -->
+  <g transform="translate(398 96)">
+    <circle r="40" fill="#0a857b"/>
+    <g fill="#ffffff">
+      <path d="M-5-27h10l2 7 6 2.5 6.5-3.5 7 7-3.5 6.5 2.5 6 7 2v10l-7 2-2.5 6 3.5 6.5-7 7-6.5-3.5-6 2.5-2 7h-10l-2-7-6-2.5-6.5 3.5-7-7 3.5-6.5-2.5-6-7-2v-10l7-2 2.5-6-3.5-6.5 7-7 6.5 3.5 6-2.5z"/>
+    </g>
+    <circle r="8" fill="#0a857b"/>
+  </g>
+  <!-- wrench -->
+  <g transform="translate(112 122) rotate(-40)">
+    <rect x="-7" y="-6" width="14" height="78" rx="7" fill="#08736a"/>
+    <path d="M-20-22a20 20 0 1 0 40 0l-9 0 0 12-22 0 0-12z" fill="#08736a"/>
+  </g>
+  <!-- sparkles -->
+  <g fill="#2dd4bf"><circle cx="92" cy="250" r="6"/><circle cx="440" cy="250" r="4"/><circle cx="130" cy="300" r="3"/><circle cx="412" cy="300" r="5"/></g>
+</svg>
