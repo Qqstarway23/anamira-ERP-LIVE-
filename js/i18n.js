@@ -133,6 +133,22 @@ Object.assign(AR, { 'Correct return time (super admin)': 'تصحيح وقت ال
   'If the car came back earlier, put the real return time.': 'إذا أُرجعت السيارة قبل ذلك، أدخل وقت الإرجاع الفعلي.',
   'Days typed by the super admin are replaced by the days counted from the dates.': 'الأيام التي أدخلها المشرف العام تُستبدل بالأيام المحسوبة من التواريخ.' });
 
+// v3.16: expenses with supplier and invoice no., searchable pickers, DD-MM-YYYY dates, edit and duplicate journal entries, statement of account
+Object.assign(AR, { 'Main Account': 'الحساب الرئيسي', 'Invoice no.': 'رقم الفاتورة', 'Expense': 'المصروف', 'Expense account': 'حساب المصروف',
+  'The number on the supplier\'s invoice or receipt.': 'الرقم المكتوب على فاتورة المورّد أو الإيصال.',
+  'What the money was spent on, for example 5200 · Fuel.': 'على ماذا صُرف المبلغ، مثلاً 5200 · الوقود.',
+  'Type the plate, make or model to find the car.': 'اكتب رقم اللوحة أو الشركة أو الطراز للعثور على السيارة.',
+  'Empty: posts to the account for its category': 'فارغ: يُقيد على حساب فئته', 'Type to search…': 'اكتب للبحث…', 'No match': 'لا توجد نتيجة',
+  'Pick a date': 'اختر تاريخًا', 'Type the date as DD-MM-YYYY, for example 14-12-2026.': 'اكتب التاريخ بصيغة يوم-شهر-سنة، مثلاً 14-12-2026.',
+  'Duplicate': 'نسخ القيد', 'Edit posted entry': 'تعديل قيد مُرحّل', 'Reason for the change': 'سبب التعديل', 'Save changes': 'حفظ التعديلات',
+  'For example: amount typed wrong, should be 205': 'مثلاً: المبلغ مكتوب خطأ، الصحيح 205',
+  'Saving reverses': 'عند الحفظ يُعكس القيد', 'and posts the changed entry with a new number. Both stay in the ledger and the activity log, and debits still equal credits.': 'ويُرحّل القيد المعدّل برقم جديد. يبقى الاثنان في دفتر الأستاذ وسجل النشاط، وتبقى المدينة مساوية للدائنة.',
+  'A copy of': 'نسخة من', 'Check the date and amounts, then save it as a new entry.': 'راجع التاريخ والمبالغ ثم احفظه كقيد جديد.',
+  'Edited version of': 'نسخة معدّلة من', 'Replaced by the edited entry': 'استُبدل بالقيد المعدّل',
+  'As an admin you can edit a posted manual entry: it is reversed and the changed entry is posted with a new number.': 'بصفتك مديرًا يمكنك تعديل قيد يدوي مُرحّل: يُعكس ويُرحّل القيد المعدّل برقم جديد.',
+  'Statement of account': 'كشف الحساب', 'Grand total': 'الإجمالي العام', 'Opening': 'الرصيد الافتتاحي', 'Closing': 'الرصيد الختامي',
+  'Balances are debits minus credits: a minus sign is a credit balance (income, money owed to others). Click an account to open its ledger.': 'الأرصدة = المدين ناقص الدائن: الإشارة السالبة رصيد دائن (إيرادات، مبالغ مستحقة للغير). اضغط على الحساب لفتح دفتره.' });
+
 let lang = 'en';
 try { lang = localStorage.getItem('anamira.lang') || 'en'; } catch { /* storage blocked */ }
 export const getLang = () => lang;

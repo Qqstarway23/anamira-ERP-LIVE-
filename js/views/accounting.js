@@ -40,6 +40,9 @@ RESOURCES.journals = {
   ],
 };
 
+// v3.16: a posted manual entry (not a reversal) can be edited by an admin or the super admin (public.edit_journal).
+const canEditPosted = (j) => j.source_type === 'manual' && j.status === 'posted' && !j.reversal_of && (S.me?.role === 'admin' || S.isSuperAdmin);
+
 async function journalLines(id) { return (await S.backend.listBy('journal_lines', 'journal_id', id)).sort((a, b) => a.line_no - b.line_no); }
 
 const partyOptions = () => [
@@ -52,11 +55,15 @@ const partyName = (l) => (l.customer_id ? [...S.data.customers, ...(S.data.remov
   : l.employee_id ? S.data.employees.find((e) => e.id === l.employee_id)?.full_name : '') || '';
 
 // Line editor: account, memo, party, branch, debit, credit. Totals and the difference update as you type.
-export async function openJournalEditor(j = null) {
+// mode: 'draft' (change a draft, or a new entry when j is null), 'posted' (v3.16: an admin changes a posted manual entry:
+// it is reversed and the changed entry is posted with a new number), 'copy' (v3.16: a new entry with the lines of j).
+// The car and VAT base of each line are not shown but are kept, so an edit or a copy does not lose them.
+export async function openJournalEditor(j = null, mode = 'draft') {
   const lines = j ? await journalLines(j.id) : [{}, {}];
+  const posted = mode === 'posted'; const copy = mode === 'copy';
   const accts = postableAccts(); const parties = partyOptions(); const branches = S.data.branches;
   const opt = (list, v) => list.map(([k, l]) => html`<option value="${k}" ${String(v ?? '') === k ? 'selected' : ''}>${l}</option>`);
-  const row = (l = {}) => html`<tr data-line>
+  const row = (l = {}) => html`<tr data-line data-vehicle="${l.vehicle_id || ''}" data-tax="${num(l.tax_base) || ''}">
     <td><select name="account" required aria-label="${t('Account')}"><option value="">—</option>${opt(accts.map((a) => [a.id, acctLabel(a)]), l.account_id)}</select></td>
     <td><input name="memo" maxlength="200" value="${l.memo || ''}" aria-label="${t('Memo')}"></td>
     <td><select name="party" aria-label="${t('Party')}"><option value="">—</option>${opt(parties, partyOf(l))}</select></td>
@@ -67,10 +74,10 @@ export async function openJournalEditor(j = null) {
   const canPost = S.can('journals', 'post');
   const lim = num(S.settings?.approval_limit);
   const w = openModal({
-    title: j ? `${t('Edit')} · ${j.ref}` : `${t('New')} · ${t('Journal entry')}`, wide: true,
+    title: copy ? `${t('Duplicate')} · ${j.ref}` : posted ? `${t('Edit posted entry')} · ${j.ref}` : j ? `${t('Edit')} · ${j.ref}` : `${t('New')} · ${t('Journal entry')}`, wide: true,
     body: html`<form class="form" data-je novalidate>
       <div class="grid-form">
-        <div class="fld"><label for="je-date">${t('Date')}<b class="req">*</b></label><input type="date" id="je-date" name="entry_date" required value="${j?.entry_date || todayISO()}"></div>
+        <div class="fld"><label for="je-date">${t('Date')}<b class="req">*</b></label><input type="date" id="je-date" name="entry_date" required value="${(!copy && j?.entry_date) || todayISO()}"></div>
         <div class="fld"><label for="je-ref">${t('Reference')}</label><input id="je-ref" name="reference" maxlength="60" value="${j?.reference || ''}"></div>
         <div class="fld span"><label for="je-desc">${t('Description')}<b class="req">*</b></label><input id="je-desc" name="description" maxlength="300" required value="${j?.description || ''}"></div>
       </div>
@@ -80,12 +87,17 @@ export async function openJournalEditor(j = null) {
         <tfoot><tr><td colspan="4"><button type="button" class="btn sm ghost" data-add>${icon('plus')} ${t('Add line')}</button></td>
           <td class="num"><b data-dr>0.00</b></td><td class="num"><b data-cr>0.00</b></td><td></td></tr>
           <tr><td colspan="4" class="muted small">${t('Debits must equal credits.')}</td><td colspan="2" class="num" data-diff></td><td></td></tr></tfoot></table></div>
-      <p class="muted small">${icon('info')} ${canPost ? (lim > 0 ? `${t('Entries above')} ${money(lim)} ${t('go to an admin or manager for approval, unless you are an admin.')}` : t('Approvals are off: entries post straight away.')) : t('Your entry goes to an admin or manager for approval.')}</p>
+      ${posted ? html`<div class="grid-form"><div class="fld span"><label for="je-why">${t('Reason for the change')}<b class="req">*</b></label>
+          <input id="je-why" name="reason" maxlength="300" required placeholder="${t('For example: amount typed wrong, should be 205')}"></div></div>
+        <p class="muted small">${icon('info')} ${t('Saving reverses')} <b class="mono">${j.ref}</b> ${t('and posts the changed entry with a new number. Both stay in the ledger and the activity log, and debits still equal credits.')}</p>`
+      : html`<p class="muted small">${icon('info')} ${canPost ? (lim > 0 ? `${t('Entries above')} ${money(lim)} ${t('go to an admin or manager for approval, unless you are an admin.')}` : t('Approvals are off: entries post straight away.')) : t('Your entry goes to an admin or manager for approval.')}</p>`}
+      ${copy ? html`<p class="muted small">${icon('copy')} ${t('A copy of')} <b class="mono">${j.ref}</b>. ${t('Check the date and amounts, then save it as a new entry.')}</p>` : ''}
       <div class="form-error" hidden></div>
       <div class="form-actions"><button type="button" class="btn ghost" data-close>${t('Cancel')}</button>
+        ${posted ? html`<button type="submit" class="btn primary" value="edit">${icon('check')} ${t('Save changes')}</button>` : html`
         <button type="submit" class="btn ghost" value="save">${icon('pen-line')} ${t('Save draft')}</button>
         ${canPost ? html`<button type="submit" class="btn primary" value="post">${icon('check')} ${t('Post')}</button>`
-          : html`<button type="submit" class="btn primary" value="submit">${icon('play')} ${t('Send for approval')}</button>`}</div></form>`,
+          : html`<button type="submit" class="btn primary" value="submit">${icon('play')} ${t('Send for approval')}</button>`}`}</div></form>`,
   });
   const form = $('form', w); const body = $('[data-lines]', w);
   const totals = () => {
@@ -112,13 +124,21 @@ export async function openJournalEditor(j = null) {
     const out = [...body.querySelectorAll('[data-line]')].map((tr) => {
       const [pt, pid] = (tr.querySelector('[name=party]').value || ':').split(':');
       return { account_id: tr.querySelector('[name=account]').value, memo: tr.querySelector('[name=memo]').value.trim(), branch_id: tr.querySelector('[name=branch]').value || null,
+        vehicle_id: tr.dataset.vehicle || null, tax_base: round2(tr.dataset.tax || 0),
         customer_id: pt === 'customer' ? pid : null, supplier_id: pt === 'supplier' ? pid : null, employee_id: pt === 'employee' ? pid : null,
         debit: round2(tr.querySelector('[name=debit]').value), credit: round2(tr.querySelector('[name=credit]').value) };
     }).filter((l) => l.account_id || l.debit || l.credit);
     form.querySelectorAll('button[type=submit]').forEach((b) => { b.disabled = true; }); err.hidden = true;
     try {
-      const r = await S.backend.rpc('save_journal', { p: { id: j?.id || null, entry_date: form.elements.entry_date.value, reference: form.elements.reference.value.trim(),
-        description: form.elements.description.value.trim(), action, lines: out } });
+      const p = { id: (!copy && !posted && j?.id) || null, entry_date: form.elements.entry_date.value, reference: form.elements.reference.value.trim(),
+        description: form.elements.description.value.trim(), action, lines: out };
+      if (posted) {
+        const r = await S.backend.rpc('edit_journal', { p_id: j.id, p, p_reason: form.elements.reason.value.trim() });
+        closeModal(); await reload('journals');
+        toast(`${j.ref} → ${r.ref} · ${t('posted')}`);
+        return;
+      }
+      const r = await S.backend.rpc('save_journal', { p });
       closeModal(); await reload('journals');
       toast(r.status === 'pending' ? `${r.ref} · ${t('sent for approval')}` : `${r.ref} · ${t(r.status)}`);
     } catch (ex) { err.textContent = ex.message; err.hidden = false; }
@@ -129,9 +149,11 @@ export async function openJournalEditor(j = null) {
 const journalBody = (j, lines) => {
   const x = lookups(S.data);
   const rev = j.reversal_of ? S.data.journals.find((y) => y.id === j.reversal_of) : null; const by = j.reversed_by ? S.data.journals.find((y) => y.id === j.reversed_by) : null;
+  const from = j.edited_from ? S.data.journals.find((y) => y.id === j.edited_from) : null; const next = S.data.journals.find((y) => y.edited_from === j.id);
   return html`<div class="cols"><section><p><b>${fmtDate(j.entry_date)}</b> · ${badge(j.status)} · ${t(SOURCE[j.source_type])}${j.source_ref ? ` ${j.source_ref}` : ''}</p>
       <p>${j.description}</p>${j.reference ? html`<p class="muted">${t('Reference')}: ${j.reference}</p>` : ''}
-      ${rev ? html`<p>${t('Reverses')} <b class="mono">${rev.ref}</b>${j.reversal_reason ? ` · ${j.reversal_reason}` : ''}</p>` : ''}${by ? html`<p>${t('Reversed by')} <b class="mono">${by.ref}</b></p>` : ''}</section>
+      ${rev ? html`<p>${t('Reverses')} <b class="mono">${rev.ref}</b>${j.reversal_reason ? ` · ${j.reversal_reason}` : ''}</p>` : ''}${by ? html`<p>${t('Reversed by')} <b class="mono">${by.ref}</b></p>` : ''}
+      ${from ? html`<p>${t('Edited version of')} <b class="mono">${from.ref}</b>${j.edit_reason ? ` · ${j.edit_reason}` : ''}</p>` : ''}${next ? html`<p>${t('Replaced by the edited entry')} <b class="mono">${next.ref}</b></p>` : ''}</section>
     <section class="small muted"><p>${t('Made by')} ${who(j.created_by) || '—'} · ${fmtDateTime(j.created_at)}</p>
       ${j.submitted_at ? html`<p>${t('Sent for approval')} ${who(j.submitted_by)} · ${fmtDateTime(j.submitted_at)}</p>` : ''}
       ${j.approved_at ? html`<p>${t('Approved by')} ${who(j.approved_by)} · ${fmtDateTime(j.approved_at)}</p>` : ''}
@@ -157,6 +179,7 @@ export async function openJournal(id) {
       ${j.status === 'pending' && S.can('journals', 'approve') && ![j.created_by, j.submitted_by].includes(me) ? html`${btn('jreject', 'undo-2', 'Send back to draft')}${btn('japprove', 'circle-check', 'Approve and post', 'primary')}` : ''}
       ${j.status === 'pending' && [j.created_by, j.submitted_by].includes(me) ? html`<span class="muted small">${t('Waiting for someone else to approve.')}</span>` : ''}
       ${manual && j.status === 'posted' && !j.reversal_of && S.can('journals', 'post') ? btn('jreverse', 'undo-2', 'Reverse', 'ghost danger') : ''}
+      ${canEditPosted(j) ? btn('jeditp', 'pencil', 'Edit') : ''}${S.can('journals', 'write') ? btn('jdup', 'copy', 'Duplicate') : ''}
       ${!manual && j.status === 'posted' ? html`<span class="muted small">${icon('info')} ${t('Made by the system: correct, void or cancel the document and the entry follows.')}</span>` : ''}</div>`,
   });
   wireActions(w, journalActions());
@@ -169,6 +192,8 @@ function journalActions() {
       <div class="sign three"><div>Prepared by<br><small>${who(j.created_by)}</small></div><div>Approved by<br><small>${who(j.approved_by)}</small></div><div>Posted by<br><small>${who(j.posted_by)}</small></div></div>`, { date: j.entry_date }); },
     jfiles: (id) => openFiles('journals', id, find(id).ref),
     jedit: (id) => { closeModal(); openJournalEditor(find(id)); },
+    jeditp: (id) => { closeModal(); openJournalEditor(find(id), 'posted'); },
+    jdup: (id) => { closeModal(); openJournalEditor(find(id), 'copy'); },
     jdel: async (id) => {
       if (!(await confirmBox(`${t('Delete')} ${find(id).ref}?`, { okText: t('Yes, delete'), danger: true }))) return;
       try { await S.backend.rpc('delete_journal', { p_id: id }); toast(t('Deleted')); closeModal(); await reload('journals'); } catch (e) { fail(e); }
@@ -187,8 +212,9 @@ const journalsTab = (el) => {
   const v = recordsView('journals', {
     headerExtra: () => (S.can('journals', 'write') ? html`<button class="btn primary" data-act="jnew">${icon('plus')} ${t('New journal entry')}</button>` : ''),
     presets: { pending: { label: 'Waiting for approval', alert: true, fn: (j) => j.status === 'pending' }, manual: { label: 'Manual entries', fn: (j) => j.source_type === 'manual' } },
-    beforeTable: () => html`<p class="muted small">${icon('info')} ${t('Rentals (when the car comes back), invoices, payments, bills, expenses, vouchers, staff fines and depreciation post here by themselves. Posted entries cannot be changed: a correction is a reversal plus a new entry.')}</p>`,
-    rowActions: (j) => actBtn('jview', j.id, 'eye', 'Open'),
+    beforeTable: () => html`<p class="muted small">${icon('info')} ${t('Rentals (when the car comes back), invoices, payments, bills, expenses, vouchers, staff fines and depreciation post here by themselves. Posted entries cannot be changed: a correction is a reversal plus a new entry.')}
+      ${S.me?.role === 'admin' ? t('As an admin you can edit a posted manual entry: it is reversed and the changed entry is posted with a new number.') : ''}</p>`,
+    rowActions: (j) => html`${actBtn('jview', j.id, 'eye', 'Open')}${canEditPosted(j) ? actBtn('jeditp', j.id, 'pencil', 'Edit') : ''}${S.can('journals', 'write') ? actBtn('jdup', j.id, 'copy', 'Duplicate') : ''}`,
   });
   v.wire(el, { jnew: () => openJournalEditor(), jview: (id) => openJournal(id), ...journalActions() });
   v.render(el); return () => v.render(el);
@@ -266,9 +292,28 @@ export function tbStatus(out) {
     ${off(out.company) ? html`<p class="neg">${icon('triangle-alert')} ${t('Whole company')}: ${t('Debits and credits differ!')} ${t('Difference')} ${money(round2(out.company.debit - out.company.credit))}</p>`
     : html`<p class="pos small">${icon('circle-check')} ${t('Whole company')}: ${t('Debits equal credits.')}</p>`}`;
 }
-const REPORTS = [['tb', 'Trial balance'], ['pl', 'Profit & loss'], ['bs', 'Balance sheet'], ['cf', 'Cash flow'], ['vat', 'VAT return']];
+const REPORTS = [['tb', 'Trial balance'], ['pl', 'Profit & loss'], ['bs', 'Balance sheet'], ['cf', 'Cash flow'], ['vat', 'VAT return'], ['soa', 'Statement of account']];
+// v3.16 Statement of account: the accounts with entries, grouped under their main account (the heading above them),
+// with opening balance, debits, credits and closing balance, a subtotal per main account and a grand total.
+// Picking a main account shows only the accounts under it (at any depth).
+export function statementOfAccount(rows, accounts, main = '') {
+  const byId = Object.fromEntries(accounts.map((a) => [a.id, a]));
+  const under = (a, h) => { for (let x = byId[a.parent_id]; x; x = byId[x.parent_id]) if (x.id === h) return true; return false; };
+  const used = rows.filter((b) => b.postable && (num(b.opening) || num(b.debit) || num(b.credit)) && (!main || under(b, main)));
+  const groups = new Map();
+  for (const b of used) {
+    const key = b.parent_id && byId[b.parent_id] ? b.parent_id : `type:${b.type}`;
+    if (!groups.has(key)) groups.set(key, { key, head: byId[b.parent_id] || null, type: b.type, rows: [] });
+    groups.get(key).rows.push(b);
+  }
+  const sum = (list, k) => round2(list.reduce((a, b) => a + num(b[k]), 0)) || 0;   // || 0: no "-0.00"
+  const tot = (list) => ({ opening: sum(list, 'opening'), debit: sum(list, 'debit'), credit: sum(list, 'credit'), closing: sum(list, 'closing') });
+  const out = [...groups.values()].sort((a, b) => (a.head?.code || `~${a.type}`).localeCompare(b.head?.code || `~${b.type}`))
+    .map((g) => ({ ...g, rows: g.rows.sort((a, b) => a.code.localeCompare(b.code)), total: tot(g.rows) }));
+  return { groups: out, total: tot(used) };
+}
 const statementsTab = (el, params) => {
-  const st = { r: params?.get('r') || 'tb', from: fyStart(), to: todayISO(), branch: '' };
+  const st = { r: params?.get('r') || 'tb', from: fyStart(), to: todayISO(), branch: '', main: '' };
   let out = null;
   const line = (label, amount, cls = '', indent = 0) => ({ label, amount: amount == null ? null : round2(amount) || 0, cls, indent });
   async function build() {
@@ -327,6 +372,10 @@ const statementsTab = (el, params) => {
       line('Net change in cash', s(rows.filter((r) => !r.section.endsWith('_cash'))), 'sub'), line('Cash and bank at the end', closing, 'total')];
       return { kind: 'lines', lines: L, check: round2(opening + s(rows.filter((r) => !r.section.endsWith('_cash'))) - closing) };
     }
+    if (st.r === 'soa') {
+      const rows = await R({ p_from: st.from, p_to: st.to, p_branch: st.branch || null });
+      return { kind: 'soa', ...statementOfAccount(rows, S.data.accounts, st.main) };
+    }
     const v = await S.backend.rpc('vat_return', { p_from: st.from, p_to: st.to });
     return { kind: 'vat', v };
   }
@@ -342,6 +391,17 @@ const statementsTab = (el, params) => {
       return html`${table(out.rows.length ? [...out.rows, { code: '', name: t('Total'), ...out.tot }] : [], tbCols, { empty: 'No entries in this period' })}
         ${tbStatus(out)}`;
     }
+    if (out.kind === 'soa') {
+      if (!out.groups.length) return empty('No entries in this period');
+      const n = (x) => money(x, false);
+      const cells = (x) => html`<td class="num">${n(x.opening)}</td><td class="num">${n(x.debit)}</td><td class="num">${n(x.credit)}</td><td class="num">${n(x.closing)}</td>`;
+      return html`<div class="table-wrap"><table class="tbl soa"><thead><tr><th>${t('Account')}</th><th class="num">${t('Opening')}</th><th class="num">${t('Debit')}</th><th class="num">${t('Credit')}</th><th class="num">${t('Closing')}</th></tr></thead><tbody>
+        ${out.groups.map((g) => html`<tr class="stmt-head"><td colspan="5">${g.head ? `${g.head.code} ${g.head.name}` : t(g.type)}</td></tr>
+          ${g.rows.map((b) => html`<tr><td style="padding-inline-start:30px"><a href="#/accounting?tab=ledger&account=${b.account_id}">${b.code} ${b.name}</a></td>${cells(b)}</tr>`)}
+          <tr class="stmt-sub"><td>${t('Total')} ${g.head ? g.head.name : t(g.type)}</td>${cells(g.total)}</tr>`)}
+        <tr class="stmt-total"><td>${t('Grand total')}</td>${cells(out.total)}</tr></tbody></table></div>
+        <p class="muted small">${icon('info')} ${t('Balances are debits minus credits: a minus sign is a credit balance (income, money owed to others). Click an account to open its ledger.')}</p>`;
+    }
     if (out.kind === 'vat') {
       const v = out.v; const b = (n, l, base, vat) => html`<tr><td class="mono">${n}</td><td>${t(l)}</td><td class="num">${base == null ? '' : money(base, false)}</td><td class="num">${vat == null ? '' : money(vat, false)}</td></tr>`;
       return html`<div class="table-wrap"><table class="tbl"><thead><tr><th>${t('Box')}</th><th>${t('Description')}</th><th class="num">${t('Amount')}</th><th class="num">${t('VAT')}</th></tr></thead><tbody>
@@ -355,14 +415,19 @@ const statementsTab = (el, params) => {
       <td class="num">${l.amount == null ? '' : money(l.amount, false)}</td></tr>`)}</tbody></table></div>
       ${out.check != null ? (out.check === 0 ? html`<p class="pos small">${icon('circle-check')} ${st.r === 'bs' ? t('Assets equal liabilities plus equity.') : t('Matches the cash and bank accounts.')}</p>` : html`<p class="neg">${t('Out of balance by')} ${money(out.check)}</p>`) : ''}`;
   };
-  const csvRows = () => (out.kind === 'tb' ? [[...out.rows, { code: '', name: 'Total', ...out.tot }], tbCols.map((c) => ({ label: t(c.label), csv: c.csv }))]
+  const soaCsv = () => [out.groups.flatMap((g) => [...g.rows.map((b) => ({ main: g.head ? `${g.head.code} ${g.head.name}` : g.type, acct: `${b.code} ${b.name}`, ...b })),
+    { main: g.head ? `${g.head.code} ${g.head.name}` : g.type, acct: 'Total', ...g.total }]).concat([{ main: 'Grand total', acct: '', ...out.total }]),
+  [{ label: t('Main Account'), csv: (r) => r.main }, { label: t('Account'), csv: (r) => r.acct }, ...['opening', 'debit', 'credit', 'closing'].map((k) => ({ label: t(k[0].toUpperCase() + k.slice(1)), csv: (r) => r[k] }))]];
+  const csvRows = () => (out.kind === 'soa' ? soaCsv() : out.kind === 'tb' ? [[...out.rows, { code: '', name: 'Total', ...out.tot }], tbCols.map((c) => ({ label: t(c.label), csv: c.csv }))]
     : out.kind === 'vat' ? [Object.entries(out.v).filter(([k]) => k.startsWith('box')).map(([k, v]) => ({ k, v })), [{ label: 'Box', csv: (r) => r.k }, { label: 'Amount', csv: (r) => r.v }]]
       : [out.lines, [{ label: t('Line'), csv: (l) => `${'  '.repeat(l.indent)}${t(l.label)}` }, { label: t('Amount'), csv: (l) => l.amount ?? '' }]]);
   const draw = () => {
     el.innerHTML = html`<div class="toolbar wrap"><div class="chips">${REPORTS.map(([k, l]) => html`<button class="chip ${st.r === k ? 'on' : ''}" data-act="rep" data-id="${k}">${t(l)}</button>`)}</div></div>
       <div class="toolbar wrap">${st.r !== 'bs' ? html`<label class="mini-select">${t('From')}<input type="date" data-k="from" value="${st.from}"></label>` : ''}
         <label class="mini-select">${st.r === 'bs' ? t('As at') : t('To')}<input type="date" data-k="to" value="${st.to}"></label>
-        ${['tb', 'pl'].includes(st.r) ? html`<label class="mini-select">${t('Branch')}<select data-k="branch"><option value="">${t('All')}</option>${S.data.branches.map((b) => html`<option value="${b.id}" ${st.branch === b.id ? 'selected' : ''}>${b.code}</option>`)}</select></label>` : ''}
+        ${st.r === 'soa' ? html`<label class="mini-select">${t('Main Account')}<select data-k="main"><option value="">${t('All')}</option>${S.data.accounts.filter((a) => !a.postable).sort((a, b) => a.code.localeCompare(b.code))
+          .map((a) => html`<option value="${a.id}" ${st.main === a.id ? 'selected' : ''}>${a.code} ${a.name}</option>`)}</select></label>` : ''}
+        ${['tb', 'pl', 'soa'].includes(st.r) ? html`<label class="mini-select">${t('Branch')}<select data-k="branch"><option value="">${t('All')}</option>${S.data.branches.map((b) => html`<option value="${b.id}" ${st.branch === b.id ? 'selected' : ''}>${b.code}</option>`)}</select></label>` : ''}
         ${out && out.kind !== 'error' ? html`<button class="btn ghost" data-act="sprint">${icon('printer')} ${t('Print')}</button><button class="btn ghost" data-act="scsv">${icon('download')} ${t('Export CSV')}</button>` : ''}</div>
       <h2>${label()} <small class="muted">${period()}</small></h2>${view()}
       ${st.r === 'pl' && st.branch && out && out.kind !== 'error' ? html`<p class="muted small">${icon('info')} ${t('A branch profit & loss has only income and costs tagged with that branch: costs not linked to a car or an agreement are in the whole-company figures only.')}</p>` : ''}`.toString();

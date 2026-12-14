@@ -59,3 +59,9 @@ Deployed to the `anamira-car-rental` Supabase project by the Supabase GitHub int
 - `private.fines_price_guard`: only the pricing (`anamira.toll_price` = on) writes `fee_vat`, `charge_rate`, `fee_typed`; a hand-typed `admin_fee` clears them and sets `fee_typed`, which repricing skips.
 - `private.fines_invoice(ids)` is the one invoice builder (`invoice_pending_fines`, `invoice_selected_fines`): VAT = round(fees on top × r/100) + round(fees with VAT inside × r/(100+r)); `taxable_amount` = fees before VAT. With no prices set the figures are the same as before.
 - After-update triggers on the four tables re-price charged, not invoiced, not hand-typed Salik / Darb (`private.reprice_tolls`); `public.reprice_tolls()` (admin, manager, accountant) does all of them.
+
+## Expenses and journal edit (v3.16, `20261214000001_expenses_journal_edit.sql`)
+
+- `expenses.supplier_id` (optional, `on delete restrict`) and `expenses.invoice_no` (≤ 60). `expenses_category` fills `category` from the account (`gl_mappings` key `exp_*` → that category, else `other`) on insert when no category is given, and on update when the account changes and the category does not. `gl_post_expense` tags the expense and VAT lines with the supplier; expenses without one post the same lines as before, so `gl_sync` leaves their entries alone.
+- `journals.edited_from`, `journals.edit_reason`. `edit_journal(id, entry, reason)`: admin (`has_role('admin')` or `is_super_admin()`), posted manual entries only, not reversals. `gl_reverse` with reason `Edited: …`, then `save_journal` as a draft, link, post (the guard checks balance and period). One transaction: if the new entry fails, nothing changes.
+- `checks/expenses-before-after-check.sql`: read-only fingerprints of everything entered up to 14 Dec 2026 (expenses, journals, lines, balances, Saed's documents) and an expense posting check.

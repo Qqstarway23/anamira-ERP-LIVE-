@@ -212,7 +212,7 @@ function upgradeAccounting(db, fresh) {
     cash_account_id: v.cash_account_id ?? null, account_id: v.account_id ?? null, submitted_by: v.submitted_by ?? v.created_by ?? null, submitted_at: v.submitted_at ?? v.created_at ?? null,
     approved_by: null, approved_at: null, cancel_reason: '', cancelled_at: null, cancelled_by: null }));
   db.bills.forEach((b) => { b.account_id ??= null; });
-  db.expenses.forEach((e) => { e.account_id ??= null; e.cash_account_id ??= null; });
+  db.expenses.forEach((e) => { e.account_id ??= null; e.cash_account_id ??= null; e.supplier_id ??= null; e.invoice_no ??= ''; });
   // Old supplier payments for bills: link each to the oldest open bill of that supplier, up to what is still owed.
   const owed = new Map(db.bills.filter((b) => b.status === 'open').map((b) => [b.id, round2(+b.amount + +b.vat)]));
   for (const v of [...db.vouchers].filter((x) => x.direction === 'payment' && x.party_type === 'supplier' && x.purpose === 'bill').sort((a, b) => a.paid_on.localeCompare(b.paid_on))) {
@@ -560,7 +560,7 @@ export function createDemoBackend() {
     payments: { kind: 'payment', method: 'cash', note: '' },
     fines: { kind: 'salik', source: '', reference: '', plate_code: '', location: '', description: '', black_points: 0, admin_fee: 0, fee_vat: null, charge_rate: null, fee_typed: false, status: 'new', vehicle_id: null, rental_id: null, customer_id: null, employee_id: null, invoice_id: null, reconciled_at: null },
     maintenance: { kind: 'service', job_type: '', description: '', vendor: '', supplier_id: null, employee_id: null, cost: 0, status: 'open', closed_on: null, expected_on: null },
-    expenses: { category: 'other', description: '', vat: 0, method: 'cash', vehicle_id: null },
+    expenses: { category: 'other', description: '', vat: 0, method: 'cash', vehicle_id: null, supplier_id: null, invoice_no: '' },
     branches: { address: '', phone: '', active: true }, departments: { active: true }, masters: { parent: '', sort: 0, active: true },
     employees: { designation: '', department_id: null, branch_id: null, phone: '', email: '', emirates_id: '', passport_number: '', license_number: '', license_expiry: null, joined_on: null, active: true, notes: '' },
     suppliers: { category: 'other', contact_person: '', phone: '', email: '', trn: '', address: '', active: true, notes: '' },
@@ -571,7 +571,7 @@ export function createDemoBackend() {
     bills: { bill_no: '', due_date: null, category: 'other', description: '', vat: 0, vehicle_id: null, maintenance_id: null, status: 'open' },
     vouchers: { direction: 'payment', party_type: 'supplier', supplier_id: null, employee_id: null, party_name: '', purpose: 'bill', method: 'bank', cheque_no: '', note: '' },
   };
-  const KEEP_EMPTY = ['notes', 'description', 'note', 'plate_code', 'reference', 'code', 'address', 'phone', 'email', 'purpose', 'job_type', 'vendor', 'bill_no',
+  const KEEP_EMPTY = ['invoice_no', 'notes', 'description', 'note', 'plate_code', 'reference', 'code', 'address', 'phone', 'email', 'purpose', 'job_type', 'vendor', 'bill_no',
     'cheque_no', 'party_name', 'parent', 'driver_name', 'driver_license', 'driver_phone', 'cancel_reason', 'designation', 'emirates_id', 'passport_number',
     'license_number', 'id_number', 'nationality', 'trn', 'contact_person', 'vin', 'engine_capacity', 'sipp_code', 'color', 'source', 'location', 'defleet_reason'];
   const clean = (row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v === '' && !KEEP_EMPTY.includes(k) ? null : v]));
@@ -1078,7 +1078,7 @@ export function createDemoBackend() {
           customers: () => db.rentals.some((r) => r.customer_id === id) || db.payments.some((p) => p.customer_id === id) || db.invoices.some((p) => p.customer_id === id),
           rentals: () => db.payments.some((p) => p.rental_id === id) || db.invoices.some((p) => p.rental_id === id),
           employees: () => db.movements.some((m) => m.employee_id === id) || db.vouchers.some((v) => v.employee_id === id),
-          suppliers: () => db.bills.some((b) => b.supplier_id === id) || db.vouchers.some((v) => v.supplier_id === id),
+          suppliers: () => db.bills.some((b) => b.supplier_id === id) || db.vouchers.some((v) => v.supplier_id === id) || db.expenses.some((e) => e.supplier_id === id),
           tariff_groups: () => db.tariff_cards.some((c) => c.tariff_group_id === id),
           accounts: () => db.journal_lines.some((l) => l.account_id === id) || db.gl_mappings.some((m) => m.account_id === id) || db.accounts.some((a) => a.parent_id === id)
             || ['payments', 'vouchers', 'expenses'].some((t) => db[t].some((x) => x.cash_account_id === id)) || ['bills', 'expenses', 'vouchers'].some((t) => db[t].some((x) => x.account_id === id)) || db.assets.some((a) => a.asset_account_id === id),
