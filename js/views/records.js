@@ -36,7 +36,7 @@ export function recordsView(name, opts = {}) {
     const start = isNew ? prefill : (R.toForm ? R.toForm(row) : row);
     formModal({
       title: isNew ? `${t('New')} · ${t(R.title)}` : `${t('Edit')} · ${t(R.title)}`,
-      fields, row: start, data: S.data, extra: formExtra?.(row) || '',
+      fields, row: start, data: S.data, extra: formExtra?.(row) || '', ...(R.formOpts || {}),
       onMount: (w) => { R.onFormMount?.(w, row); onFormMount?.(w, row); },
       onSubmit: async (input) => {
         const vals = beforeSave ? await beforeSave(input, row) : input;

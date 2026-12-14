@@ -55,6 +55,112 @@ export function confirmBox(message, { okText = t('Confirm'), danger = false } = 
 }
 
 // ── Forms ────────────────────────────────────────────────────────────────────
+// v3.16: pickers you can type in (ctx.search or f.search) and dates typed and shown as DD-MM-YYYY (ctx.dmy or f.dmy).
+const combo = (f, ctx) => ((f.search ?? ctx.search) ? raw(' data-combo') : '');
+// "2026-12-14" ⇄ "14-12-2026". parseDmy accepts 1 or 2 digit day and month, and - / . or space between them.
+export const toDmy = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? `${m[3]}-${m[2]}-${m[1]}` : ''; };
+export function parseDmy(s) {
+  const m = /^\s*(\d{1,2})[-/. ](\d{1,2})[-/. ](\d{4})\s*$/.exec(String(s || '')); if (!m) return null;
+  const d = +m[1]; const mo = +m[2]; const y = +m[3];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
+  return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+const dmyInput = (id, key, iso, req) => html`<div class="dmy"><input type="text" id="${id}" name="${key}" value="${toDmy(iso)}" placeholder="DD-MM-YYYY" inputmode="numeric"
+    maxlength="10" autocomplete="off" data-dmy${req}><button type="button" class="icon-btn" data-dmy-pick title="${t('Pick a date')}" aria-label="${t('Pick a date')}">${icon('calendar')}</button>
+  <input type="date" class="dmy-native" tabindex="-1" aria-hidden="true" value="${iso}"></div>`;
+
+// Wire the DD-MM-YYYY boxes of a form: check what is typed, and let the calendar button fill the box.
+export function wireDmy(root) {
+  root.querySelectorAll('input[data-dmy]').forEach((inp) => {
+    if (inp.dataset.dmyReady) return; inp.dataset.dmyReady = '1';
+    const box = inp.closest('.dmy'); const nat = box.querySelector('.dmy-native');
+    const check = () => {
+      const v = inp.value.trim();
+      inp.setCustomValidity(!v || parseDmy(v) ? '' : t('Type the date as DD-MM-YYYY, for example 14-12-2026.'));
+    };
+    inp.addEventListener('input', check);
+    inp.addEventListener('blur', () => { const iso = parseDmy(inp.value); if (iso) inp.value = toDmy(iso); check(); });
+    box.querySelector('[data-dmy-pick]').addEventListener('click', () => {
+      if (inp.disabled) return;
+      nat.value = parseDmy(inp.value) || '';
+      try { nat.showPicker(); } catch { nat.focus(); nat.click(); }
+    });
+    nat.addEventListener('change', () => {
+      if (!nat.value) return;
+      inp.value = toDmy(nat.value); check();
+      inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    check();
+  });
+}
+
+// A select you can type in: the select stays in the form (and keeps its value and change events); a text box
+// over it filters the options as you type (every word must match, in any order) and shows the full list on focus.
+export function comboSelect(sel) {
+  if (sel.dataset.comboReady) return; sel.dataset.comboReady = '1';
+  const wrap = document.createElement('div'); wrap.className = 'combo';
+  const inp = document.createElement('input');
+  inp.type = 'text'; inp.className = 'combo-input'; inp.autocomplete = 'off'; inp.spellcheck = false;
+  inp.setAttribute('role', 'combobox'); inp.setAttribute('aria-autocomplete', 'list'); inp.setAttribute('aria-expanded', 'false');
+  inp.placeholder = t('Type to search…');
+  inp.id = sel.id; sel.id = `${sel.id}-list`; sel.tabIndex = -1; sel.setAttribute('aria-hidden', 'true');
+  if (sel.required) { inp.required = true; sel.required = false; }
+  const list = document.createElement('ul'); list.className = 'combo-list'; list.setAttribute('role', 'listbox'); list.id = `${inp.id}-opts`; list.hidden = true;
+  inp.setAttribute('aria-controls', list.id);
+  sel.before(wrap); wrap.append(inp, list, sel);
+  let items = []; let at = -1;
+  const label = () => { const o = sel.selectedOptions[0]; return o && o.value !== '' ? o.textContent.trim() : ''; };
+  const show = () => { inp.value = label(); };
+  const close = () => { list.hidden = true; inp.setAttribute('aria-expanded', 'false'); at = -1; };
+  const draw = (q) => {
+    const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+    items = [...sel.options].filter((o) => o.value !== '' && !o.disabled && words.every((w) => o.textContent.toLowerCase().includes(w))).slice(0, 200);
+    if (at >= items.length) at = items.length - 1;
+    list.innerHTML = items.length ? items.map((o, i) => `<li role="option" id="${esc(list.id)}-${i}" data-i="${i}" class="${i === at ? 'on' : ''}${o.value === sel.value ? ' sel' : ''}" aria-selected="${o.value === sel.value}">${esc(o.textContent.trim())}</li>`).join('')
+      : `<li class="none">${esc(t('No match'))}</li>`;
+    list.hidden = false; inp.setAttribute('aria-expanded', 'true');
+    if (at >= 0) { inp.setAttribute('aria-activedescendant', `${list.id}-${at}`); list.children[at]?.scrollIntoView({ block: 'nearest' }); } else inp.removeAttribute('aria-activedescendant');
+  };
+  const pick = (o) => {
+    const v = o ? o.value : '';
+    const changed = sel.value !== v; sel.value = v; show(); close();
+    if (changed) sel.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  inp.addEventListener('focus', () => { inp.select(); at = -1; draw(''); });
+  inp.addEventListener('click', () => { if (list.hidden) draw(''); });
+  inp.addEventListener('input', () => { at = 0; draw(inp.value); });
+  inp.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault(); if (list.hidden) draw(inp.value === label() ? '' : inp.value);
+      at = Math.max(0, Math.min(items.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1))); draw(inp.value === label() ? '' : inp.value);
+    } else if (e.key === 'Enter' && !list.hidden) {
+      e.preventDefault(); if (items[at] || items.length === 1) pick(items[at] || items[0]);
+    } else if (e.key === 'Escape' && !list.hidden) { e.stopPropagation(); e.preventDefault(); show(); close(); }
+    else if (e.key === 'Tab' && !list.hidden && inp.value !== label() && inp.value.trim()) { if (items[at] || items.length === 1) pick(items[at] || items[0]); }
+  });
+  // mousedown, not click: picking must happen before the box loses focus
+  list.addEventListener('mousedown', (e) => { e.preventDefault(); const li = e.target.closest('li[data-i]'); if (li) pick(items[+li.dataset.i]); });
+  inp.addEventListener('blur', () => {
+    const typed = inp.value.trim();
+    if (!typed) { if (sel.value !== '') pick(null); else close(); return; }
+    if (typed !== label()) {
+      const words = typed.toLowerCase().split(/\s+/);
+      const hits = [...sel.options].filter((o) => o.value !== '' && !o.disabled && words.every((w) => o.textContent.toLowerCase().includes(w)));
+      if (hits.length === 1) { pick(hits[0]); return; }
+      show();
+    }
+    close();
+  });
+  sel.addEventListener('change', show);
+  // when the form disables the select (a field hidden by show()), disable the box too
+  new MutationObserver(() => { inp.disabled = sel.disabled; }).observe(sel, { attributes: true, attributeFilter: ['disabled'] });
+  inp.disabled = sel.disabled;
+  show();
+  return inp;
+}
+export const wireCombos = (root) => root.querySelectorAll('select[data-combo]').forEach(comboSelect);
+
 // Field: { key, label, type, options, req, min, max, step, span, help, ref, refLabel, refFilter, def, show, blank, placeholder }
 export function field(f, value, ctx = {}) {
   const id = `f-${f.key}`;
@@ -67,27 +173,30 @@ export function field(f, value, ctx = {}) {
     case 'select': {
       // options: array of values or [value, label] pairs, or a function of the form data returning one
       const opts = (typeof f.options === 'function' ? f.options(ctx.data || {}, ctx.row || {}) : f.options).map((o) => (Array.isArray(o) ? o : [o, t(o)]));
-      input = html`<select id="${id}" name="${f.key}"${req}>${f.req ? '' : html`<option value="">—</option>`}
+      input = html`<select id="${id}" name="${f.key}"${req}${combo(f, ctx)}>${f.req ? '' : html`<option value="">—</option>`}
         ${opts.map(([o, l]) => html`<option value="${o}" ${String(v) === String(o) ? raw('selected') : ''}>${l}</option>`)}</select>`;
       break;
     }
     case 'ref': {
       const rows = (ctx.data?.[f.ref] || []).filter((r) => !f.refFilter || f.refFilter(r, ctx.row || {}) || r.id === v);
-      input = html`<select id="${id}" name="${f.key}"${req}><option value="">—</option>
+      input = html`<select id="${id}" name="${f.key}"${req}${combo(f, ctx)}><option value="">—</option>
         ${rows.map((r) => html`<option value="${r.id}" ${r.id === v ? raw('selected') : ''}>${f.refLabel(r)}</option>`)}</select>`;
       break;
     }
     case 'checkbox':
       return html`<div class="fld check ${f.span ? 'span' : ''}" ${f.show ? raw(`data-show-for="${esc(f.key)}"`) : ''}><label><input type="checkbox" id="${id}" name="${f.key}" ${v ? raw('checked') : ''}> ${t(f.label)}</label></div>`;
     case 'datetime': input = html`<input type="datetime-local" id="${id}" name="${f.key}" value="${localInput(v)}"${req}>`; break;
-    case 'date': input = html`<input type="date" id="${id}" name="${f.key}" value="${dateInput(v)}"${req}>`; break;
+    case 'date':
+      input = (f.dmy ?? ctx.dmy) ? dmyInput(id, f.key, dateInput(v), req)
+        : html`<input type="date" id="${id}" name="${f.key}" value="${dateInput(v)}"${req}>`;
+      break;
     case 'money': case 'number': case 'int':
       input = html`<input type="number" inputmode="decimal" id="${id}" name="${f.key}" value="${v}" min="${f.min ?? 0}" ${f.max != null ? raw(`max="${esc(f.max)}"`) : ''} step="${f.step ?? (f.type === 'int' ? 1 : '0.01')}"${req} ${f.placeholder ? raw(`placeholder="${esc(typeof f.placeholder === 'function' ? f.placeholder(ctx.row || {}) : f.placeholder)}"`) : ''}>`;
       break;
     default: {
       // f.list: suggestions (array, or function of the form data) shown as a datalist; the field stays free text.
       const list = typeof f.list === 'function' ? f.list(ctx.data || {}, ctx.row || {}) : f.list;
-      input = html`<input type="${f.type || 'text'}" id="${id}" name="${f.key}" value="${v}" maxlength="${f.max ?? 200}"${req} ${f.pattern ? raw(`pattern="${esc(f.pattern)}"`) : ''} ${list ? raw(`list="dl-${esc(f.key)}"`) : ''} autocomplete="off">${list ? html`<datalist id="dl-${f.key}">${[...new Set(list)].map((o) => html`<option value="${o}"></option>`)}</datalist>` : ''}`;
+      input = html`<input type="${f.type || 'text'}" id="${id}" name="${f.key}" value="${v}" maxlength="${f.max ?? 200}"${req} ${f.pattern ? raw(`pattern="${esc(f.pattern)}"`) : ''} ${list ? raw(`list="dl-${esc(f.key)}"`) : ''}${f.placeholder ? raw(` placeholder="${esc(t(typeof f.placeholder === 'function' ? f.placeholder(ctx.row || {}) : f.placeholder))}"`) : ''} autocomplete="off">${list ? html`<datalist id="dl-${f.key}">${[...new Set(list)].map((o) => html`<option value="${o}"></option>`)}</datalist>` : ''}`;
     }
   }
   return html`<div class="fld ${f.span ? 'span' : ''}" ${f.show ? raw(`data-show-for="${esc(f.key)}"`) : ''}>${label}${input}${f.help ? html`<small class="muted">${t(f.help)}</small>` : ''}</div>`;
@@ -108,18 +217,19 @@ export function readForm(form, fields) {
       case 'money': case 'number': out[f.key] = raw === '' || raw == null ? (f.req || f.blank ? null : 0) : Math.round(num(raw) * 100) / 100; break;
       case 'int': out[f.key] = raw === '' || raw == null ? null : Math.trunc(num(raw)); break;
       case 'datetime': out[f.key] = raw ? new Date(raw).toISOString() : null; break;
-      case 'date': case 'ref': case 'select': out[f.key] = raw || null; break;
+      case 'date': out[f.key] = (el.hasAttribute?.('data-dmy') ? parseDmy(raw) : raw) || null; break;
+      case 'ref': case 'select': out[f.key] = raw || null; break;
       default: out[f.key] = String(raw ?? '').trim();
     }
   }
   return out;
 }
 
-export function formModal({ title, fields, row = {}, data, onSubmit, submitText = t('Save'), wide = true, extra = '', onMount }) {
+export function formModal({ title, fields, row = {}, data, onSubmit, submitText = t('Save'), wide = true, extra = '', onMount, search = false, dmy = false }) {
   const w = openModal({
     title, wide,
     body: html`<form class="form" novalidate>
-      <div class="grid-form">${fields.map((f) => field(f, row[f.key], { data, row }))}</div>
+      <div class="grid-form">${fields.map((f) => field(f, row[f.key], { data, row, search, dmy }))}</div>
       ${extra}
       <div class="form-error" hidden></div>
       <div class="form-actions"><button type="button" class="btn ghost" data-close>${t('Cancel')}</button>
@@ -127,6 +237,7 @@ export function formModal({ title, fields, row = {}, data, onSubmit, submitText 
     onMount,
   });
   const form = $('form', w);
+  wireDmy(form); wireCombos(form);
   // Fields with show(values) appear only when it returns true; hidden ones are disabled so they are neither validated nor saved.
   const conditional = fields.filter((f) => f.show);
   const syncShow = () => {

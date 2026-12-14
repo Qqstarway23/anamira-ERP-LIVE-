@@ -229,10 +229,12 @@ export function createGL(db, ctx) {
       const e = find('expenses', id); let ln = [];
       if (e && total(e) > 0) {
         const d = { b: find('vehicles', e.vehicle_id)?.branch_id, v: e.vehicle_id };
-        ln = [jl(e.account_id || gl(`exp_${e.category}`), e.amount, 0, e.description || e.category, d), jl(gl('vat_input'), e.vat, 0, 'VAT', { ...d, t: e.amount }),
+        // v3.16: the expense and VAT lines carry the supplier (none on expenses saved before)
+        ln = [jl(e.account_id || gl(`exp_${e.category}`), e.amount, 0, e.description || e.category, { ...d, s: e.supplier_id }), jl(gl('vat_input'), e.vat, 0, 'VAT', { ...d, s: e.supplier_id, t: e.amount }),
           jl(cashAcct(e.cash_account_id, e.method), 0, total(e), e.method, d)];
       }
-      sync('expense', id, e?.spent_on, `EXP ${e?.category || ''}`, `Expense · ${e?.description || ''}`, ln);
+      const sup = e?.supplier_id ? find('suppliers', e.supplier_id)?.name : '';
+      sync('expense', id, e?.spent_on, `EXP ${e?.category || ''}`, `Expense · ${[sup, e?.invoice_no, e?.car_text, e?.description].filter(Boolean).join(' · ')}`.slice(0, 300), ln);
     },
     vouchers(id) {
       const v = find('vouchers', id); let ln = [];
@@ -316,6 +318,7 @@ export function createGL(db, ctx) {
     return { fx_rate: num(f), amount_base: r2(num(amount) * num(f)) };
   };
   const isExpenseOrAsset = (id) => { const a = acc(id); return a && ['expense', 'asset'].includes(a.type) && !['cash', 'bank', 'receivable', 'vat_input'].includes(a.subtype); };
+  const EXP_CATS = ['fuel', 'salary', 'rent', 'utilities', 'insurance', 'registration', 'marketing', 'office', 'other'];
   // before-write rules for documents; prev is null for a new row
   function before(table, next, prev) {
     if (table === 'payments') {
@@ -362,6 +365,17 @@ export function createGL(db, ctx) {
     }
     if (table === 'expenses') {
       if (next.account_id && !isExpenseOrAsset(next.account_id)) err('An expense can be booked to an expense or a fixed asset account');
+      // v3.16 (private.expenses_category): the category follows the account picked
+      if (next.account_id && (prev ? next.account_id !== prev.account_id && next.category === prev.category : (next.category || 'other') === 'other')) {
+        const m = db.gl_mappings.filter((x) => x.account_id === next.account_id && /^exp_/.test(x.key) && EXP_CATS.includes(x.key.slice(4)))
+          .sort((a, b) => (a.key === 'exp_other') - (b.key === 'exp_other') || a.key.localeCompare(b.key))[0];
+        next.category = m ? m.key.slice(4) : 'other';
+      }
+      next.invoice_no = String(next.invoice_no ?? '').trim();
+      next.car_text = next.vehicle_id ? '' : String(next.car_text ?? '').trim();
+      if (next.car_text.length > 80) err('The car typed by hand can have at most 80 characters');
+      if (next.car_text && next.car_text !== (prev?.car_text || '') && !ctx.hasRole('admin')) err('Only an admin or the super admin can type in a car by hand. Pick the car from the list.');
+      if (next.invoice_no.length > 60) err('The invoice number can have at most 60 characters');
       if (next.cash_account_id && !['cash', 'bank'].includes(acc(next.cash_account_id)?.subtype)) err('The paid-from account must be a cash or bank account');
     }
     if (table === 'allocations') {
@@ -566,6 +580,22 @@ export function createGL(db, ctx) {
       if (p_approve) { setStatus(j, 'posted'); j.approved_by = ctx.me(); j.approved_at = new Date().toISOString(); }
       else { setStatus(j, 'draft'); j.description = `${j.description} [Rejected${p_note ? `: ${p_note}` : ''}]`.slice(0, 300); }
       return j.status;
+    },
+    // v3.16 (public.edit_journal): an admin changes a posted manual entry. It is reversed and the changed entry is
+    // posted as a new one, linked to the old one.
+    edit_journal({ p_id, p, p_reason }) {
+      if (!ctx.hasRole('admin')) err('Only an admin or the super admin can edit a posted journal entry');
+      const why = String(p_reason || '').trim(); if (!why) err('Give the reason for the change');
+      const j = db.journals.find((x) => x.id === p_id) || err('Journal entry not found');
+      if (j.source_type !== 'manual') err(`${j.ref} was made from a document (${j.source_ref}): change that document and its entry follows`);
+      if (j.reversal_of) err(`${j.ref} is a reversal and cannot be edited`);
+      if (j.status !== 'posted') err(`Journal entry ${j.ref} is ${j.status}: only posted entries are edited this way`);
+      const rev = reverse(j.id, `Edited: ${why}`.slice(0, 300));
+      const r = RPC.save_journal({ p: { ...p, id: null, action: 'save' } });
+      const n = db.journals.find((x) => x.id === r.id);
+      n.edited_from = j.id; n.edit_reason = why.slice(0, 300);
+      setStatus(n, 'posted');
+      return { id: n.id, ref: n.ref, status: n.status, total: n.total, replaces: j.ref, reversal: db.journals.find((x) => x.id === rev)?.ref };
     },
     reverse_journal({ p_id, p_date, p_reason }) {
       if (!ctx.hasRole('admin', 'accountant')) err('Only an admin or accountant can reverse journal entries');

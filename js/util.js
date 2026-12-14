@@ -54,6 +54,9 @@ export const dateInput = (v) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 };
 export const todayISO = () => dateInput(new Date());
+// Calendar day of a date or timestamp in the user's own time zone. A plain date (YYYY-MM-DD) is kept as it is; a
+// timestamp such as a payment's paid_at (stored in UTC) becomes the local day, so 01:30 in Dubai is not the day before.
+export const dayOf = (v) => { if (!v) return ''; const s = String(v); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : dateInput(v); };
 export const daysUntil = (v) => {
   const d = toDate(v); if (!d) return null;
   const a = new Date(); a.setHours(0, 0, 0, 0);

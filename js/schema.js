@@ -276,23 +276,40 @@ export const RESOURCES = {
   },
 
   expenses: {
-    title: 'Expenses', icon: 'receipt', singular: 'expense', search: ['description', 'category'],
+    // v3.16: no category in the form. The expense account says what the money was spent on, and the database fills in
+    // the category from it (20261214000001_expenses_journal_edit.sql). Every picker can be typed in, dates are DD-MM-YYYY.
+    title: 'Expenses', icon: 'receipt', singular: 'expense', formOpts: { search: true, dmy: true },
+    search: ['description', 'category', 'invoice_no', (r, x) => nameOf(x.data.suppliers, r.supplier_id), (r, x) => acctLabel(x.data.accounts?.find((a) => a.id === r.account_id)),
+      (r, x) => (r.vehicle_id ? carLabel(x.vehicles[r.vehicle_id]) : r.car_text || '')],
     filters: { key: 'category', values: ['fuel', 'salary', 'rent', 'utilities', 'insurance', 'registration', 'marketing', 'office', 'other'] },
     fields: [
       { key: 'spent_on', label: 'Date', type: 'date', req: true, def: () => new Date().toISOString() },
-      { key: 'category', label: 'Category', type: 'select', req: true, def: 'other', options: ['fuel', 'salary', 'rent', 'utilities', 'insurance', 'registration', 'marketing', 'office', 'other'] },
+      { key: 'supplier_id', label: 'Supplier', type: 'ref', ref: 'suppliers', refLabel: (s) => `${s.code} · ${s.name}`, refFilter: active },
+      { key: 'invoice_no', label: 'Invoice no.', max: 60, help: 'The number on the supplier\'s invoice or receipt.' },
+      { key: 'account_id', label: 'Expense account', type: 'ref', ref: 'accounts', req: true, refLabel: acctLabel, refFilter: isCostAcct, help: 'What the money was spent on, for example 5200 · Fuel.' },
       { key: 'description', label: 'Description', max: 300, span: true },
       ...docVatFields(() => (companyInclusive() ? 'inclusive' : 'exclusive'), 0.01),
       { key: 'method', label: 'Method', type: 'select', req: true, def: 'cash', options: PAYMENT_METHODS },
-      { key: 'vehicle_id', label: 'Car', type: 'ref', ref: 'vehicles', refLabel: carLabel },
-      { key: 'account_id', label: 'Expense account', type: 'ref', ref: 'accounts', refLabel: acctLabel, refFilter: isCostAcct, help: 'Leave empty to use the account for the category.' },
+      { key: 'vehicle_id', label: 'Car', type: 'ref', ref: 'vehicles', refLabel: carLabel, help: 'Type the plate, make or model to find the car.' },
+      // v3.16: admin and super admin only (expensesPage drops it for others; the database checks it too)
+      { key: 'car_text', label: 'Car not in the list (typed by hand)', max: 80, show: (v) => !v.vehicle_id, placeholder: 'e.g. Nissan Patrol · Dubai A 12345' },
       cashField('Paid from'),
     ],
+    // An expense saved before v3.16 may have no account: it keeps posting to the account of its category until one is picked.
+    editFields: (row) => RESOURCES.expenses.fields.map((f) => (f.key === 'account_id' && !row.account_id
+      ? { ...f, req: false, help: `${t('Empty: posts to the account for its category')} (${t(row.category)}).` } : f)),
     toForm: docToForm, fromForm: docFromForm, onFormMount: vatPreview,
     columns: [
       { label: 'Date', cell: (r) => fmtDate(r.spent_on), key: 'spent_on' },
-      { label: 'Category', cell: (r) => html`<b>${t(r.category)}</b><small class="muted block">${r.description}</small>`, key: 'category' },
-      { label: 'Car', cell: (r, x) => (r.vehicle_id ? plateTag(x.vehicles[r.vehicle_id]) : '—'), csv: (r, x) => plate(x.vehicles[r.vehicle_id]) },
+      { label: 'Expense', cell: (r, x) => { const a = x.data.accounts?.find((y) => y.id === r.account_id);
+        return html`<b>${a ? a.name : t(r.category)}</b><small class="muted block">${r.description}</small>`; },
+      csv: (r, x) => { const a = x.data.accounts?.find((y) => y.id === r.account_id); return a ? acctLabel(a) : r.category; } },
+      { label: 'Supplier', cell: (r, x) => html`${nameOf(x.data.suppliers, r.supplier_id) || '—'}${r.invoice_no ? html`<small class="muted block mono">${r.invoice_no}</small>` : ''}`,
+        csv: (r, x) => nameOf(x.data.suppliers, r.supplier_id) },
+      { label: 'Invoice no.', csvOnly: true, csv: (r) => r.invoice_no },
+      { label: 'Category', csvOnly: true, csv: (r) => r.category },
+      { label: 'Car', cell: (r, x) => (r.vehicle_id ? plateTag(x.vehicles[r.vehicle_id]) : r.car_text ? html`${r.car_text}<small class="muted block">${t('typed by hand')}</small>` : '—'),
+        csv: (r, x) => (r.vehicle_id ? plate(x.vehicles[r.vehicle_id]) : r.car_text || '') },
       { label: 'Method', cell: (r) => t(r.method), key: 'method' },
       { label: 'Amount', cell: docTotal, cls: 'num', csv: (r) => +r.amount + +r.vat },
     ],
@@ -549,7 +566,7 @@ export const RESOURCES = {
     fields: [
       { key: 'code', label: 'Code', req: true, max: 12, pattern: '[0-9A-Za-z.\\-]{1,12}' },
       { key: 'name', label: 'Name', req: true, max: 120 }, { key: 'name_ar', label: 'Arabic name', max: 120 },
-      { key: 'type', label: 'Type', type: 'select', req: true, def: 'expense', options: ACCOUNT_TYPES },
+      { key: 'type', label: 'Main Account', type: 'select', req: true, def: 'expense', options: ACCOUNT_TYPES },
       { key: 'subtype', label: 'Sub-type', type: 'select', req: true, def: 'expense', options: [...new Set(Object.values(ACCOUNT_SUBTYPES).flat())], help: 'Cash and bank accounts feed the cash flow; receivable, payable and VAT accounts are used by the system.' },
       { key: 'parent_id', label: 'Heading', type: 'ref', ref: 'accounts', refLabel: acctLabel, refFilter: (a, row) => !a.postable && a.id !== row.id },
       { key: 'postable', label: 'Can be posted to (not a heading)', type: 'checkbox', def: true },
@@ -560,7 +577,7 @@ export const RESOURCES = {
     columns: [
       { label: 'Code', cell: (r) => html`<b class="mono">${r.code}</b>`, key: 'code' },
       { label: 'Account', cell: (r, x) => html`<span class="${r.postable ? '' : 'strong'}" style="padding-inline-start:${(depthOf(r, x.data.accounts)) * 14}px">${r.name}</span>${r.name_ar ? html`<small class="muted block" dir="rtl">${r.name_ar}</small>` : ''}`, key: 'name' },
-      { label: 'Type', cell: (r) => html`${t(r.type)}<small class="muted block">${t(r.subtype)}${r.postable ? '' : ` · ${t('Heading')}`}</small>`, key: 'type' },
+      { label: 'Main Account', cell: (r) => html`${t(r.type)}<small class="muted block">${t(r.subtype)}${r.postable ? '' : ` · ${t('Heading')}`}</small>`, key: 'type' },
       { label: 'Balance', cell: (r, x) => { const b = x.data.gl_balance?.[r.id]; return b == null ? '' : html`<a href="#/accounting?tab=ledger&account=${r.id}">${money(b)}</a>`; }, cls: 'num', csv: (r, x) => x.data.gl_balance?.[r.id] },
       { label: 'Status', cell: (r) => yesNo(r.active), csv: (r) => (r.active ? 'active' : 'inactive') },
     ],

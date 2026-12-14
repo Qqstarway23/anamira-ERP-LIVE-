@@ -1,5 +1,5 @@
 // Accounts: balances, statements of account and age analysis for customers, suppliers and employees.
-import { html, icon, money, fmtDate, todayISO, num, round2, matches, $ } from '../util.js';
+import { html, icon, money, fmtDate, todayISO, dayOf, num, round2, matches, $ } from '../util.js';
 import { t } from '../i18n.js';
 import { table, openModal, wireActions, badge, formModal, toast } from '../ui.js';
 import { customerEntries, supplierEntries, employeeEntries, lastBalance, customerAging, supplierAging, depositHeld, BUCKETS, ageItems } from '../ledger.js';
@@ -20,9 +20,9 @@ function statementRows(entries) {
 export function openStatement(kind, id, asOf = todayISO(), from = '') {
   const K = KINDS[kind]; const p = K.rows().find((r) => r.id === id); if (!p) return;
   const all = K.entries(id, S.data, asOf);
-  const before = from ? all.filter((e) => String(e.date).slice(0, 10) < from) : [];
+  const before = from ? all.filter((e) => dayOf(e.date) < from) : [];
   const opening = before.length ? before[before.length - 1].balance : 0;
-  const shown = from ? all.filter((e) => String(e.date).slice(0, 10) >= from) : all;
+  const shown = from ? all.filter((e) => dayOf(e.date) >= from) : all;
   const closing = lastBalance(all); const ag = K.aging(id, S.data, asOf);
   const dep = kind === 'customers' ? depositHeld(id, S.data, asOf) : 0;
   const body = (forPrint) => html`
@@ -49,7 +49,7 @@ export function openStatement(kind, id, asOf = todayISO(), from = '') {
   w.addEventListener('click', (e) => {
     const b = e.target.closest('[data-st]'); if (!b) return;
     if (b.dataset.st === 'print') printDoc('Statement of account · كشف حساب', K.code(p), body(true), { date: asOf });
-    if (b.dataset.st === 'csv') exportCsv(`statement-${K.code(p)}-${asOf}.csv`, `Statement of account · ${K.code(p)} ${K.name(p)}`, shown, [{ label: 'Date', csv: (e) => String(e.date).slice(0, 10) }, { label: 'Ref', key: 'ref' }, { label: 'Kind', key: 'kind' },
+    if (b.dataset.st === 'csv') exportCsv(`statement-${K.code(p)}-${asOf}.csv`, `Statement of account · ${K.code(p)} ${K.name(p)}`, shown, [{ label: 'Date', csv: (e) => dayOf(e.date) }, { label: 'Ref', key: 'ref' }, { label: 'Kind', key: 'kind' },
       { label: 'Description', key: 'text' }, { label: 'Debit', key: 'debit' }, { label: 'Credit', key: 'credit' }, { label: 'Balance', key: 'balance' }], { period: `${from ? `${fmtDate(from)} → ` : ''}${fmtDate(asOf)}` });
   });
 }

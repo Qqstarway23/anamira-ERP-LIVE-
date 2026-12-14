@@ -1,12 +1,11 @@
 // Number checks: records that look entered twice, and amounts that do not add up (VAT, totals, payments, the books).
 // Everything here is read-only: it only points at numbers for a person to look at. A check marked "OK" stays quiet
 // until its numbers change (the key holds the ids and amounts it was raised on).
-import { num, round2, fmtDate } from './util.js';
+import { num, round2, fmtDate, dayOf as day } from './util.js';
 import { vatCheckRows, listPrice } from './rules.js';
 import { S, onData } from './store.js';
 
 const near = (a, b) => Math.abs(round2(a) - round2(b)) <= 0.01;
-const day = (v) => String(v || '').slice(0, 10);
 const norm = (s) => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 const amt = (n) => round2(n).toFixed(2);
 
@@ -76,7 +75,7 @@ export function runChecks(d, settings = {}, tb = null) {
     (b) => [b.supplier_id, amt(num(b.amount) + num(b.vat)), b.bill_date].join('|'), 'check',
     (b) => `Same supplier, total ${amt(num(b.amount) + num(b.vat))} and date as`);
   dupes('expenses', d.expenses || [],
-    (e) => [e.category, amt(e.amount), amt(e.vat), e.spent_on, e.vehicle_id || '', e.method, norm(e.description)].join('|'), 'check',
+    (e) => [e.category, amt(e.amount), amt(e.vat), e.spent_on, e.vehicle_id || '', e.method, norm(e.description), e.supplier_id || '', norm(e.invoice_no || ''), norm(e.car_text || '')].join('|'), 'check',
     (e) => `Same kind, amount ${amt(num(e.amount) + num(e.vat))}, day and description as`);
   dupes('vouchers', (d.vouchers || []).filter((v) => v.status !== 'cancelled'),
     (v) => [v.direction, v.party_type, v.supplier_id || v.employee_id || norm(v.party_name), v.purpose, amt(v.amount_base ?? v.amount), v.paid_on, norm(v.cheque_no)].join('|'), 'check',

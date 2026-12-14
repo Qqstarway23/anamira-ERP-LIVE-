@@ -1,6 +1,6 @@
 // Business rules shared by the rental form preview and demo mode.
 // The live database enforces the same rules in private.rentals_before() — the database is the authority.
-import { round2, num } from './util.js';
+import { round2, num, dayOf } from './util.js';
 
 export const RENTAL_FLOW = { booked: ['active', 'cancelled'], active: ['returned'], returned: [], cancelled: [] };
 export const FUEL = ['empty', '1/4', '1/2', '3/4', 'full'];
@@ -74,7 +74,7 @@ export function vatCheckRows(d, companyRate = 5) {
     const v = d.vehicles.find((y) => y.id === x.vehicle_id); const c = d.tariff_cards?.find((y) => y.id === x.tariff_card_id);
     const listed = (src) => src && src.price_includes_vat && [num(src.daily_rate), round2(num(src.weekly_rate) / 7), round2(num(src.monthly_rate) / 30)].includes(num(x.daily_rate));
     const onTop = rate > 0 && !x.price_includes_vat && num(x.daily_rate) > 0 && (listed(v) || listed(c));
-    const row = { source: 'rental', id: x.id, ref: x.ref, doc_date: String(x.start_at).slice(0, 10), party: d.customers.find((y) => y.id === x.customer_id)?.full_name || '',
+    const row = { source: 'rental', id: x.id, ref: x.ref, doc_date: dayOf(x.start_at), party: d.customers.find((y) => y.id === x.customer_id)?.full_name || '',
       status: x.status, treatment: rate === 0 || (num(x.vat) === 0 && num(x.subtotal) > 0) ? 'none' : x.price_includes_vat ? 'inclusive' : 'exclusive',
       vat_rate: rate, net: num(x.subtotal), vat: num(x.vat), total: num(x.total), issue: null, severity: null, message: null, fix_mode: null, new_net: null, new_vat: null, new_total: null };
     if (!near(num(x.vat), want) || !near(num(x.total), num(x.subtotal) + num(x.vat))) Object.assign(row, { issue: 'vat_mismatch', severity: 'error', message: `VAT ${num(x.vat).toFixed(2)} does not match the agreement (should be ${want.toFixed(2)})` });

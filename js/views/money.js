@@ -184,8 +184,19 @@ export function paymentsPage(root) {
 }
 
 export function expensesPage(root) {
-  const v = recordsView('expenses', { rowActions: (e) => actBtn('files', e.id, 'file-text', 'Documents') });
-  v.wire(root, { files: (id) => openFiles('expenses', id, `${t(S.data.expenses.find((e) => e.id === id)?.category)} ${fmtDate(S.data.expenses.find((e) => e.id === id)?.spent_on)}`) });
+  // v3.16: a new expense can register a new supplier in the same form, like a supplier bill
+  const sf = billSupplierForm({ optional: true });
+  const v = recordsView('expenses', {
+    // a car typed by hand: admin and super admin only
+    formFields: (f, row) => { if (!row) sf.reset(); const admin = S.me?.role === 'admin' || S.isSuperAdmin;
+      // the hand-typed car needs the expenses.car_text column (v3.16 SQL, second version); without it the field is left out
+      const hasCol = (S.data.expenses || []).some((e) => 'car_text' in e);
+      return sf.formFields(admin && hasCol ? f : f.filter((x) => x.key !== 'car_text'), row); },
+    beforeSave: async (vals, row) => { const out = await sf.beforeSave(vals, row); if (out.vehicle_id && 'car_text' in out) out.car_text = ''; return out; },
+    rowActions: (e) => actBtn('files', e.id, 'file-text', 'Documents'),
+  });
+  const title = (e) => [e?.invoice_no, t(e?.category), fmtDate(e?.spent_on)].filter(Boolean).join(' · ');
+  v.wire(root, { files: (id) => openFiles('expenses', id, title(S.data.expenses.find((e) => e.id === id))) });
   const draw = () => v.render(root); draw(); return draw;
 }
 
@@ -280,7 +291,8 @@ export function openPendingFines() {
 // A new bill can also register a new supplier in the same form (same fields as Setup → Suppliers → New).
 const NS = 'ns_';
 const supVals = (v) => Object.fromEntries(Object.entries(v).filter(([k]) => k.startsWith(NS)).map(([k, x]) => [k.slice(NS.length), x]));
-export function billSupplierForm() {
+// optional: the supplier may be left empty (expenses), so "Existing supplier" is the default even with no suppliers yet.
+export function billSupplierForm({ optional = false } = {}) {
   let created = null; // after a failed save the same supplier is updated, not created twice
   const canNew = () => S.can('suppliers', 'write');
   return {
@@ -289,7 +301,7 @@ export function billSupplierForm() {
       const isNew = (v) => v.sup_mode === 'new';
       const supFields = RESOURCES.suppliers.fields.filter((f) => ['name', 'category', 'phone', 'email', 'trn'].includes(f.key))
         .map((f) => ({ ...f, key: NS + f.key, label: { name: 'New supplier name', category: 'Supplier type' }[f.key] || f.label, show: (v) => isNew(v) }));
-      const noneYet = !S.data.suppliers.some((s) => s.active !== false);
+      const noneYet = !optional && !S.data.suppliers.some((s) => s.active !== false);
       return fields.flatMap((f) => (f.key !== 'supplier_id' ? [f] : [
         { key: 'sup_mode', label: 'Supplier', type: 'select', req: true, def: noneYet ? 'new' : 'existing',
           options: [['existing', t('Existing supplier')], ['new', t('New supplier')]] },
