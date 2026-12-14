@@ -188,7 +188,10 @@ export function expensesPage(root) {
   const sf = billSupplierForm({ optional: true });
   const v = recordsView('expenses', {
     // a car typed by hand: admin and super admin only
-    formFields: (f, row) => { if (!row) sf.reset(); const admin = S.me?.role === 'admin' || S.isSuperAdmin; return sf.formFields(admin ? f : f.filter((x) => x.key !== 'car_text'), row); },
+    formFields: (f, row) => { if (!row) sf.reset(); const admin = S.me?.role === 'admin' || S.isSuperAdmin;
+      // the hand-typed car needs the expenses.car_text column (v3.16 SQL, second version); without it the field is left out
+      const hasCol = (S.data.expenses || []).some((e) => 'car_text' in e);
+      return sf.formFields(admin && hasCol ? f : f.filter((x) => x.key !== 'car_text'), row); },
     beforeSave: async (vals, row) => { const out = await sf.beforeSave(vals, row); if (out.vehicle_id && 'car_text' in out) out.car_text = ''; return out; },
     rowActions: (e) => actBtn('files', e.id, 'file-text', 'Documents'),
   });
