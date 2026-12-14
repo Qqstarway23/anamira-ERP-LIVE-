@@ -1,12 +1,11 @@
 // Number checks: records that look entered twice, and amounts that do not add up (VAT, totals, payments, the books).
 // Everything here is read-only: it only points at numbers for a person to look at. A check marked "OK" stays quiet
 // until its numbers change (the key holds the ids and amounts it was raised on).
-import { num, round2, fmtDate } from './util.js';
+import { num, round2, fmtDate, dayOf as day } from './util.js';
 import { vatCheckRows, listPrice } from './rules.js';
 import { S, onData } from './store.js';
 
 const near = (a, b) => Math.abs(round2(a) - round2(b)) <= 0.01;
-const day = (v) => String(v || '').slice(0, 10);
 const norm = (s) => String(s ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
 const amt = (n) => round2(n).toFixed(2);
 

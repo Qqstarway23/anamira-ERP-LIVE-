@@ -1,5 +1,5 @@
 // Team (user access), company settings and the activity log.
-import { html, icon, fmtDateTime, $ } from '../util.js';
+import { html, icon, fmtDateTime, dayOf, $ } from '../util.js';
 import { t } from '../i18n.js';
 import { table, badge, wireActions, formModal, toast, field, readForm, confirmBox } from '../ui.js';
 import { S, loadAll } from '../store.js';
@@ -222,7 +222,7 @@ export function mountActivity(root) {
   const pick = () => {
     const q = st.q.trim().toLowerCase();
     return rows.filter((r) => (!st.who || (r.actor || 'system') === st.who) && (!st.area || r.entity === st.area) && (!st.act || r.action === st.act)
-      && (!st.from || r.at.slice(0, 10) >= st.from) && (!st.to || r.at.slice(0, 10) <= st.to)
+      && (!st.from || dayOf(r.at) >= st.from) && (!st.to || dayOf(r.at) <= st.to)
       && (!q || [r.actor_name, r.actor_email, r.summary, r.entity, LABELS[r.entity], r.entity_id, changeText(r)].some((x) => String(x || '').toLowerCase().includes(q))));
   };
   const detail = (r) => {

@@ -1,8 +1,7 @@
 // Statements of account and age analysis for customers (receivable), suppliers (payable) and employees.
 // Pure functions over the loaded data, so the same numbers appear on screens, statements and reports.
-import { num, round2, payBase, vchBase } from './util.js';
+import { num, round2, payBase, vchBase, dayOf as day } from './util.js';
 
-const day = (d) => (d ? String(d).slice(0, 10) : '');
 const upTo = (asOf) => (e) => !asOf || day(e.date) <= asOf;
 
 // sign 1: balance = debits - credits (customer, employee); sign -1: credits - debits (supplier: amount payable).
