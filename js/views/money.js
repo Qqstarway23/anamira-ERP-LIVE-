@@ -187,8 +187,9 @@ export function expensesPage(root) {
   // v3.16: a new expense can register a new supplier in the same form, like a supplier bill
   const sf = billSupplierForm({ optional: true });
   const v = recordsView('expenses', {
-    formFields: (f, row) => { if (!row) sf.reset(); return sf.formFields(f, row); },
-    beforeSave: sf.beforeSave,
+    // a car typed by hand: admin and super admin only
+    formFields: (f, row) => { if (!row) sf.reset(); const admin = S.me?.role === 'admin' || S.isSuperAdmin; return sf.formFields(admin ? f : f.filter((x) => x.key !== 'car_text'), row); },
+    beforeSave: async (vals, row) => { const out = await sf.beforeSave(vals, row); if (out.vehicle_id && 'car_text' in out) out.car_text = ''; return out; },
     rowActions: (e) => actBtn('files', e.id, 'file-text', 'Documents'),
   });
   const title = (e) => [e?.invoice_no, t(e?.category), fmtDate(e?.spent_on)].filter(Boolean).join(' · ');

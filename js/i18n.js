@@ -146,6 +146,7 @@ Object.assign(AR, { 'Main Account': 'الحساب الرئيسي', 'Invoice no.'
   'A copy of': 'نسخة من', 'Check the date and amounts, then save it as a new entry.': 'راجع التاريخ والمبالغ ثم احفظه كقيد جديد.',
   'Edited version of': 'نسخة معدّلة من', 'Replaced by the edited entry': 'استُبدل بالقيد المعدّل',
   'As an admin you can edit a posted manual entry: it is reversed and the changed entry is posted with a new number.': 'بصفتك مديرًا يمكنك تعديل قيد يدوي مُرحّل: يُعكس ويُرحّل القيد المعدّل برقم جديد.',
+  'Car not in the list (typed by hand)': 'سيارة غير موجودة في القائمة (تُكتب يدويًا)', 'typed by hand': 'مكتوبة يدويًا',
   'Statement of account': 'كشف الحساب', 'Grand total': 'الإجمالي العام', 'Opening': 'الرصيد الافتتاحي', 'Closing': 'الرصيد الختامي',
   'Balances are debits minus credits: a minus sign is a credit balance (income, money owed to others). Click an account to open its ledger.': 'الأرصدة = المدين ناقص الدائن: الإشارة السالبة رصيد دائن (إيرادات، مبالغ مستحقة للغير). اضغط على الحساب لفتح دفتره.' });
 

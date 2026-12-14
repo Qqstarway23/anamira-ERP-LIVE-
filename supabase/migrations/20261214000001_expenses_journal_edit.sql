@@ -7,7 +7,8 @@
 --     entries keep their lines, numbers and dates.
 --   * Journal numbers (JV-…) keep counting from where they are.
 --
--- 1. Expenses: supplier_id (optional) and invoice_no (the supplier's invoice number). The app no longer asks for a
+-- 1. Expenses: supplier_id (optional), invoice_no (the supplier's invoice number) and car_text (a car that is not in
+--    the fleet list, typed by hand by an admin or the super admin; it is only text, so it posts no car to the ledger). The app no longer asks for a
 --    category: the expense account is picked instead, and the category is filled in from the account
 --    (the posting account "Expenses · fuel" → fuel, …; any other account → other), only when a new expense is saved
 --    or its account is changed. The account picked is what the entry posts to, as before.
@@ -22,10 +23,14 @@
 -- ───────────────────────── 1. expenses ─────────────────────────
 alter table public.expenses
   add column if not exists supplier_id uuid references public.suppliers(id) on delete restrict,
-  add column if not exists invoice_no  text not null default '';
+  add column if not exists invoice_no  text not null default '',
+  add column if not exists car_text    text not null default '';
 do $$ begin
   if not exists (select 1 from pg_constraint where conname = 'expenses_invoice_no_len') then
     alter table public.expenses add constraint expenses_invoice_no_len check (length(invoice_no) <= 60);
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'expenses_car_text_len') then
+    alter table public.expenses add constraint expenses_car_text_len check (length(car_text) <= 80);
   end if;
 end $$;
 create index if not exists expenses_supplier_idx on public.expenses (supplier_id) where supplier_id is not null;
@@ -49,10 +54,18 @@ end $$;
 drop trigger if exists expenses_category on public.expenses;
 create trigger expenses_category before insert or update on public.expenses for each row execute function private.expenses_category();
 
+-- A car that is not in the fleet list can be typed by hand (car_text), by an admin or the super admin only
+-- (or in the SQL Editor). Picking a car from the list clears it.
 create or replace function private.expenses_supplier_chk() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
   new.invoice_no := trim(coalesce(new.invoice_no, ''));
+  new.car_text := trim(coalesce(new.car_text, ''));
+  if new.vehicle_id is not null then new.car_text := ''; end if;
+  if new.car_text <> '' and (tg_op = 'INSERT' or new.car_text is distinct from old.car_text)
+     and auth.uid() is not null and not (private.has_role('admin') or private.is_super_admin()) then
+    raise exception 'Only an admin or the super admin can type in a car by hand. Pick the car from the list.';
+  end if;
   return new;
 end $$;
 drop trigger if exists expenses_supplier_chk on public.expenses;
@@ -75,7 +88,7 @@ begin
       private.jl(private.gl_cash_acct(e.cash_account_id, e.method), 0, e.amount + e.vat, e.method, br, e.vehicle_id));
   end if;
   perform private.gl_sync('expense', p_id::text, e.spent_on, 'EXP ' || coalesce(e.category, ''),
-    left('Expense · ' || concat_ws(' · ', s, nullif(e.invoice_no, ''), nullif(e.description, '')), 300), ln);
+    left('Expense · ' || concat_ws(' · ', s, nullif(e.invoice_no, ''), nullif(e.car_text, ''), nullif(e.description, '')), 300), ln);
 end $$;
 
 -- ───────────────────────── 2. edit a posted journal entry ─────────────────────────

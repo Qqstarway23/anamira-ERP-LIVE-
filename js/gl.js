@@ -234,7 +234,7 @@ export function createGL(db, ctx) {
           jl(cashAcct(e.cash_account_id, e.method), 0, total(e), e.method, d)];
       }
       const sup = e?.supplier_id ? find('suppliers', e.supplier_id)?.name : '';
-      sync('expense', id, e?.spent_on, `EXP ${e?.category || ''}`, `Expense · ${[sup, e?.invoice_no, e?.description].filter(Boolean).join(' · ')}`.slice(0, 300), ln);
+      sync('expense', id, e?.spent_on, `EXP ${e?.category || ''}`, `Expense · ${[sup, e?.invoice_no, e?.car_text, e?.description].filter(Boolean).join(' · ')}`.slice(0, 300), ln);
     },
     vouchers(id) {
       const v = find('vouchers', id); let ln = [];
@@ -372,6 +372,9 @@ export function createGL(db, ctx) {
         next.category = m ? m.key.slice(4) : 'other';
       }
       next.invoice_no = String(next.invoice_no ?? '').trim();
+      next.car_text = next.vehicle_id ? '' : String(next.car_text ?? '').trim();
+      if (next.car_text.length > 80) err('The car typed by hand can have at most 80 characters');
+      if (next.car_text && next.car_text !== (prev?.car_text || '') && !ctx.hasRole('admin')) err('Only an admin or the super admin can type in a car by hand. Pick the car from the list.');
       if (next.invoice_no.length > 60) err('The invoice number can have at most 60 characters');
       if (next.cash_account_id && !['cash', 'bank'].includes(acc(next.cash_account_id)?.subtype)) err('The paid-from account must be a cash or bank account');
     }

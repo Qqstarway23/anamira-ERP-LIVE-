@@ -196,7 +196,7 @@ export function field(f, value, ctx = {}) {
     default: {
       // f.list: suggestions (array, or function of the form data) shown as a datalist; the field stays free text.
       const list = typeof f.list === 'function' ? f.list(ctx.data || {}, ctx.row || {}) : f.list;
-      input = html`<input type="${f.type || 'text'}" id="${id}" name="${f.key}" value="${v}" maxlength="${f.max ?? 200}"${req} ${f.pattern ? raw(`pattern="${esc(f.pattern)}"`) : ''} ${list ? raw(`list="dl-${esc(f.key)}"`) : ''} autocomplete="off">${list ? html`<datalist id="dl-${f.key}">${[...new Set(list)].map((o) => html`<option value="${o}"></option>`)}</datalist>` : ''}`;
+      input = html`<input type="${f.type || 'text'}" id="${id}" name="${f.key}" value="${v}" maxlength="${f.max ?? 200}"${req} ${f.pattern ? raw(`pattern="${esc(f.pattern)}"`) : ''} ${list ? raw(`list="dl-${esc(f.key)}"`) : ''}${f.placeholder ? raw(` placeholder="${esc(t(typeof f.placeholder === 'function' ? f.placeholder(ctx.row || {}) : f.placeholder))}"`) : ''} autocomplete="off">${list ? html`<datalist id="dl-${f.key}">${[...new Set(list)].map((o) => html`<option value="${o}"></option>`)}</datalist>` : ''}`;
     }
   }
   return html`<div class="fld ${f.span ? 'span' : ''}" ${f.show ? raw(`data-show-for="${esc(f.key)}"`) : ''}>${label}${input}${f.help ? html`<small class="muted">${t(f.help)}</small>` : ''}</div>`;

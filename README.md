@@ -41,13 +41,14 @@ Most car prices are quoted with VAT inside: a Hyundai Sonata at AED 170 a day is
 ## Expenses, journal edit, statement of account (v3.16)
 
 * **Expenses → New:** *Supplier* (an existing one, or **New supplier** typed in the same form, like supplier bills), *Invoice no.*, and *Expense account* instead of *Category*. The category is filled in from the account (5200 Fuel → fuel, …; any other account → other), so the filters and reports keep working. Every picker can be typed in (type part of the name, plate, make or code and pick from the list), and the date is typed and shown as **DD-MM-YYYY** (or picked with the calendar button).
+* **Car not in the list (typed by hand):** an admin or the super admin can type a car that is not in the fleet (for example a borrowed car). It is text only (no car in the ledger); picking a car from the list clears it. Others pick from the list.
 * Expenses saved before v3.16 keep their category and post exactly as before; when one is edited the account may stay empty (it then posts to its category's account). The expense and VAT lines of an expense with a supplier carry the supplier, so *General ledger → supplier* lists them (the money was paid, so the supplier's payable balance does not change).
 * **Accounting → Journal entries → Edit** (admin and super admin): a posted manual entry is reversed (reason *Edited: …*) and the changed entry is posted with a new number, linked to the old one with the reason. Debits still equal credits and both stay in the ledger and the activity log. Entries made from documents still follow their document.
 * **Duplicate** on any journal entry opens a new entry with the same lines (date today), to check and save.
 * **Chart of accounts:** *Type* is now called **Main Account**.
 * **Financial statements → Statement of account:** every account with entries in the period, grouped under its main account, with opening, debits, credits and closing, a total per main account and a grand total. Pick one main account to see only the accounts under it.
 * SQL: `supabase/migrations/20261214000001_expenses_journal_edit.sql` (safe to run more than once; it changes no existing row). Tests: `supabase/tests/18_expenses_journal_edit.sql`.
-* `supabase/checks/expenses-before-after-check.sql` (read-only): run it before and after the SQL; the fingerprints of the expenses, journal entries and lines, the balances and Saed's entries must be the same.
+* `supabase/checks/expenses-before-after-check.sql` (read-only): run it before and after the SQL; the fingerprints of the expenses, journal entries and lines, the balances and Saed's entries (all of them, including today's) and Saed's activity-log changes must be the same. Run the two checks back to back.
 
 ## Fines at Take payment (v3.14)
 

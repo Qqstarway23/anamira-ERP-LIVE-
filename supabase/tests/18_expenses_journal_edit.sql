@@ -97,6 +97,36 @@ end $$;
 reset role;
 do $$ begin if pg_temp.tb() <> 0 then raise exception 'FAIL books unbalanced after expenses'; end if; end $$;
 
+-- 2b. a car typed by hand: admin and super admin only; picking a car from the list clears it
+do $$ declare e text; begin
+  foreach e in array array['manager@x.test','acct@x.test'] loop
+    perform pg_temp.as_user(e); set local role authenticated;
+    begin insert into public.expenses (spent_on, description, amount, car_text) values (current_date, 'x', 1, 'Nissan Patrol A 123'); raise exception 'FAIL % types a car', e;
+    exception when raise_exception then if sqlerrm not like 'Only an admin or the super admin can type in a car%' then raise; end if; end;
+    -- other changes to an expense with a typed car stay allowed
+    reset role;
+  end loop;
+end $$;
+select pg_temp.as_user('admin2@x.test'); set role authenticated;
+do $$ declare e uuid; begin
+  insert into public.expenses (spent_on, description, amount, car_text, account_id) values (current_date, 'Tyre for borrowed car', 300, '  Nissan Patrol A 123 ', pg_temp.map('exp_other')) returning id into e;
+  insert into t_ids values ('ecar', e);
+  if (select car_text from public.expenses where id = e) <> 'Nissan Patrol A 123' then raise exception 'FAIL car text'; end if;
+  if exists (select 1 from public.journal_lines where journal_id = pg_temp.live('expense', e) and vehicle_id is not null) then raise exception 'FAIL typed car posted a vehicle'; end if;
+  if (select description from public.journals where id = pg_temp.live('expense', e)) not like '%Nissan Patrol A 123%' then raise exception 'FAIL typed car in description'; end if;
+  begin update public.expenses set car_text = repeat('x', 81) where id = e; raise exception 'FAIL long car text';
+  exception when check_violation then null; end;
+end $$;
+reset role;
+select pg_temp.as_user('manager@x.test'); set role authenticated;
+do $$ declare e uuid := (select id from t_ids where k='ecar'); begin
+  update public.expenses set description = 'Tyre (borrowed car)' where id = e;   -- allowed: car text not changed
+  if (select car_text from public.expenses where id = e) <> 'Nissan Patrol A 123' then raise exception 'FAIL car text lost'; end if;
+  update public.expenses set vehicle_id = (select id from public.vehicles limit 1) where id = e;
+  if (select car_text from public.expenses where id = e) <> '' then raise exception 'FAIL car from list keeps typed car'; end if;
+end $$;
+reset role;
+
 -- 3. edit a posted manual journal entry: admin and super admin only
 select pg_temp.as_user('acct@x.test'); set role authenticated;
 do $$ declare r jsonb; begin

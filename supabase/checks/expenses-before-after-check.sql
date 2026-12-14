@@ -2,9 +2,11 @@
 -- Run it in the Supabase SQL Editor BEFORE running the v3.16 SQL, keep the result (Export → CSV, or a screenshot),
 -- then run it again AFTER. Every row of the "Fingerprint" and "Saed" sections must show the same value both times:
 -- same counts, same totals, same last numbers, same codes in the "value" column. The "Expense check" rows must be OK.
--- It looks at everything entered up to the end of 14 Dec 2026 (Dubai time), so work done later does not change it.
--- Run the two checks close together: an old document that someone changes in between would change its fingerprint.
-with cutoff as (select timestamptz '2026-12-15 00:00:00+04' as at),
+-- Updated 14 Dec 2026 evening: it covers EVERYTHING in the database when it runs, including what Saed added or changed
+-- today, and section 5 lists Saed's changes from the activity log (today and the last 30 days).
+-- Run the two checks right before and right after the update, with nobody entering anything in between:
+-- a new or changed document in between would (correctly) change the fingerprint. Row 0 "Checked at" changes every run.
+with cutoff as (select timestamptz 'infinity' as at),
 saed as (select p.id, p.full_name, p.email, p.role from public.profiles p
           where lower(p.full_name) like any (array['%saed%','%saeed%','%saeid%','%sayed%','%saied%'])
              or lower(p.email)     like any (array['%saed%','%saeed%','%saeid%','%sayed%','%saied%'])),
@@ -19,11 +21,14 @@ exp_live as (select e.id, e.amount, e.vat, x.acct, j.id as jid, j.ref,
                     (select sum(l.credit) from public.journal_lines l where l.journal_id = j.id) as cr_total
                from old_e e join exp_acct x on x.id = e.id
                left join public.journals j on j.source_type = 'expense' and j.source_id = e.id::text and j.status = 'posted' and j.reversal_of is null),
+saed_log as (select a.* from public.activity_log a where a.actor in (select id from saed) and a.at >= now() - interval '30 days'),
 out_rows as (
+  select 0 as "#", 'Checked at' as section, '(changes every run)' as item, to_char(now() at time zone 'Asia/Dubai', 'DD-MM-YYYY HH24:MI:SS') || ' Dubai' as value, '' as detail
+  union all
   -- 1. Fingerprint of the books (must be the same before and after)
-  select 1 as "#", 'Fingerprint' as section, 'Expenses' as item,
-         count(*)::text || ' expenses · amount ' || coalesce(sum(amount), 0) || ' · VAT ' || coalesce(sum(vat), 0) as value,
-         md5(coalesce(string_agg(concat_ws('|', id, spent_on, category, amount, vat, method, vehicle_id, account_id, cash_account_id, description), ',' order by id), '')) as detail
+  select 1, 'Fingerprint', 'Expenses',
+         count(*)::text || ' expenses · amount ' || coalesce(sum(amount), 0) || ' · VAT ' || coalesce(sum(vat), 0),
+         md5(coalesce(string_agg(concat_ws('|', id, spent_on, category, amount, vat, method, vehicle_id, account_id, cash_account_id, description), ',' order by id), ''))
     from old_e
   union all
   select 1, 'Fingerprint', 'Expenses by category',
@@ -84,5 +89,14 @@ out_rows as (
          left(e.description, 80)
     from old_e e join exp_live x on x.id = e.id left join public.accounts a on a.id = x.acct
    where e.created_by in (select id from saed)
+  -- 5. Saed's changes in the activity log: what he added, changed or deleted today and in the last 30 days, per list
+  union all
+  select 5, 'Saed activity', entity || ' · ' || action,
+         count(*) filter (where (at at time zone 'Asia/Dubai')::date = (now() at time zone 'Asia/Dubai')::date)::text || ' today · '
+           || count(*)::text || ' in 30 days · last ' || to_char(max(at) at time zone 'Asia/Dubai', 'DD-MM-YYYY HH24:MI'),
+         md5(string_agg(id::text, ',' order by id))
+    from saed_log group by entity, action
+  union all
+  select 5, 'Saed activity', 'Total changes in the log', count(*)::text, coalesce(max(id)::text, '') from saed_log
 )
 select * from out_rows order by "#", section, item, value, detail;

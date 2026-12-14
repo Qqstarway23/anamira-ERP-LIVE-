@@ -280,7 +280,7 @@ export const RESOURCES = {
     // the category from it (20261214000001_expenses_journal_edit.sql). Every picker can be typed in, dates are DD-MM-YYYY.
     title: 'Expenses', icon: 'receipt', singular: 'expense', formOpts: { search: true, dmy: true },
     search: ['description', 'category', 'invoice_no', (r, x) => nameOf(x.data.suppliers, r.supplier_id), (r, x) => acctLabel(x.data.accounts?.find((a) => a.id === r.account_id)),
-      (r, x) => (r.vehicle_id ? carLabel(x.vehicles[r.vehicle_id]) : '')],
+      (r, x) => (r.vehicle_id ? carLabel(x.vehicles[r.vehicle_id]) : r.car_text || '')],
     filters: { key: 'category', values: ['fuel', 'salary', 'rent', 'utilities', 'insurance', 'registration', 'marketing', 'office', 'other'] },
     fields: [
       { key: 'spent_on', label: 'Date', type: 'date', req: true, def: () => new Date().toISOString() },
@@ -291,6 +291,8 @@ export const RESOURCES = {
       ...docVatFields(() => (companyInclusive() ? 'inclusive' : 'exclusive'), 0.01),
       { key: 'method', label: 'Method', type: 'select', req: true, def: 'cash', options: PAYMENT_METHODS },
       { key: 'vehicle_id', label: 'Car', type: 'ref', ref: 'vehicles', refLabel: carLabel, help: 'Type the plate, make or model to find the car.' },
+      // v3.16: admin and super admin only (expensesPage drops it for others; the database checks it too)
+      { key: 'car_text', label: 'Car not in the list (typed by hand)', max: 80, show: (v) => !v.vehicle_id, placeholder: 'e.g. Nissan Patrol · Dubai A 12345' },
       cashField('Paid from'),
     ],
     // An expense saved before v3.16 may have no account: it keeps posting to the account of its category until one is picked.
@@ -306,7 +308,8 @@ export const RESOURCES = {
         csv: (r, x) => nameOf(x.data.suppliers, r.supplier_id) },
       { label: 'Invoice no.', csvOnly: true, csv: (r) => r.invoice_no },
       { label: 'Category', csvOnly: true, csv: (r) => r.category },
-      { label: 'Car', cell: (r, x) => (r.vehicle_id ? plateTag(x.vehicles[r.vehicle_id]) : '—'), csv: (r, x) => plate(x.vehicles[r.vehicle_id]) },
+      { label: 'Car', cell: (r, x) => (r.vehicle_id ? plateTag(x.vehicles[r.vehicle_id]) : r.car_text ? html`${r.car_text}<small class="muted block">${t('typed by hand')}</small>` : '—'),
+        csv: (r, x) => (r.vehicle_id ? plate(x.vehicles[r.vehicle_id]) : r.car_text || '') },
       { label: 'Method', cell: (r) => t(r.method), key: 'method' },
       { label: 'Amount', cell: docTotal, cls: 'num', csv: (r) => +r.amount + +r.vat },
     ],
