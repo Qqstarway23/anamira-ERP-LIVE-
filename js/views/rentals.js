@@ -779,6 +779,77 @@ function correctReturn(r) {
   form.addEventListener('input', refresh); form.addEventListener('change', refresh); refresh();
 }
 
+// v3.23: Edit on a returned agreement (super admin). Re-price it (days, daily rate, extras, discount) and end the
+// earlier settlement by revoking the payments picked, in one step (public.super_reprice_rental): the revoked payments
+// stay struck through, their entries and the old income entry are reversed, the new income entry is posted.
+// Then "Settle up" takes the payment at the new price as usual.
+const canReprice = (r) => S.isSuperAdmin && r.status === 'returned';
+const SETTLE_KINDS = ['payment', 'refund', 'deposit_return'];
+// A payment "taken from the deposit" and its deposit return are one step of Return & settle: they go together.
+const partnerOf = (p, list) => list.find((q) => q.id !== p.id && q.paid_at === p.paid_at && near(q.amount_base ?? q.amount, p.amount_base ?? p.amount)
+  && ((p.kind === 'payment' && q.kind === 'deposit_return') || (p.kind === 'deposit_return' && q.kind === 'payment'))
+  && [p.note, q.note].some((n) => /deposit|balance/i.test(n || '')));
+function repriceRental(r) {
+  const pays = S.data.payments.filter((p) => p.rental_id === r.id && p.status !== 'cancelled').sort((a, b) => new Date(a.paid_at) - new Date(b.paid_at));
+  const settle = pays.filter((p) => SETTLE_KINDS.includes(p.kind));
+  const kept = pays.filter((p) => !SETTLE_KINDS.includes(p.kind));
+  const allocated = new Set(S.data.allocations?.filter((a) => a.payment_id).map((a) => a.payment_id) || []);
+  // Ticked at first: what was paid or given back at or after the return (the settlement).
+  const afterReturn = (p) => r.returned_at && new Date(p.paid_at) >= new Date(new Date(r.returned_at).getTime() - 60000);
+  const bal = balanceOf(r);
+  const fields = [
+    { key: 'days_charged', label: 'Days charged', type: 'int', min: 1, max: 3650, help: 'Leave empty to count the days from the dates.' },
+    { key: 'daily_rate', label: 'Daily rate', type: 'money', req: true },
+    { key: 'extras', label: 'Extras', type: 'money', help: 'Fuel, damage, cleaning…' }, { key: 'discount', label: 'Discount', type: 'money' },
+    reasonField,
+  ];
+  const w = formModal({
+    title: html`${icon('pencil')} ${t('Edit price')} · ${r.ref}`, wide: false, submitText: t('Save new price'),
+    fields, row: { days_charged: r.days_charged ?? '', daily_rate: r.daily_rate, extras: r.extras, discount: r.discount, reason: '' },
+    extra: html`<div class="revoke-box">
+        <h3 class="sub">${icon('ban')} ${t('End the earlier settlement')}</h3>
+        ${settle.length ? html`<p class="muted small">${t('Tick the payments to revoke. They stay on the agreement struck through with the reason, stop counting, and their journal entries are reversed. A revoked deposit return means the deposit is held again.')}</p>
+        <div class="checklist one" data-revoke>${settle.map((p) => html`<label class="check-row"><input type="checkbox" data-rv="${p.id}" ${afterReturn(p) && !allocated.has(p.id) ? 'checked' : ''} ${allocated.has(p.id) ? 'disabled' : ''}>
+          <span class="mono">${p.ref}</span> · ${fmtDateTime(p.paid_at)} · ${t(p.kind).replace(/_/g, ' ')} · ${t(p.method)} · <b>${money(p.amount_base ?? p.amount)}</b>${p.note ? html` <small class="muted">${p.note}</small>` : ''}${allocated.has(p.id) ? html` <small class="muted">(${t('allocated to invoices')})</small>` : ''}</label>`)}</div>`
+          : html`<p class="muted small">${t('No payments to revoke on this agreement.')}</p>`}
+        ${kept.length ? html`<p class="muted small">${icon('lock')} ${t('Kept')}: ${kept.map((p) => `${p.ref} ${t(p.kind).replace(/_/g, ' ')} ${money(p.amount_base ?? p.amount)}`).join(' · ')}</p>` : ''}
+      </div>
+      <div class="quote" data-quote></div>
+      <p class="muted small">${icon('info')} ${t('Super admin only.')} ${t('The return time, the car and the customer do not change. The income entry is reversed and posted again with the new total. Then use Settle up to take the payment at the new price.')}</p>`,
+    onSubmit: async (v) => {
+      const ids = [...w.querySelectorAll('[data-rv]:checked')].map((x) => x.dataset.rv);
+      const out = await S.backend.rpc('super_reprice_rental', { p_id: r.id, p_days: v.days_charged ?? null, p_daily_rate: v.daily_rate,
+        p_extras: v.extras ?? 0, p_discount: v.discount ?? 0, p_revoke: ids, p_reason: v.reason });
+      toast(`${out.ref}: ${money(out.total)}${out.revoked?.length ? ` · ${out.revoked.length} ${t('payment(s) revoked')}` : ''} · ${t('Balance')} ${money(out.balance)}`);
+      await reload('payments', 'rentals'); reopen(r);
+    },
+  });
+  const form = $('form', w);
+  const refresh = () => {
+    const v = readForm(form, fields);
+    const p = priceRental({ ...r, ...v, days_charged: v.days_charged || null }, { priorKm: priorKm(r.id), withKm: true });
+    const picked = settle.filter((x) => w.querySelector(`[data-rv="${x.id}"]`)?.checked);
+    const amt = (x) => num(x.amount_base ?? x.amount);
+    const paid = round2(num(bal.paid) - picked.reduce((a, x) => a + (x.kind === 'payment' ? amt(x) : x.kind === 'refund' ? -amt(x) : 0), 0));
+    const held = round2(num(bal.deposit_held) + picked.reduce((a, x) => a + (x.kind === 'deposit_return' ? amt(x) : 0), 0));
+    const due = round2(p.total + num(bal.invoiced) - paid);
+    $('[data-quote]', w).innerHTML = html`<div><span>${t('Days')}</span><b>${p.days}</b></div>
+      ${p.extra_km_charge ? html`<div><span>${t('Extra km')}</span><b>${money(p.extra_km_charge)}</b></div>` : ''}
+      <div class="big"><span>${t('New total')}</span><b>${money(p.total)}</b></div>
+      <div class="wide"><span>${t('Was')}</span><b>${r.days} ${t('Days')} · ${money(r.total)}</b></div>
+      ${num(bal.invoiced) ? html`<div><span>${t('Invoiced')}</span><b>${money(bal.invoiced)}</b></div>` : ''}
+      <div><span>${t('Paid after this')}</span><b>${money(paid)}</b></div>
+      <div><span>${t('Deposit held after this')}</span><b>${money(held)}</b></div>
+      <div class="big"><span>${t('Balance')}</span><b class="${due > 0.009 ? 'neg' : 'pos'}">${money(due)}</b></div>`.toString();
+  };
+  w.addEventListener('change', (e) => {
+    const box = e.target.closest('[data-rv]');
+    if (box) { const p = settle.find((x) => x.id === box.dataset.rv); const q = p && partnerOf(p, settle); const qb = q && w.querySelector(`[data-rv="${q.id}"]`); if (qb && !qb.disabled) qb.checked = box.checked; }
+    refresh();
+  });
+  form.addEventListener('input', refresh); refresh();
+}
+
 function actionButtons(r, big = false) {
   const can = S.can('rentals', 'write'); const pay = S.can('payments', 'write');
   const B = (act, ic, label, cls = 'ghost') => (big ? html`<button class="btn ${cls}" data-act="${act}" data-id="${r.id}">${icon(ic)} ${t(label)}</button>` : actBtn(act, r.id, ic, label));
@@ -795,7 +866,8 @@ function actionButtons(r, big = false) {
     ${big && S.can('inspections', 'write') && ['booked', 'active'].includes(r.status) ? html`<a class="btn ghost" href="#/checkcard?car=${r.vehicle_id}">${icon('clipboard-check')} ${t(r.status === 'booked' ? 'Check-out' : 'Check-in')}</a>` : ''}
     ${can && r.status === 'booked' ? B('cancel', 'ban', 'Cancel booking', 'danger') : ''}
     ${!big && canClearFlags() && flagsFor('rentals').has(r.id) ? B('flagok', 'check', 'Done, mark OK') : ''}
-    ${!big ? B('open', 'eye', 'Open') : ''}`;
+    ${!big ? B('open', 'eye', 'Open') : ''}
+    ${canReprice(r) ? B('reprice', 'pencil', big ? 'Edit price (super admin)' : 'Edit') : ''}`;
 }
 
 // ── Printable contract ───────────────────────────────────────────────────────
@@ -840,6 +912,7 @@ function wire(root, inModal = false) {
     new: () => rentalForm(null),
     open: (id) => detail(find(id)),
     edit: (id) => { after(); rentalForm(find(id)); },
+    reprice: (id) => { after(); repriceRental(find(id)); },
     handover: (id) => { after(); handOver(find(id)); },
     return: (id) => { after(); returnCar(find(id)); },
     pay: (id) => { after(); takePayment(find(id)); },

@@ -29,6 +29,14 @@ Press **Try the demo** on the login page to look around with sample data. The de
 
 English and Arabic (RTL), light and dark themes, and it works on phones.
 
+## Edit price of a returned agreement (v3.23)
+
+* **Rentals → Returned – unpaid** (and any returned agreement): the super admin has an **Edit** button after *Settle up*, *Print* and *Open* (in the agreement: **Edit price (super admin)**).
+* It changes the price: days charged (empty = from the dates), daily rate, extras and discount. The return time, car and customer stay.
+* **End the earlier settlement:** tick the payments to revoke (payments, refunds, deposit returns; the ones made at or after the return are ticked first, and a "taken from the deposit" payment and its deposit return go together). They stay struck through with the reason, stop counting, and their journal entries are reversed; a revoked deposit return means the deposit is held again. The deposit itself and payments allocated to invoices cannot be revoked here.
+* One step, all or nothing (`public.super_reprice_rental`): the income entry is reversed and posted again with the new total, the agreement history keeps old and new figures and the revoked payment numbers. Then **Settle up** takes the payment at the new price.
+* SQL: `migrations/20261215000005_reprice_returned.sql`. Test: `tests/23_reprice_returned.sql`.
+
 ## Needs a look: Done, mark OK (v3.22)
 
 * **Rentals → Needs a look:** an admin or the super admin can clear the glowing red reminder on an agreement once they have checked it. Each flagged row has a **Done, mark OK** button (✓), the agreement's own red box has the same button, and **Done, mark all OK** clears every agreement in the list at once (after a confirm).
