@@ -36,12 +36,59 @@ RESOURCES.journals = {
     { label: 'Date', cell: (r) => fmtDate(r.entry_date), key: 'entry_date' },
     { label: 'Description', cell: (r) => html`${r.description}<small class="muted block">${t(SOURCE[r.source_type])}${r.source_ref ? ` · ${r.source_ref}` : ''}</small>`, key: 'description' },
     { label: 'Amount', cell: (r) => html`<b>${money(r.total)}</b>`, cls: 'num', key: 'total' },
-    { label: 'Status', cell: (r) => html`${badge(r.status)}${r.reversal_of ? html`<small class="muted block">${t('Reversal')}</small>` : ''}`, key: 'status' },
+    { label: 'Status', cell: (r) => html`${r.deleted_at ? badge('cancelled', t('Deleted')) : badge(r.status)}${r.reversal_of ? html`<small class="muted block">${t('Reversal')}</small>` : ''}`, key: 'status',
+      csv: (r) => (r.deleted_at ? 'deleted' : r.status) },
   ],
 };
 
 // v3.16: a posted manual entry (not a reversal) can be edited by an admin or the super admin (public.edit_journal).
-const canEditPosted = (j) => j.source_type === 'manual' && j.status === 'posted' && !j.reversal_of && (S.me?.role === 'admin' || S.isSuperAdmin);
+const isAdmin = () => S.me?.role === 'admin' || S.isSuperAdmin;
+const canEditPosted = (j) => j.source_type === 'manual' && j.status === 'posted' && !j.reversal_of && !j.deleted_at && isAdmin();
+// v3.20: Edit and Delete on every journal entry.
+//  · manual draft: edit, delete · waiting for approval: back to draft then edit (public.journal_to_draft), delete
+//  · posted manual: edit (v3.16), delete by an admin or the super admin (public.delete_posted_journal: reversed on its own
+//    date, both marked deleted and hidden from the list) · already reversed manual: delete (only hides it)
+//  · made by the system from a document: Edit and Delete open that document, because its entry follows it
+const mine = (j) => [j.created_by, j.submitted_by].includes(S.me?.id);
+const canEditDraft = (j) => j.source_type === 'manual' && j.status === 'draft' && S.can('journals', 'write');
+const canEditPending = (j) => j.source_type === 'manual' && j.status === 'pending' && (['admin', 'accountant'].includes(S.me?.role) || (S.me?.role === 'manager' && mine(j)));
+const canDelDraft = (j) => j.source_type === 'manual' && ['draft', 'pending'].includes(j.status)
+  && (['admin', 'accountant'].includes(S.me?.role) || (S.me?.role === 'manager' && j.created_by === S.me?.id));
+const canDelPosted = (j) => j.source_type === 'manual' && ['posted', 'reversed'].includes(j.status) && !j.reversal_of && !j.deleted_at && isAdmin();
+// where the document behind a system entry is edited or deleted
+const DOC_PAGE = { rental: 'rentals', invoice: 'invoices', payment: 'payments', bill: 'bills', expense: 'expenses', voucher: 'vouchers',
+  allocation: 'payments', fine: 'fines', depreciation: 'accounting?tab=assets', disposal: 'accounting?tab=assets' };
+const DOC_TABLE = { rental: 'rentals', invoice: 'invoices', payment: 'payments', bill: 'bills', expense: 'expenses', voucher: 'vouchers',
+  allocation: 'allocations', fine: 'fines', depreciation: 'assets', disposal: 'assets' };
+const isDocEntry = (j) => j.source_type !== 'manual' && !j.reversal_of && !j.deleted_at && j.status === 'posted' && DOC_PAGE[j.source_type];
+function docLink(j) {
+  const page = DOC_PAGE[j.source_type];
+  if (j.source_type === 'rental') return `#/rentals?open=${encodeURIComponent(j.source_id)}`;
+  if (['depreciation', 'disposal'].includes(j.source_type)) {
+    const a = j.source_type === 'disposal' && S.data.assets?.find((x) => x.id === j.source_id);
+    return `#/${page}${a ? `&q=${encodeURIComponent(a.code)}` : ''}`;
+  }
+  const ref = j.source_type === 'allocation' ? String(j.source_ref || '').split(' ')[0] : j.source_type === 'expense' ? '' : j.source_ref;
+  return `#/${page}${ref ? `?q=${encodeURIComponent(ref)}` : ''}`;
+}
+function toDoc(j, what) {
+  closeModal();
+  toast(j.source_type === 'depreciation' ? `${j.ref}: ${t('depreciation follows the fixed assets: change the asset, then run depreciation for that month again (only the difference is posted).')}`
+    : `${j.ref} ${t('follows')} ${j.source_ref || t(SOURCE[j.source_type])}: ${t(what)}`);
+  location.hash = docLink(j);
+}
+// the Edit and Delete buttons of one entry (row: small icon buttons in the list; else full buttons in the entry window)
+function editDeleteButtons(j, row = true) {
+  const b = (act, ic, label, cls = '') => (row ? actBtn(act, j.id, ic, label, cls) : html`<button class="btn ${cls === 'danger' ? 'ghost danger' : 'ghost'}" data-act="${act}" data-id="${j.id}">${icon(ic)} ${t(label)}</button>`);
+  if (j.deleted_at) return '';
+  if (isDocEntry(j)) {
+    if (!S.can(DOC_TABLE[j.source_type], 'write') && !S.can(DOC_TABLE[j.source_type], 'remove')) return '';
+    return html`${b('jdocedit', 'pencil', 'Edit')}${b('jdocdel', 'trash-2', 'Delete', 'danger')}`;
+  }
+  const edit = canEditDraft(j) ? b('jedit', 'pencil', 'Edit') : canEditPending(j) ? b('jeditpend', 'pencil', 'Edit') : canEditPosted(j) ? b('jeditp', 'pencil', 'Edit') : '';
+  const del = canDelDraft(j) ? b('jdel', 'trash-2', 'Delete', 'danger') : canDelPosted(j) ? b('jdelp', 'trash-2', 'Delete', 'danger') : '';
+  return html`${edit}${del}`;
+}
 
 async function journalLines(id) { return (await S.backend.listBy('journal_lines', 'journal_id', id)).sort((a, b) => a.line_no - b.line_no); }
 
@@ -153,6 +200,7 @@ const journalBody = (j, lines) => {
   return html`<div class="cols"><section><p><b>${fmtDate(j.entry_date)}</b> · ${badge(j.status)} · ${t(SOURCE[j.source_type])}${j.source_ref ? ` ${j.source_ref}` : ''}</p>
       <p>${j.description}</p>${j.reference ? html`<p class="muted">${t('Reference')}: ${j.reference}</p>` : ''}
       ${rev ? html`<p>${t('Reverses')} <b class="mono">${rev.ref}</b>${j.reversal_reason ? ` · ${j.reversal_reason}` : ''}</p>` : ''}${by ? html`<p>${t('Reversed by')} <b class="mono">${by.ref}</b></p>` : ''}
+      ${j.deleted_at ? html`<p class="neg">${icon('trash-2')} ${t('Deleted')} ${who(j.deleted_by)} · ${fmtDateTime(j.deleted_at)}${j.delete_reason ? ` · ${j.delete_reason}` : ''}</p>` : ''}
       ${from ? html`<p>${t('Edited version of')} <b class="mono">${from.ref}</b>${j.edit_reason ? ` · ${j.edit_reason}` : ''}</p>` : ''}${next ? html`<p>${t('Replaced by the edited entry')} <b class="mono">${next.ref}</b></p>` : ''}</section>
     <section class="small muted"><p>${t('Made by')} ${who(j.created_by) || '—'} · ${fmtDateTime(j.created_at)}</p>
       ${j.submitted_at ? html`<p>${t('Sent for approval')} ${who(j.submitted_by)} · ${fmtDateTime(j.submitted_at)}</p>` : ''}
@@ -175,12 +223,12 @@ export async function openJournal(id) {
     title: `${t('Journal entry')} · ${j.ref}`, wide: true,
     body: html`${journalBody(j, lines)}<div class="form-actions">
       ${btn('jprint', 'printer', 'Print')}${btn('jfiles', 'file-text', 'Documents')}
-      ${manual && j.status === 'draft' && S.can('journals', 'write') ? html`${btn('jdel', 'trash-2', 'Delete', 'ghost danger')}${btn('jedit', 'pencil', 'Edit')}` : ''}
+      ${editDeleteButtons(j, false)}
       ${j.status === 'pending' && S.can('journals', 'approve') && ![j.created_by, j.submitted_by].includes(me) ? html`${btn('jreject', 'undo-2', 'Send back to draft')}${btn('japprove', 'circle-check', 'Approve and post', 'primary')}` : ''}
       ${j.status === 'pending' && [j.created_by, j.submitted_by].includes(me) ? html`<span class="muted small">${t('Waiting for someone else to approve.')}</span>` : ''}
       ${manual && j.status === 'posted' && !j.reversal_of && S.can('journals', 'post') ? btn('jreverse', 'undo-2', 'Reverse', 'ghost danger') : ''}
-      ${canEditPosted(j) ? btn('jeditp', 'pencil', 'Edit') : ''}${S.can('journals', 'write') ? btn('jdup', 'copy', 'Duplicate') : ''}
-      ${!manual && j.status === 'posted' ? html`<span class="muted small">${icon('info')} ${t('Made by the system: correct, void or cancel the document and the entry follows.')}</span>` : ''}</div>`,
+      ${S.can('journals', 'write') ? btn('jdup', 'copy', 'Duplicate') : ''}
+      ${!manual && j.status === 'posted' ? html`<span class="muted small">${icon('info')} ${t('Made by the system: Edit and Delete open its document; change, void or delete the document there and the entry follows.')}</span>` : ''}</div>`,
   });
   wireActions(w, journalActions());
 }
@@ -198,6 +246,23 @@ function journalActions() {
       if (!(await confirmBox(`${t('Delete')} ${find(id).ref}?`, { okText: t('Yes, delete'), danger: true }))) return;
       try { await S.backend.rpc('delete_journal', { p_id: id }); toast(t('Deleted')); closeModal(); await reload('journals'); } catch (e) { fail(e); }
     },
+    // v3.20: an entry waiting for approval goes back to draft, then opens in the editor
+    jeditpend: async (id) => {
+      if (!(await confirmBox(`${find(id).ref}: ${t('it goes back to draft so you can change it, and must be sent for approval again.')}`, { okText: t('Edit') }))) return;
+      try { await S.backend.rpc('journal_to_draft', { p_id: id }); closeModal(); await reload('journals'); openJournalEditor(find(id)); } catch (e) { fail(e); }
+    },
+    // v3.20: delete a posted manual entry (admin / super admin): reversed on its own date, then hidden
+    jdelp: (id) => {
+      const j = find(id);
+      askReason(`${t('Delete')} · ${j.ref}`, t('Yes, delete'), async (reason) => {
+        const r = await S.backend.rpc('delete_posted_journal', { p_id: id, p_reason: reason });
+        closeModal(); await reload('journals');
+        toast(r.reversal ? `${j.ref} ${t('deleted')} · ${t('reversed by')} ${r.reversal}` : `${j.ref} ${t('deleted')}`);
+      }, { label: j.status === 'posted' ? 'Reason for deleting (the entry is reversed on its own date, so it no longer counts anywhere)' : 'Reason for deleting' });
+    },
+    // v3.20: entries made from a document follow it: open the document to change or delete it there
+    jdocedit: (id) => toDoc(find(id), 'change it there and the entry is corrected by itself.'),
+    jdocdel: (id) => toDoc(find(id), 'delete, void or cancel it there and the entry is reversed by itself.'),
     japprove: async (id) => { try { await S.backend.rpc('approve_journal', { p_id: id, p_approve: true, p_note: '' }); toast(`${find(id).ref} · ${t('posted')}`); closeModal(); await reload('journals'); } catch (e) { fail(e); } },
     jreject: (id) => askReason(`${t('Send back to draft')} · ${find(id).ref}`, t('Send back'), async (note) => {
       await S.backend.rpc('approve_journal', { p_id: id, p_approve: false, p_note: note }); toast(t('Saved')); await reload('journals');
@@ -211,10 +276,14 @@ function journalActions() {
 const journalsTab = (el) => {
   const v = recordsView('journals', {
     headerExtra: () => (S.can('journals', 'write') ? html`<button class="btn primary" data-act="jnew">${icon('plus')} ${t('New journal entry')}</button>` : ''),
-    presets: { pending: { label: 'Waiting for approval', alert: true, fn: (j) => j.status === 'pending' }, manual: { label: 'Manual entries', fn: (j) => j.source_type === 'manual' } },
-    beforeTable: () => html`<p class="muted small">${icon('info')} ${t('Rentals (when the car comes back), invoices, payments, bills, expenses, vouchers, staff fines and depreciation post here by themselves. Posted entries cannot be changed: a correction is a reversal plus a new entry.')}
-      ${S.me?.role === 'admin' ? t('As an admin you can edit a posted manual entry: it is reversed and the changed entry is posted with a new number.') : ''}</p>`,
-    rowActions: (j) => html`${actBtn('jview', j.id, 'eye', 'Open')}${canEditPosted(j) ? actBtn('jeditp', j.id, 'pencil', 'Edit') : ''}${S.can('journals', 'write') ? actBtn('jdup', j.id, 'copy', 'Duplicate') : ''}`,
+    presets: { pending: { label: 'Waiting for approval', alert: true, fn: (j) => j.status === 'pending' }, manual: { label: 'Manual entries', fn: (j) => j.source_type === 'manual' && !j.deleted_at },
+      deleted: { label: 'Deleted', fn: (j) => !!j.deleted_at, hideEmpty: true } },
+    // v3.20: deleted entries (and their reversals) are hidden unless the Deleted chip is on
+    hideRow: (j, st) => !!j.deleted_at && st.preset !== 'deleted',
+    beforeTable: () => html`<p class="muted small">${icon('info')} ${t('Rentals (when the car comes back), invoices, payments, bills, expenses, vouchers, staff fines and depreciation post here by themselves. Posted entries are never changed in place: a correction or a delete is a reversal, so the history stays.')}
+      ${isAdmin() ? t('As an admin you can edit or delete a posted manual entry: an edit reverses it and posts the changed entry with a new number; a delete reverses it on its own date and hides both.') : ''}
+      ${t('Edit and Delete on an entry made from a document open that document.')}</p>`,
+    rowActions: (j) => html`${actBtn('jview', j.id, 'eye', 'Open')}${editDeleteButtons(j)}${S.can('journals', 'write') && !j.deleted_at && !j.reversal_of ? actBtn('jdup', j.id, 'copy', 'Duplicate') : ''}`,
   });
   v.wire(el, { jnew: () => openJournalEditor(), jview: (id) => openJournal(id), ...journalActions() });
   v.render(el); return () => v.render(el);

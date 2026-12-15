@@ -9,11 +9,14 @@ import { flagsFor, warnCell } from './checks.js';
 
 // opts: headerExtra, rowActions, beforeTable, viewToggle, presets {key: {label, fn}}, initial {filter, extra, preset, q},
 //       formExtra(row), onFormMount(w, row), afterSave(saved, isNew), title,
-//       formFields(fields, row) → fields shown in the form, beforeSave(vals, row) → async, returns the values to save
+//       formFields(fields, row) → fields shown in the form, beforeSave(vals, row) → async, returns the values to save,
+//       hideRow(row, state) → true keeps a row out of the list (v3.20: deleted journal entries)
+// A ?q= in the address fills the search box (v3.20: Accounting → Edit / Delete of an entry made from a document).
 export function recordsView(name, opts = {}) {
-  const { headerExtra, rowActions, beforeTable, viewToggle, presets = {}, initial = {}, formExtra, onFormMount, afterSave, formFields, beforeSave } = opts;
+  const { headerExtra, rowActions, beforeTable, viewToggle, presets = {}, initial = {}, formExtra, onFormMount, afterSave, formFields, beforeSave, hideRow } = opts;
   const R = RESOURCES[name];
-  const state = { q: initial.q || '', filter: initial.filter || '', extra: initial.extra || '', preset: initial.preset || '' };
+  const urlQ = new URLSearchParams(location.hash.split('?')[1] || '').get('q') || '';
+  const state = { q: initial.q || urlQ, filter: initial.filter || '', extra: initial.extra || '', preset: initial.preset || '' };
   // Number checks: rows that look entered twice or do not add up get a glowing reminder and a "Needs a look" chip.
   const FLAG = '__flag';
   presets[FLAG] = { label: 'Needs a look', alert: true, hideEmpty: true, fn: (r) => flagsFor(name).has(r.id) };
@@ -24,7 +27,7 @@ export function recordsView(name, opts = {}) {
     const q = state.q.toLowerCase();
     const keys = R.search.map((k) => (typeof k === 'function' ? (r) => k(r, x) : k));
     const p = presets[state.preset]?.fn;
-    const list = S.data[name].filter((r) => (!state.filter || String(r[R.filters.key]) === state.filter)
+    const list = S.data[name].filter((r) => !hideRow?.(r, state) && (!state.filter || String(r[R.filters.key]) === state.filter)
       && (!state.extra || String(r[R.extraFilters.key]) === state.extra)
       && (!p || p(r, x)) && matches(r, q, keys));
     return R.order ? R.order(list, S.data) : list;
