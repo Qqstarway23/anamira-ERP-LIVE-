@@ -121,7 +121,7 @@ export function createGL(db, ctx) {
       description: String(h.description || '').slice(0, 300), source_type: h.source_type || 'manual', source_id: h.source_id ?? null,
       source_ref: String(h.source_ref || '').slice(0, 60), status: 'draft', total: 0, reversal_of: h.reversal_of || null, reversed_by: null,
       reversal_reason: h.reversal_reason || '', created_by: ctx.me(), created_at: new Date().toISOString(), submitted_by: null, submitted_at: null,
-      approved_by: null, approved_at: null, posted_by: null, posted_at: null };
+      approved_by: null, approved_at: null, posted_by: null, posted_at: null, deleted_at: null, deleted_by: null, delete_reason: '' };
     db.journals.unshift(j); return j;
   }
   function addLines(j, lines) {
@@ -585,12 +585,41 @@ export function createGL(db, ctx) {
       }
       return { id: j.id, ref: j.ref, status: j.status, total: j.total };
     },
+    // v3.20 (20261215000003_journal_edit_delete.sql): a draft or an entry waiting for approval can be deleted
     delete_journal({ p_id }) {
       const j = db.journals.find((x) => x.id === p_id) || err('Journal entry not found');
-      if (j.source_type !== 'manual') err(`${j.ref} was made by the system from a document and cannot be deleted`);
+      if (j.source_type !== 'manual') err(`${j.ref} was made by the system from a document (${j.source_ref}): delete, void or cancel that document and its entry follows`);
       if (!(ctx.hasRole('admin', 'accountant') || (ctx.hasRole('manager') && j.created_by === ctx.me()))) err('Your role is not allowed to do this.');
+      if (j.status === 'pending') setStatus(j, 'draft');
       if (j.status !== 'draft') err(`Journal entry ${j.ref} is ${j.status}: only drafts can be deleted`);
       db.journals = db.journals.filter((x) => x.id !== p_id); db.journal_lines = db.journal_lines.filter((l) => l.journal_id !== p_id);
+    },
+    journal_to_draft({ p_id }) {
+      const j = db.journals.find((x) => x.id === p_id) || err('Journal entry not found');
+      if (j.source_type !== 'manual') err(`${j.ref} was made by the system from a document: change the document instead`);
+      if (j.status === 'draft') return 'draft';
+      if (j.status !== 'pending') err(`Journal entry ${j.ref} is ${j.status}: only an entry waiting for approval goes back to draft`);
+      if (!(ctx.hasRole('admin', 'accountant') || (ctx.hasRole('manager') && [j.created_by, j.submitted_by].includes(ctx.me())))) err('Your role is not allowed to do this.');
+      setStatus(j, 'draft');
+      return 'draft';
+    },
+    // a posted manual entry is reversed on its own date and both are marked deleted; an already reversed one is only marked
+    delete_posted_journal({ p_id, p_reason }) {
+      if (!ctx.hasRole('admin')) err('Only an admin or the super admin can delete a posted journal entry');
+      const why = String(p_reason || '').trim().slice(0, 300); if (!why) err('Give the reason for deleting');
+      const j = db.journals.find((x) => x.id === p_id) || err('Journal entry not found');
+      if (j.source_type !== 'manual') err(`${j.ref} was made by the system from a document (${j.source_ref}): delete, void or cancel that document and its entry follows`);
+      if (j.reversal_of) err(`${j.ref} is the reversal of another entry: delete that entry instead`);
+      if (j.deleted_at) err(`Journal entry ${j.ref} is already deleted`);
+      if (['draft', 'pending'].includes(j.status)) { RPC.delete_journal({ p_id }); return { ref: j.ref, removed: true }; }
+      let rev = j.reversed_by;
+      if (j.status === 'posted') {
+        if (!periodOpen(j.entry_date)) err(`Journal entry ${j.ref} is dated in a closed month (${monthLabel(j.entry_date)}): an admin must reopen the month first`);
+        rev = reverse(j.id, `Deleted: ${why}`.slice(0, 300), j.entry_date);
+      }
+      const mark = { deleted_at: new Date().toISOString(), deleted_by: ctx.me(), delete_reason: why };
+      db.journals.filter((x) => [j.id, rev].includes(x.id) && !x.deleted_at).forEach((x) => Object.assign(x, mark));
+      return { ref: j.ref, reversal: db.journals.find((x) => x.id === rev)?.ref, removed: false };
     },
     approve_journal({ p_id, p_approve, p_note }) {
       if (!ctx.hasRole('admin', 'manager')) err('Only an admin or manager can approve');
