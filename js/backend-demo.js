@@ -576,6 +576,39 @@ export function createDemoBackend() {
     return { ref: r.ref, days: r.days, old_days: before.days, total: r.total, old_total: before.total };
   }
 
+  // v3.23 super_reprice_rental: revoke the settlement payments picked, then the new price, all in one tx.
+  function superRepriceRental({ p_id, p_days, p_daily_rate, p_extras, p_discount, p_revoke, p_reason }) {
+    if (!isSuper()) throw new Error('Only the super admin can re-price an agreement');
+    const r = find('rentals', p_id); if (!r) throw new Error('Rental not found');
+    if (r.status !== 'returned') throw new Error(`Rental ${r.ref} is not returned: use Edit or Edit days instead`);
+    const why = reasonOf(p_reason); if (why.length < 3) throw new Error('Say why the agreement is being re-priced');
+    if (p_days != null && p_days !== '' && (+p_days < 1 || +p_days > 3650)) throw new Error('Days must be between 1 and 3650');
+    if (p_daily_rate == null || p_daily_rate === '' || num(p_daily_rate) < 0) throw new Error('Enter the daily rate');
+    if (num(p_extras) < 0) throw new Error('Extras cannot be below 0');
+    if (num(p_discount) < 0) throw new Error('Discount cannot be below 0');
+    const refs = [];
+    for (const id of p_revoke || []) {
+      const p = find('payments', id);
+      if (!p || p.rental_id !== p_id) throw new Error(`A payment picked is not on agreement ${r.ref}`);
+      if (p.status === 'cancelled') throw new Error(`Payment ${p.ref} is already cancelled`);
+      if (!['payment', 'refund', 'deposit_return'].includes(p.kind)) throw new Error(`Payment ${p.ref} is a ${p.kind.replace(/_/g, ' ')} and is not part of the settlement: revoke it on its own if needed`);
+      if (db.allocations.some((a) => a.payment_id === p.id)) throw new Error(`Payment ${p.ref} is allocated to invoices: remove the allocations first`);
+      revokePayment(p.id, `Agreement re-priced: ${why}`); refs.push(p.ref);
+    }
+    const before = { ...r };
+    const next = { ...r, days_charged: p_days == null || p_days === '' ? null : Math.trunc(+p_days), daily_rate: round2(num(p_daily_rate)),
+      extras: round2(num(p_extras)), discount: round2(num(p_discount)) };
+    rentalRules(next, r, { superEdit: true });
+    gl.before('rentals', next, r);
+    Object.assign(r, next);
+    afterRental(r, before);
+    const f = (n) => num(n).toFixed(2);
+    histEvent(r.id, `Re-priced by super admin: ${r.days} day(s) × ${f(r.daily_rate)} + extras ${f(r.extras)} − discount ${f(r.discount)} = total ${f(r.total)} (was ${before.days} day(s) × ${f(before.daily_rate)} + ${f(before.extras)} − ${f(before.discount)} = ${f(before.total)})${r.days_charged ? ' · days typed by hand' : ''}${refs.length ? ` · settlement payments revoked: ${refs.join(', ')}` : ''}. Reason: ${why}`);
+    log('rentals', r, 'update', '', diff(before, r), before); save();
+    const b = balanceOf(r, db.payments, db.invoices);
+    return { ref: r.ref, days: r.days, total: r.total, old_total: before.total, revoked: refs, balance: b.balance, deposit_held: b.deposit_held };
+  }
+
   const DEFAULTS = {
     vehicles: { plate_code: '', emirate: 'Dubai', category: 'sedan', color: '', daily_rate: 0, weekly_rate: 0, monthly_rate: 0, status: 'available', odometer: 0, notes: '',
       branch_id: null, tariff_group_id: null, vin: '', engine_capacity: '', transmission: 'automatic', fuel_type: 'petrol', sipp_code: '', service_interval_km: null,
@@ -1173,6 +1206,7 @@ export function createDemoBackend() {
         else if (name === 'super_edit_payment') { out = superEditPayment(args); listener('payments'); return out; }
         else if (name === 'revoke_payment') { out = revokePayment(args.p_id, args.p_reason); listener('payments'); return out; }
         else if (name === 'super_edit_rental') { out = superEditRental(args); listener('rentals'); return out; }
+        else if (name === 'super_reprice_rental') { out = superRepriceRental(args); listener('payments'); listener('rentals'); return out; }
         else if (name === 'reconcile_fines') {
           need('fines', 'write');
           if (!args.p_from || !args.p_to || args.p_to < args.p_from) throw new Error('Pick a valid period');

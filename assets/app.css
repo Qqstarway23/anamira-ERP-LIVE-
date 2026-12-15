@@ -456,3 +456,7 @@ tr.row-warn > td:first-child { box-shadow: inset 3px 0 0 var(--red); }
 .tbl tr.tb-main td { font-weight: 700; }
 .tbl tr.tb-total td { font-weight: 800; border-top: 2px solid var(--ink-2); }
 .stmt-total td { font-weight: 800; border-top: 2px solid var(--ink-2); }
+/* v3.23 Edit price of a returned agreement: payments to revoke, one per line */
+.revoke-box { margin-top: 1rem; }
+.checklist.one { grid-template-columns: 1fr; }
+.checklist.one label { flex-wrap: wrap; gap: .35rem; font-weight: 400; }
