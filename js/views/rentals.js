@@ -828,8 +828,15 @@ function repriceRental(r) {
       <p class="muted small">${icon('info')} ${t('Super admin only.')} ${t('The return time, the car and the customer do not change. The income entry is reversed and posted again with the new total. Then use Settle up to take the payment at the new price.')}</p>`,
     onSubmit: async (v) => {
       const ids = [...w.querySelectorAll('[data-rv]:checked')].map((x) => x.dataset.rv);
-      const out = await S.backend.rpc('super_reprice_rental', { p_id: r.id, p_days: v.days_charged ?? null, p_daily_rate: v.daily_rate,
-        p_extras: v.extras ?? 0, p_discount: v.discount ?? 0, p_revoke: ids, p_reason: v.reason });
+      let out;
+      try {
+        out = await S.backend.rpc('super_reprice_rental', { p_id: r.id, p_days: v.days_charged ?? null, p_daily_rate: v.daily_rate,
+          p_extras: v.extras ?? 0, p_discount: v.discount ?? 0, p_revoke: ids, p_reason: v.reason });
+      } catch (ex) {
+        // Before the v3.23 SQL is installed the function does not exist: nothing was changed.
+        if (/super_reprice_rental|could not find the function|schema cache/i.test(ex?.message || '')) throw new Error(t('Install the v3.23 SQL first (Edit price). Nothing was changed.'));
+        throw ex;
+      }
       toast(`${out.ref}: ${money(out.total)}${out.revoked?.length ? ` · ${out.revoked.length} ${t('payment(s) revoked')}` : ''} · ${t('Balance')} ${money(out.balance)}`);
       await reload('payments', 'rentals'); reopen(r);
     },
