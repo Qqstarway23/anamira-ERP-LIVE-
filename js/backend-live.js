@@ -23,6 +23,7 @@ const TABLES = {
   journals: { order: 'entry_date', desc: true, limit: 5000 }, allocations: { order: 'created_at', desc: true }, assets: { order: 'code' },
   bill_balances: {}, invoice_balances: {}, asset_balances: {}, journal_lines: { order: 'line_no' }, attachments: { order: 'created_at', desc: true },
   team_invites: { order: 'created_at', desc: true },
+  operational_cars: { order: 'make' },   // v3.21: company cars that are not rented out
 };
 const LIVE = ['vehicles', 'customers', 'rentals', 'payments', 'fines', 'maintenance', 'expenses', 'branches', 'departments', 'masters',
   'employees', 'suppliers', 'tariff_groups', 'tariff_cards', 'movements', 'inspections', 'damages', 'invoices', 'bills', 'vouchers',
@@ -43,6 +44,7 @@ const FRIENDLY = [
   [/accounts_code_uq/i, 'An account with this code already exists.'],
   [/allocations_payment_invoice_uq|allocations_voucher_bill_uq/i, 'This payment is already allocated to that document: change the existing line instead.'],
   [/journals_one_live_posting_uq/i, 'This document is already posted.'],
+  [/operational_cars_uq/i, 'This operational car is already in the list.'],
   [/currencies_pkey/i, 'This currency is already in the list.'],
   [/assets_code_uq/i, 'This asset code is already used.'],
   [/assets_residual_chk/i, 'Residual value plus depreciation already taken cannot be more than the cost.'],

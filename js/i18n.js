@@ -167,6 +167,13 @@ Object.assign(AR, { 'Main account (parent)': 'الحساب الرئيسي (ال�
   'An account with entries cannot be deleted: make it inactive instead.': 'لا يمكن حذف حساب عليه قيود: اجعله غير نشط بدلًا من ذلك.',
   'Main accounts in bold show the total of their sub-accounts; the total at the bottom counts each amount once.': 'الحسابات الرئيسية بالخط العريض تعرض مجموع حساباتها الفرعية، والإجمالي في الأسفل يحسب كل مبلغ مرة واحدة.',
   'This main account has sub-accounts: move or delete them first.': 'هذا الحساب الرئيسي له حسابات فرعية: انقلها أو احذفها أولًا.' });
+// v3.21: operational cars
+Object.assign(AR, { 'Operational cars': 'سيارات التشغيل', 'Operational car': 'سيارة تشغيل', 'operational car': 'سيارة تشغيل', 'Rental car': 'سيارة إيجار', 'Rental car (fleet)': 'سيارة إيجار (الأسطول)',
+  'Operational car (not for rent)': 'سيارة تشغيل (ليست للإيجار)', 'New car (operational, not in the list yet)': 'سيارة جديدة (تشغيل، ليست في القائمة)',
+  'Type the make and model of the new car.': 'اكتب الشركة المصنعة والطراز للسيارة الجديدة.', 'This operational car is already in the list.': 'سيارة التشغيل هذه موجودة في القائمة.',
+  'Pick it under Operational car.': 'اخترها من سيارة تشغيل.', 'Colour': 'اللون', 'Spent': 'المصروف',
+  'Company cars that are not rented out, for example the Hyundai Kona or the KIA K8.': 'سيارات الشركة التي لا تؤجر، مثل هيونداي كونا أو كيا K8.',
+  'Company cars that are not rented out. They never appear in the fleet, rentals or dashboards; pick them on an expense.': 'سيارات الشركة التي لا تؤجر. لا تظهر في الأسطول أو الإيجارات أو لوحات المعلومات؛ اخترها في المصروف.' });
 
 let lang = 'en';
 try { lang = localStorage.getItem('anamira.lang') || 'en'; } catch { /* storage blocked */ }

@@ -75,7 +75,7 @@ export function runChecks(d, settings = {}, tb = null) {
     (b) => [b.supplier_id, amt(num(b.amount) + num(b.vat)), b.bill_date].join('|'), 'check',
     (b) => `Same supplier, total ${amt(num(b.amount) + num(b.vat))} and date as`);
   dupes('expenses', d.expenses || [],
-    (e) => [e.category, amt(e.amount), amt(e.vat), e.spent_on, e.vehicle_id || '', e.method, norm(e.description), e.supplier_id || '', norm(e.invoice_no || ''), norm(e.car_text || '')].join('|'), 'check',
+    (e) => [e.category, amt(e.amount), amt(e.vat), e.spent_on, e.vehicle_id || '', e.method, norm(e.description), e.supplier_id || '', norm(e.invoice_no || ''), norm(e.car_text || ''), e.operational_car_id || ''].join('|'), 'check',
     (e) => `Same kind, amount ${amt(num(e.amount) + num(e.vat))}, day and description as`);
   dupes('vouchers', (d.vouchers || []).filter((v) => v.status !== 'cancelled'),
     (v) => [v.direction, v.party_type, v.supplier_id || v.employee_id || norm(v.party_name), v.purpose, amt(v.amount_base ?? v.amount), v.paid_on, norm(v.cheque_no)].join('|'), 'check',

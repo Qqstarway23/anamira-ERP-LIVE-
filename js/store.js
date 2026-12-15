@@ -5,7 +5,7 @@ import { setCurrency, debounce } from './util.js';
 export const TABLES = ['vehicles', 'customers', 'rentals', 'payments', 'fines', 'maintenance', 'expenses', 'rental_balances',
   'branches', 'departments', 'masters', 'employees', 'suppliers', 'tariff_groups', 'tariff_cards', 'movements',
   'invoices', 'bills', 'vouchers', 'inspections', 'damages', 'vehicle_replacements', 'rental_events',
-  'accounts', 'gl_mappings', 'currencies', 'fiscal_periods', 'journals', 'allocations', 'assets', 'bill_balances', 'invoice_balances', 'asset_balances', 'profiles', 'past_rentals'];
+  'accounts', 'gl_mappings', 'currencies', 'fiscal_periods', 'journals', 'allocations', 'assets', 'bill_balances', 'invoice_balances', 'asset_balances', 'profiles', 'past_rentals', 'operational_cars'];
 // Tables that change when another one does (database triggers), so they are reloaded together.
 const DEPENDS = {
   rentals: ['rental_balances', 'vehicles', 'rental_events', 'vehicle_replacements', 'invoices', 'invoice_balances', 'fines', 'inspections', 'damages', 'journals'],
