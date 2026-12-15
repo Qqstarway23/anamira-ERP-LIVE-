@@ -83,6 +83,7 @@ function tollLines(r, car, cust) {
 }
 
 // ── New / edit rental ────────────────────────────────────────────────────────
+const canSetActive = (row) => row?.status === 'booked' && S.role === 'admin' && S.can('rentals', 'write');
 function rentalForm(row, prefill = {}) {
   const isNew = !row;
   const now = new Date(); now.setMinutes(0, 0, 0); now.setHours(now.getHours() + 1);
@@ -116,6 +117,8 @@ function rentalForm(row, prefill = {}) {
     branchRef('branch_out_id', 'Pick-up branch'), branchRef('branch_in_id', 'Return branch'),
     { key: 'driver_name', label: 'Additional driver', max: 120 }, { key: 'driver_license', label: 'Driver licence no.', max: 40 }, { key: 'driver_phone', label: 'Driver phone', type: 'tel', max: 30 },
     ...(isNew ? [{ key: 'status', label: 'Status', type: 'select', req: true, options: ['booked', 'active'], help: 'Choose active if the customer takes the car right now.' }] : []),
+    // v3.23: an admin or the super admin can set a booking to active by hand in Edit (the car is already with the customer).
+    ...(canSetActive(row) ? [{ key: 'status', label: 'Status', type: 'select', req: true, options: [['booked', t('Booked')], ['active', t('Active')]], help: 'Active = the car is with the customer. The rental days count from the Start above.' }] : []),
     { key: 'notes', label: 'Notes', type: 'textarea', span: true },
   ];
   // Once the car is out, customer and car are fixed (the database enforces this too).
@@ -143,7 +146,14 @@ function rentalForm(row, prefill = {}) {
       }
       for (const k of Object.keys(vals)) if (k === 'cust_mode' || k.startsWith(NC)) delete vals[k];
       if (isNew) await S.backend.insert('rentals', vals);
-      else { delete vals.status; await S.backend.update('rentals', row.id, vals); }
+      else {
+        if (!(canSetActive(row) && vals.status === 'active')) delete vals.status;
+        if (vals.status === 'active') {
+          if (car.status === 'maintenance') throw new Error(`${plate(car)}: ${t('This car is in maintenance.')}`);
+          if (S.data.rentals.some((o) => o.id !== row.id && o.vehicle_id === car.id && o.status === 'active')) throw new Error(`${plate(car)}: ${t('This car is still out on another rental.')}`);
+        }
+        await S.backend.update('rentals', row.id, vals);
+      }
       toast(t('Saved')); await reload('rentals', ...(createdCust ? ['customers'] : []));
     },
   });
