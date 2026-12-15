@@ -149,6 +149,11 @@ Object.assign(AR, { 'Main Account': 'الحساب الرئيسي', 'Invoice no.'
   'Car not in the list (typed by hand)': 'سيارة غير موجودة في القائمة (تُكتب يدويًا)', 'typed by hand': 'مكتوبة يدويًا',
   'Statement of account': 'كشف الحساب', 'Grand total': 'الإجمالي العام', 'Opening': 'الرصيد الافتتاحي', 'Closing': 'الرصيد الختامي',
   'Balances are debits minus credits: a minus sign is a credit balance (income, money owed to others). Click an account to open its ledger.': 'الأرصدة = المدين ناقص الدائن: الإشارة السالبة رصيد دائن (إيرادات، مبالغ مستحقة للغير). اضغط على الحساب لفتح دفتره.' });
+// v3.17: rentals without VAT
+Object.assign(AR, { 'Rental without VAT': 'إيجار بدون ضريبة', 'Rental VAT %': 'ضريبة الإيجار %',
+  '0 = rental agreements without VAT. Used for new agreements only.': '0 = عقود إيجار بدون ضريبة. تُستخدم للعقود الجديدة فقط.',
+  'For invoices (fines admin fee, damage), bills and expenses.': 'للفواتير (رسوم إدارة المخالفات، الأضرار) وفواتير الموردين والمصروفات.' });
+
 
 // v3.18 main accounts and sub-accounts
 Object.assign(AR, { 'Main account (parent)': 'الحساب الرئيسي (الأب)', 'Classification': 'التصنيف المحاسبي', 'Classification heading': 'عنوان تصنيف',

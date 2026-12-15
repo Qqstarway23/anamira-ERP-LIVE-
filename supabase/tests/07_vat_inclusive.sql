@@ -25,6 +25,8 @@ grant all on v_ids to authenticated;
 
 -- the company quotes VAT-inclusive prices from now on
 update public.settings set prices_include_vat = true, vat_rate = 5;
+-- v3.17: rentals are non-VAT by default; this test covers the VAT maths, so it charges 5% on rentals while it runs
+update public.settings set rental_vat_rate = 5;
 
 -- 1. a new car takes the company setting; the Hyundai Sonata at 170 a day is 161.90 + 8.10 VAT
 select pg_temp.as_user('admin@x.test'); set role authenticated;
@@ -268,4 +270,5 @@ begin
   if (vr->>'box1_vat')::numeric <> outv or (vr->>'box9_vat')::numeric <> inv or (vr->>'box1_base')::numeric <> base then raise exception 'FAIL VAT return %', vr; end if;
 end $$;
 reset role;
+update public.settings set rental_vat_rate = 0;
 \echo 07_vat_inclusive ok
