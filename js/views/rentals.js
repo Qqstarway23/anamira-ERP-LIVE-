@@ -1,13 +1,26 @@
 // Rentals: the heart of the system. Booking → hand-over → return, with live pricing, payments and a printable contract.
 import { html, icon, $, matches, money, fmtDateTime, fmtDate, plate, carName, todayISO, num, round2, raw, localInput } from '../util.js';
 import { t } from '../i18n.js';
-import { table, actBtn, wireActions, formModal, openModal, closeModal, toast, badge, plateTag, readForm } from '../ui.js';
+import { table, actBtn, wireActions, formModal, openModal, closeModal, toast, badge, plateTag, readForm, confirmBox } from '../ui.js';
 import { lookups, carLabel, nameOf, RESOURCES } from '../schema.js';
 import { priceRental, overlaps, listPrice, pickTariff, FUEL, tollRate, tollPrice, finesInvoiceTotals, fineCharged, PRICED_TOLLS } from '../rules.js';
 import { customerEntries, lastBalance } from '../ledger.js';
 import { S, reload } from '../store.js';
 import { printDoc, exportCsv } from './doc.js';
 import { flagsFor, warnCell } from './checks.js';
+import { markOk, notifyChecks } from '../checks.js';
+
+// "Needs a look" (v3.22): an admin or the super admin marks a rental's number checks OK, so the red glow goes away.
+// Nothing on the agreement changes. The check comes back by itself if the agreement's numbers change later.
+const canClearFlags = () => S.role === 'admin';
+async function clearFlags(rentals) {
+  const keys = [...new Set(rentals.flatMap((r) => (flagsFor('rentals').get(r.id) || []).map((i) => i.key)))];
+  if (!keys.length) return false;
+  let where = 'shared';
+  for (const k of keys) { if ((await markOk(k, true)) !== 'shared') where = 'device'; }
+  toast(where === 'shared' ? t('Marked OK. The red reminder is gone.') : t('Saved on this device only (install the v3.4 SQL to share it with the team)'));
+  return true;
+}
 
 const priorKm = (id) => S.data.vehicle_replacements.filter((x) => x.rental_id === id)
   .reduce((a, x) => a + Math.max(0, num(x.old_odometer_in) - num(x.old_odometer_out ?? x.old_odometer_in)), 0);
@@ -507,7 +520,8 @@ function detail(r) {
   const w = openModal({
     title: html`${r.ref} ${badge(tone(r), isOverdue(r) ? t('Overdue') : null)}`, wide: true,
     body: html`${(() => { const fl = flagsFor('rentals').get(r.id); return fl ? html`<div class="checks-banner warn-glow" role="status">${icon('triangle-alert')}<div><b>${t('Please check these numbers')}</b>
-        ${fl.map((i) => html`<small>${i.msg}</small>`)}</div></div>` : ''; })()}<div class="detail">
+        ${fl.map((i) => html`<small>${i.msg}</small>`)}</div>
+        ${canClearFlags() ? html`<button type="button" class="btn sm ghost" data-act="flagok" data-id="${r.id}">${icon('check')} ${t('Done, mark OK')}</button>` : ''}</div>` : ''; })()}<div class="detail">
       <section><h3>${icon('users')} ${t('Customer')}</h3><p><b>${c?.full_name}</b></p><p class="muted">${c?.phone} · ${c?.id_number}</p>
         <p class="muted">${t('Licence no.')} ${c?.license_number || '—'} · ${fmtDate(c?.license_expiry)}</p></section>
       <section><h3>${icon('car')} ${t('Car')}</h3><p>${plateTag(v)} <b>${carName(v)}</b></p>
@@ -780,6 +794,7 @@ function actionButtons(r, big = false) {
     ${big && can && ['booked', 'active'].includes(r.status) ? B('driver', 'user-round-check', 'Replace driver') : ''}
     ${big && S.can('inspections', 'write') && ['booked', 'active'].includes(r.status) ? html`<a class="btn ghost" href="#/checkcard?car=${r.vehicle_id}">${icon('clipboard-check')} ${t(r.status === 'booked' ? 'Check-out' : 'Check-in')}</a>` : ''}
     ${can && r.status === 'booked' ? B('cancel', 'ban', 'Cancel booking', 'danger') : ''}
+    ${!big && canClearFlags() && flagsFor('rentals').has(r.id) ? B('flagok', 'check', 'Done, mark OK') : ''}
     ${!big ? B('open', 'eye', 'Open') : ''}`;
 }
 
@@ -833,6 +848,12 @@ function wire(root, inModal = false) {
     endchange: (id) => { after(); changeEnd(find(id)); },
     replace: (id) => { after(); replaceVehicle(find(id)); },
     driver: (id) => { after(); replaceDriver(find(id)); },
+    flagok: async (id) => { if (await clearFlags([find(id)])) { after(); notifyChecks(); } },
+    flagallok: async () => {
+      const flagged = S.data.rentals.filter(FILTERS.flagged);
+      if (!flagged.length || !(await confirmBox(`${t('Mark the number checks of these agreements OK?')} (${flagged.length}) ${t('Nothing on the agreements changes. A check comes back if its numbers change later.')}`, { okText: t('Done, mark all OK') }))) return;
+      if (await clearFlags(flagged)) { state.filter = 'open'; render(root); }
+    },
     filter: (f) => { state.filter = f; render(root); },
     csv: () => {
       const x = lookups(S.data);
@@ -859,7 +880,8 @@ export function render(root) {
       <div class="head-actions"><button class="btn ghost" data-act="csv">${icon('download')} ${t('Export CSV')}</button>
       ${S.can('rentals', 'write') ? html`<button class="btn primary" data-act="new">${icon('plus')} ${t('New rental')}</button>` : ''}</div></div>
     <div class="toolbar"><label class="search">${icon('search')}<input type="search" data-q placeholder="${t('Search…')}" value="${state.q}" aria-label="${t('Search…')}"></label>
-      <div class="chips">${['open', 'booked', 'active', 'overdue', 'unpaid', 'returned', 'cancelled', 'all', 'flagged'].filter((f) => f !== 'flagged' || state.filter === f || count(f)).map((f) => html`<button class="chip ${state.filter === f ? 'on' : ''} ${['overdue', 'flagged', 'unpaid'].includes(f) && count(f) ? 'alert' : ''}" data-act="filter" data-id="${f}">${t(f === 'open' ? 'Open' : f === 'all' ? 'All' : f === 'overdue' ? 'Overdue' : f === 'flagged' ? 'Needs a look' : f === 'unpaid' ? 'Returned – unpaid' : f)} <i>${count(f)}</i></button>`)}</div></div>
+      <div class="chips">${['open', 'booked', 'active', 'overdue', 'unpaid', 'returned', 'cancelled', 'all', 'flagged'].filter((f) => f !== 'flagged' || state.filter === f || count(f)).map((f) => html`<button class="chip ${state.filter === f ? 'on' : ''} ${['overdue', 'flagged', 'unpaid'].includes(f) && count(f) ? 'alert' : ''}" data-act="filter" data-id="${f}">${t(f === 'open' ? 'Open' : f === 'all' ? 'All' : f === 'overdue' ? 'Overdue' : f === 'flagged' ? 'Needs a look' : f === 'unpaid' ? 'Returned – unpaid' : f)} <i>${count(f)}</i></button>`)}</div>
+      ${state.filter === 'flagged' && canClearFlags() && count('flagged') ? html`<button class="btn ghost" data-act="flagallok">${icon('circle-check')} ${t('Done, mark all OK')}</button>` : ''}</div>
     ${table(rows, [
       { label: 'Reference', cell: (r) => html`<button class="link mono" data-act="open" data-id="${r.id}">${r.ref}</button>` },
       { label: 'Customer', cell: (r) => html`<b>${x.customers[r.customer_id]?.full_name}</b><small class="muted block">${x.customers[r.customer_id]?.phone}</small>` },

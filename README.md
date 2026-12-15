@@ -29,6 +29,12 @@ Press **Try the demo** on the login page to look around with sample data. The de
 
 English and Arabic (RTL), light and dark themes, and it works on phones.
 
+## Needs a look: Done, mark OK (v3.22)
+
+* **Rentals → Needs a look:** an admin or the super admin can clear the glowing red reminder on an agreement once they have checked it. Each flagged row has a **Done, mark OK** button (✓), the agreement's own red box has the same button, and **Done, mark all OK** clears every agreement in the list at once (after a confirm).
+* Nothing on the agreement changes. The reminder comes back by itself if the agreement's numbers change later, and *Accounting → Number checks → Include marked OK* lists what was marked, by whom, with **Undo**.
+* No SQL needed: it uses the shared "marked OK" list from v3.4 (`set_check_ok`).
+
 ## VAT-inclusive prices (v3.2)
 
 Most car prices are quoted with VAT inside: a Hyundai Sonata at AED 170 a day is AED 161.90 + AED 8.10 VAT.
