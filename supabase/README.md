@@ -72,3 +72,8 @@ Deployed to the `anamira-car-rental` Supabase project by the Supabase GitHub int
 - **`private.rentals_remove_vat()`** (SQL Editor or super admin) sets `vat_rate = 0` on every agreement that still has VAT, through the `anamira.vat_fix` path of `rentals_before`: each agreement keeps its own amount (days × its daily rate + extras + extra km − discount, never the price list). Price included VAT → total unchanged; VAT on top → the VAT is taken off. `price_includes_vat` is not touched (it would re-price tolls), payments are not touched. Returned agreements re-post (reverse + new entry without VAT). An agreement whose return month is closed is skipped and listed. Safe to repeat.
 - The VAT check does not ask about agreements without VAT while `rental_vat_rate` is 0.
 - `checks/rentals-no-vat-preview.sql`: read-only preview (A) and fingerprint of everything that must not change (B: payments, non-rental journal entries and lines, expenses, bills, vouchers, invoices, Saed's entries).
+
+## Operational cars (v3.21, `20261215000004_operational_cars.sql`)
+
+- **`operational_cars`**: company cars that are not rented out (seeded: Hyundai Kona, KIA K8). Kept apart from `vehicles`, so the fleet, availability, rentals, dashboards and rental reports never see them. Read: admin, manager, accountant; add / change / delete: admin (the super admin is an admin). A car used by an expense cannot be deleted (untick Active instead).
+- **`expenses.operational_car_id`**: an expense has a fleet car or an operational car, never both (`expenses_opcar`); picking one clears the hand-typed `car_text`. The posting is unchanged (no car cost centre on the lines); `gl_post_expense` only adds the car to the entry description, so expenses without one are never re-posted.

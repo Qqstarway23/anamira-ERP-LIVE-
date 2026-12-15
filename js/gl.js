@@ -237,7 +237,10 @@ export function createGL(db, ctx) {
           jl(cashAcct(e.cash_account_id, e.method), 0, total(e), e.method, d)];
       }
       const sup = e?.supplier_id ? find('suppliers', e.supplier_id)?.name : '';
-      sync('expense', id, e?.spent_on, `EXP ${e?.category || ''}`, `Expense · ${[sup, e?.invoice_no, e?.car_text, e?.description].filter(Boolean).join(' · ')}`.slice(0, 300), ln);
+      // v3.21: an operational car is named in the description only (it is not a fleet car, so no car cost centre)
+      const o = e?.operational_car_id ? (db.operational_cars || []).find((x) => x.id === e.operational_car_id) : null;
+      const oc = o ? `${[o.make, o.model, o.year].filter(Boolean).join(' ')}${o.plate ? ` · ${o.plate}` : ''}` : '';
+      sync('expense', id, e?.spent_on, `EXP ${e?.category || ''}`, `Expense · ${[sup, e?.invoice_no, e?.car_text, oc, e?.description].filter(Boolean).join(' · ')}`.slice(0, 300), ln);
     },
     vouchers(id) {
       const v = find('vouchers', id); let ln = [];

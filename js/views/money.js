@@ -183,16 +183,72 @@ export function paymentsPage(root) {
   const draw = () => v.render(root); draw(); return draw;
 }
 
+// v3.21: the car of an expense is a rental car (fleet), an operational car (company car that is not rented out:
+// public.operational_cars, never in the fleet or the rental dashboards), or a new operational car added in the same
+// form (admin and super admin only, like Setup → Operational cars).
+const NC = 'nc_';
+export function expenseCarForm() {
+  let created = null; // after a failed save the same car is updated, not created twice
+  const hasOp = () => (S.data.operational_cars || []).length > 0 || (S.data.expenses || []).some((e) => 'operational_car_id' in e);
+  const canNew = () => S.can('operational_cars', 'write');
+  return {
+    formFields: (fields, row) => {
+      if (!row) created = null;
+      const admin = S.me?.role === 'admin' || S.isSuperAdmin;
+      // the hand-typed car needs the expenses.car_text column (v3.16 SQL, second version); without it the field is left out
+      const hasText = (S.data.expenses || []).some((e) => 'car_text' in e);
+      if (!hasOp()) return fields.filter((x) => x.key !== 'operational_car_id' && (x.key !== 'car_text' || (admin && hasText)));
+      // with operational cars, the hand-typed car is only kept on old expenses that have one
+      const keepText = admin && hasText && !!row?.car_text;
+      const mode = (v) => v.car_mode || 'fleet';
+      const modes = [['fleet', t('Rental car (fleet)')], ['op', t('Operational car (not for rent)')], ...(canNew() ? [['new', t('New car (operational, not in the list yet)')]] : [])];
+      const newFields = [
+        { key: NC + 'make', label: 'Make', req: true, max: 40, placeholder: 'e.g. Hyundai' },
+        { key: NC + 'model', label: 'Model', req: true, max: 40, placeholder: 'e.g. Kona' },
+        { key: NC + 'year', label: 'Year', type: 'int', min: 1980, max: 2100 },
+        { key: NC + 'plate', label: 'Plate', max: 30 },
+        { key: NC + 'color', label: 'Colour', max: 30 },
+      ].map((f) => ({ ...f, show: (v) => mode(v) === 'new' }));
+      return fields.flatMap((f) => {
+        if (f.key === 'vehicle_id') {
+          return [{ key: 'car_mode', label: 'Car', type: 'select', req: true, def: row?.operational_car_id ? 'op' : 'fleet', options: modes },
+            { ...f, label: 'Rental car', show: (v) => mode(v) === 'fleet' }];
+        }
+        if (f.key === 'car_text') return keepText ? [{ ...f, show: (v) => mode(v) === 'fleet' && !v.vehicle_id }] : [];
+        if (f.key === 'operational_car_id') return [{ ...f, show: (v) => mode(v) === 'op' }, ...newFields];
+        return [f];
+      });
+    },
+    beforeSave: async (vals) => {
+      const out = { ...vals };
+      if (out.car_mode === 'new') {
+        const make = String(out[NC + 'make'] || '').trim(); const model = String(out[NC + 'model'] || '').trim();
+        if (!make || !model) throw new Error(t('Type the make and model of the new car.'));
+        const car = { make, model, year: out[NC + 'year'] ?? null, plate: String(out[NC + 'plate'] || '').trim().toUpperCase(), color: String(out[NC + 'color'] || '').trim(), active: true };
+        const key = (o) => [o.make, o.model, o.year || 0, o.plate || ''].join('|').toLowerCase();
+        const dup = (S.data.operational_cars || []).find((o) => o.id !== created?.id && key(o) === key(car));
+        if (dup) throw new Error(`${t('This operational car is already in the list.')} ${t('Pick it under Operational car.')}`);
+        created = created ? await S.backend.update('operational_cars', created.id, car) : await S.backend.insert('operational_cars', car);
+        await reload('operational_cars');
+        out.operational_car_id = created.id;
+      }
+      if (out.car_mode === 'new' || out.car_mode === 'op') { out.vehicle_id = null; if ('car_text' in out) out.car_text = ''; }
+      if (out.car_mode === 'fleet') out.operational_car_id = null;
+      if (out.vehicle_id && 'car_text' in out) out.car_text = '';
+      for (const k of Object.keys(out)) if (k === 'car_mode' || k.startsWith(NC)) delete out[k];
+      return out;
+    },
+  };
+}
+
 export function expensesPage(root) {
   // v3.16: a new expense can register a new supplier in the same form, like a supplier bill
   const sf = billSupplierForm({ optional: true });
+  const cf = expenseCarForm();
   const v = recordsView('expenses', {
-    // a car typed by hand: admin and super admin only
-    formFields: (f, row) => { if (!row) sf.reset(); const admin = S.me?.role === 'admin' || S.isSuperAdmin;
-      // the hand-typed car needs the expenses.car_text column (v3.16 SQL, second version); without it the field is left out
-      const hasCol = (S.data.expenses || []).some((e) => 'car_text' in e);
-      return sf.formFields(admin && hasCol ? f : f.filter((x) => x.key !== 'car_text'), row); },
-    beforeSave: async (vals, row) => { const out = await sf.beforeSave(vals, row); if (out.vehicle_id && 'car_text' in out) out.car_text = ''; return out; },
+    formFields: (f, row) => { if (!row) sf.reset(); return sf.formFields(cf.formFields(f, row), row); },
+    beforeSave: async (vals, row) => cf.beforeSave(await sf.beforeSave(vals, row), row),
+    headerExtra: () => (S.can('operational_cars', 'write') ? html`<a class="btn ghost" href="#/setup?tab=operational_cars">${icon('car')} ${t('Operational cars')}</a>` : ''),
     rowActions: (e) => actBtn('files', e.id, 'file-text', 'Documents'),
   });
   const title = (e) => [e?.invoice_no, t(e?.category), fmtDate(e?.spent_on)].filter(Boolean).join(' · ');

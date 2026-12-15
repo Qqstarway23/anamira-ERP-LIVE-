@@ -182,6 +182,8 @@ const MATRIX = {
   activity:      { read: [] },   // the super admin only: see superAdmin() below
   branches: SETUP, departments: SETUP, masters: SETUP, tariff_groups: SETUP, tariff_cards: SETUP, employees: SETUP,
   suppliers:     { write: ['admin', 'manager', 'accountant'], remove: ['admin'] },
+  // v3.21: company cars that are not rented out (20261215000004_operational_cars.sql). Only the admin adds or changes them.
+  operational_cars: { read: ['admin', 'manager', 'accountant'], write: ['admin'], remove: ['admin'] },
   movements:     { write: ['admin', 'manager', 'agent', 'staff'], remove: ['admin'] },
   inspections:   { write: ['admin', 'manager', 'agent', 'staff'], remove: ['admin'] },   // written through check_out_in()
   damages:       { write: ['admin', 'manager', 'agent', 'staff'], remove: ['admin'] },
