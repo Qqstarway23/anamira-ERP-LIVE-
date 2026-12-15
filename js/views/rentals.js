@@ -74,7 +74,7 @@ function rentalForm(row, prefill = {}) {
   const isNew = !row;
   const now = new Date(); now.setMinutes(0, 0, 0); now.setHours(now.getHours() + 1);
   const home = S.me?.branch_id || S.data.branches.find((b) => b.active !== false)?.id || null;
-  const r = row || { start_at: now.toISOString(), end_at: new Date(now.getTime() + 3 * 86400000).toISOString(), vat_rate: S.settings?.vat_rate ?? 5, deposit: S.settings?.default_deposit ?? 1000, fuel_out: 'full', status: 'booked', extras: 0, discount: 0,
+  const r = row || { start_at: now.toISOString(), end_at: new Date(now.getTime() + 3 * 86400000).toISOString(), vat_rate: S.settings?.rental_vat_rate ?? 0, deposit: S.settings?.default_deposit ?? 1000, fuel_out: 'full', status: 'booked', extras: 0, discount: 0,
     branch_out_id: home, branch_in_id: home, km_per_day: 0, extra_km_rate: 0, price_includes_vat: S.settings?.prices_include_vat !== false, ...prefill };
   if (isNew && r.odometer_out == null && r.vehicle_id) r.odometer_out = S.data.vehicles.find((c) => c.id === r.vehicle_id)?.odometer ?? null;
   // A new booking can also register a new customer in the same form (same fields as Customers → Add).
@@ -170,15 +170,15 @@ function rentalForm(row, prefill = {}) {
     if (ev && ['vehicle_id', 'start_at', 'end_at', 'customer_id', 'cust_mode'].includes(ev.target.name) && !rateTouched && car) { applyTariff(v); v = readForm(form, fields); }
     const lp = car ? listFor(v) : null;
     // A price that differs from the price list is allowed (a deal with the customer), but it is shown in red.
-    const handRate = lp && lp.rate > 0 && (!near(v.daily_rate, lp.rate) || v.price_includes_vat !== lp.incl);
+    const handRate = lp && lp.rate > 0 && (!near(v.daily_rate, lp.rate) || (num(v.vat_rate) > 0 && v.price_includes_vat !== lp.incl));
     const p = priceRental({ ...r, ...v });
     const cust = newCust(v) ? null : S.data.customers.find((c) => c.id === (v.customer_id || row?.customer_id));
     const owed = cust ? lastBalance(customerEntries(cust.id, S.data)) : 0;
     const over = cust && cust.account_type === 'credit' && num(cust.credit_limit) > 0 && owed + p.total - (row ? num(row.total) : 0) > num(cust.credit_limit);
     $('[data-quote]', w).innerHTML = html`
-      <div><span>${t('Days')}</span><b>${p.days}</b></div><div><span>${t('Before VAT')}</span><b>${money(p.subtotal)}</b></div>
-      <div><span>${t('VAT')} ${num(v.vat_rate ?? r.vat_rate)}%</span><b>${money(p.vat)}</b></div><div class="big"><span>${t('Total')}</span><b>${money(p.total)}</b></div>
-      <div class="wide"><span>${icon('receipt')} ${t(v.price_includes_vat ? 'The price includes VAT' : 'VAT is added on top of the price')}</span></div>
+      <div><span>${t('Days')}</span><b>${p.days}</b></div>${num(v.vat_rate ?? r.vat_rate) ? html`<div><span>${t('Before VAT')}</span><b>${money(p.subtotal)}</b></div>
+      <div><span>${t('VAT')} ${num(v.vat_rate ?? r.vat_rate)}%</span><b>${money(p.vat)}</b></div>` : html`<div><span>${t('VAT')}</span><b>${t('No VAT')}</b></div>`}<div class="big"><span>${t('Total')}</span><b>${money(p.total)}</b></div>
+      <div class="wide"><span>${icon('receipt')} ${t(!num(v.vat_rate ?? r.vat_rate) ? 'Rental without VAT' : v.price_includes_vat ? 'The price includes VAT' : 'VAT is added on top of the price')}</span></div>
       ${lp && lp.rate > 0 ? html`<div class="wide"><span>${icon('tag')} ${t('Price list')}: ${lp.card ? html`${t('Tariff card')} ${lp.card.name}${lp.card.customer_id ? ` · ${t('Corporate')}` : ''}` : t('Car price')}</span><b>${money(lp.rate)} ${t(lp.incl ? 'incl. VAT' : '+ VAT')}</b></div>` : ''}
       ${handRate ? html`<div class="wide warn">${icon('triangle-alert')} ${t('Price changed by hand')}: ${money(v.daily_rate)} ${t(v.price_includes_vat ? 'incl. VAT' : '+ VAT')} · ${t('Price list')} ${money(lp.rate)} ${t(lp.incl ? 'incl. VAT' : '+ VAT')} <button type="button" class="btn sm ghost" data-listprice>${t('Use list price')}</button></div>` : ''}
       ${cust && owed > 0.009 ? html`<div class="wide"><span>${t('Customer already owes')}</span><b class="neg">${money(owed)}</b></div>` : ''}
@@ -522,7 +522,7 @@ function detail(r) {
         ${r.days_charged ? html`<p class="muted small">${icon('lock')} ${t('Days set by the super admin')}</p>` : ''}
         ${S.isSuperAdmin && r.status !== 'cancelled' ? html`<button class="btn sm ghost" data-daysedit>${icon('pencil')} ${t('Edit days (super admin)')}</button>` : ''}
         ${S.isSuperAdmin && r.status === 'returned' ? html`<button class="btn sm ghost" data-returnfix>${icon('clock')} ${t('Correct return time (super admin)')}</button>` : ''}</section>
-      <section class="money-box"><div><span>${t('Before VAT')}</span><b>${money(r.subtotal)}</b></div><div><span>${t('VAT')} ${num(r.vat_rate)}% · ${t(r.price_includes_vat ? 'incl. VAT' : '+ VAT')}</span><b>${money(r.vat)}</b></div>
+      <section class="money-box">${num(r.vat_rate) || num(r.vat) ? html`<div><span>${t('Before VAT')}</span><b>${money(r.subtotal)}</b></div><div><span>${t('VAT')} ${num(r.vat_rate)}% · ${t(r.price_includes_vat ? 'incl. VAT' : '+ VAT')}</span><b>${money(r.vat)}</b></div>` : html`<div><span>${t('VAT')}</span><b>${t('No VAT')}</b></div>`}
         ${num(r.extra_km_charge) ? html`<div><span>${t('Extra km')}</span><b>${money(r.extra_km_charge)}</b></div>` : ''}
         <div><span>${t('Total')}</span><b>${money(r.total)}</b></div>${(() => { const fx = finesOf(r, b); return html`${fx.fines ? html`<div><span>${t('Fines')} · ${FINES_DESC}</span><b>${money(fx.fines)}</b></div>` : ''}
         ${fx.other ? html`<div><span>${t('Invoiced')}</span><b>${money(fx.other)}</b></div>` : ''}
@@ -728,7 +728,7 @@ function editDays(r) {
     const fromDates = priceRental({ ...r, ...v, days_charged: null, returned_at: returned ? v.returned_at : null }, { priorKm: priorKm(r.id), withKm: returned }).days;
     $('[data-quote]', w).innerHTML = html`<div><span>${t('Days')}</span><b>${p.days}</b></div>
       ${v.days_charged ? html`<div><span>${t('Days from the dates')}</span><b>${fromDates}</b></div>` : ''}
-      <div><span>${t('Before VAT')}</span><b>${money(p.subtotal)}</b></div><div><span>${t('VAT')} ${num(r.vat_rate)}%</span><b>${money(p.vat)}</b></div>
+      ${num(r.vat_rate) ? html`<div><span>${t('Before VAT')}</span><b>${money(p.subtotal)}</b></div><div><span>${t('VAT')} ${num(r.vat_rate)}%</span><b>${money(p.vat)}</b></div>` : html`<div><span>${t('VAT')}</span><b>${t('No VAT')}</b></div>`}
       <div class="big"><span>${t('Total')}</span><b>${money(p.total)}</b></div>
       <div class="wide"><span>${t('Was')}</span><b>${r.days} ${t('Days')} · ${money(r.total)}</b></div>`.toString();
   };
@@ -799,10 +799,10 @@ function printContract(r) {
     ${r.driver_name ? html`<p><b>Additional driver · سائق إضافي:</b> ${r.driver_name}${r.driver_license ? ` · Licence ${r.driver_license}` : ''}${r.driver_phone ? ` · ${r.driver_phone}` : ''}</p>` : ''}
     <p>Pick-up ${nameOf(S.data.branches, r.branch_out_id) || '—'} · Return ${nameOf(S.data.branches, r.branch_in_id) || '—'}</p>
     <table><tr><th>From</th><td>${fmtDateTime(r.start_at)}</td><th>To</th><td>${fmtDateTime(r.end_at)}</td></tr>
-      <tr><th>Days</th><td>${r.days}</td><th>Daily rate</th><td>${money(r.daily_rate)}${r.price_includes_vat ? ' incl. VAT' : ' + VAT'}</td></tr>
+      <tr><th>Days</th><td>${r.days}</td><th>Daily rate</th><td>${money(r.daily_rate)}${!num(r.vat_rate) && !num(r.vat) ? '' : r.price_includes_vat ? ' incl. VAT' : ' + VAT'}</td></tr>
       <tr><th>Extras</th><td>${money(r.extras)}</td><th>Discount</th><td>${money(r.discount)}</td></tr>
       ${num(r.extra_km_charge) ? html`<tr><th>Extra km</th><td colspan="3">${money(r.extra_km_charge)}</td></tr>` : ''}
-      <tr><th>Amount before VAT</th><td>${money(r.subtotal)}</td><th>VAT ${num(r.vat_rate)}%${r.price_includes_vat ? ' (included)' : ''}</th><td>${money(r.vat)}</td></tr>
+      ${!num(r.vat_rate) && !num(r.vat) ? html`<tr><th>VAT</th><td colspan="3">No VAT</td></tr>` : html`<tr><th>Amount before VAT</th><td>${money(r.subtotal)}</td><th>VAT ${num(r.vat_rate)}%${r.price_includes_vat ? ' (included)' : ''}</th><td>${money(r.vat)}</td></tr>`}
       <tr><th>Total</th><td colspan="3"><b>${money(r.total)}</b></td></tr>
       ${(() => { const fx = finesOf(r, b); return html`${fx.fines ? html`<tr><th>Fines · المخالفات (${FINES_DESC})</th><td colspan="3">${money(fx.fines)}</td></tr>` : ''}
         ${fx.other ? html`<tr><th>Other invoices</th><td colspan="3">${money(fx.other)}</td></tr>` : ''}

@@ -63,7 +63,8 @@ export function applyDocVat(table, next, prev, companyRate) {
   return next;
 }
 // The VAT check: every rental, open invoice, open bill and expense with its VAT treatment and any issue.
-export function vatCheckRows(d, companyRate = 5) {
+// v3.17: rentalRate = settings.rental_vat_rate. While it is 0 (rentals are non-VAT) an agreement without VAT is not asked about.
+export function vatCheckRows(d, companyRate = 5, rentalRate = 0) {
   const near = (a, b) => Math.abs(round2(a) - round2(b)) <= 0.01;
   const inside = (gross, r) => round2(gross * r / (100 + r));
   const out = [];
@@ -79,7 +80,7 @@ export function vatCheckRows(d, companyRate = 5) {
       vat_rate: rate, net: num(x.subtotal), vat: num(x.vat), total: num(x.total), issue: null, severity: null, message: null, fix_mode: null, new_net: null, new_vat: null, new_total: null };
     if (!near(num(x.vat), want) || !near(num(x.total), num(x.subtotal) + num(x.vat))) Object.assign(row, { issue: 'vat_mismatch', severity: 'error', message: `VAT ${num(x.vat).toFixed(2)} does not match the agreement (should be ${want.toFixed(2)})` });
     else if (onTop) Object.assign(row, { issue: 'vat_on_top_of_inclusive', severity: 'error', message: `The daily rate ${num(x.daily_rate).toFixed(2)} is a VAT-inclusive price, but ${rate}% VAT was added on top: the customer is charged ${num(x.total).toFixed(2)} instead of ${num(x.subtotal).toFixed(2)}` });
-    else if (rate === 0 && num(x.subtotal) > 0) Object.assign(row, { issue: 'no_vat', severity: 'check', message: `No VAT on this agreement. If the price included VAT, the total ${num(x.total).toFixed(2)} holds ${inside(gross, fixRate).toFixed(2)} VAT` });
+    else if (rate === 0 && num(x.subtotal) > 0 && num(rentalRate) > 0) Object.assign(row, { issue: 'no_vat', severity: 'check', message: `No VAT on this agreement. If the price included VAT, the total ${num(x.total).toFixed(2)} holds ${inside(gross, fixRate).toFixed(2)} VAT` });
     if (['vat_on_top_of_inclusive', 'no_vat'].includes(row.issue)) Object.assign(row, { fix_mode: 'inclusive', new_vat: inside(gross, fixRate), new_net: round2(gross - inside(gross, fixRate)), new_total: gross });
     out.push(row);
   }

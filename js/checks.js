@@ -98,7 +98,8 @@ export function runChecks(d, settings = {}, tb = null) {
   for (const r of (d.rentals || []).filter((x) => ['booked', 'active'].includes(x.status) && !swapped.has(x.id))) {
     const lp = listPrice(d.tariff_cards, (d.vehicles || []).find((v) => v.id === r.vehicle_id), r.customer_id, r.start_at, r.end_at);
     if (!lp || !(lp.rate > 0)) continue;
-    if (near(num(r.daily_rate), lp.rate) && (r.price_includes_vat !== false) === lp.incl) continue;
+    // v3.17: on an agreement without VAT the VAT basis does not matter, only the rate
+    if (near(num(r.daily_rate), lp.rate) && (!num(r.vat_rate) || (r.price_includes_vat !== false) === lp.incl)) continue;
     add('rentals', r, 'price', 'check', `Daily rate ${amt(r.daily_rate)} ${incl(r.price_includes_vat !== false)}, but the price list says ${amt(lp.rate)} ${incl(lp.incl)} (${lp.card ? `tariff card ${lp.card.name}` : 'car price'}). If it was not agreed with the customer, correct it under Edit.`,
       `price:rentals:${r.id}:${amt(r.daily_rate)}:${r.price_includes_vat !== false}:${amt(lp.rate)}:${lp.incl}`, { field: 'daily_rate' });
   }
@@ -106,7 +107,7 @@ export function runChecks(d, settings = {}, tb = null) {
   // 2. VAT: miscalculated VAT on agreements, invoices, bills and expenses (same rules as Accounting → VAT check).
   //    "No VAT" notes are left to the VAT check page: they are a question, not a wrong number.
   const vtab = { rental: 'rentals', invoice: 'invoices', bill: 'bills', expense: 'expenses' };
-  for (const v of vatCheckRows({ ...d, rentals: d.rentals || [], customers: d.customers || [], vehicles: d.vehicles || [] }, num(settings?.vat_rate) || 5)) {
+  for (const v of vatCheckRows({ ...d, rentals: d.rentals || [], customers: d.customers || [], vehicles: d.vehicles || [] }, num(settings?.vat_rate) || 5, num(settings?.rental_vat_rate))) {
     if (!v.issue || v.issue === 'no_vat') continue;
     const table = vtab[v.source]; const row = (d[table] || []).find((x) => x.id === v.id); if (!row) continue;
     add(table, row, 'vat', v.severity === 'error' ? 'wrong' : 'check', `${v.message}.`, `vat:${table}:${v.id}:${amt(v.vat)}:${amt(v.total)}`, { field: 'vat' });
