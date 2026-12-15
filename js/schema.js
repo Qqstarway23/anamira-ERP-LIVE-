@@ -10,6 +10,8 @@ import { S } from './store.js';
 import { customerEntries, supplierEntries, employeeEntries, lastBalance } from './ledger.js';
 
 const carLabel = (v) => `${plate(v)} · ${carName(v)}`;
+// v3.21: an operational car (company car, not rented out): "Hyundai Kona 2024 · J 55"
+export const opCarLabel = (o) => (o ? `${[o.make, o.model, o.year].filter(Boolean).join(' ')}${o.plate ? ` · ${o.plate}` : ''}` : '');
 const expiry = (d, days = 30) => {
   if (!d) return '—';
   const n = daysUntil(d);
@@ -280,7 +282,7 @@ export const RESOURCES = {
     // the category from it (20261214000001_expenses_journal_edit.sql). Every picker can be typed in, dates are DD-MM-YYYY.
     title: 'Expenses', icon: 'receipt', singular: 'expense', formOpts: { search: true, dmy: true },
     search: ['description', 'category', 'invoice_no', (r, x) => nameOf(x.data.suppliers, r.supplier_id), (r, x) => acctLabel(x.data.accounts?.find((a) => a.id === r.account_id)),
-      (r, x) => (r.vehicle_id ? carLabel(x.vehicles[r.vehicle_id]) : r.car_text || '')],
+      (r, x) => (r.vehicle_id ? carLabel(x.vehicles[r.vehicle_id]) : r.operational_car_id ? opCarLabel(x.data.operational_cars?.find((o) => o.id === r.operational_car_id)) : r.car_text || '')],
     filters: { key: 'category', values: ['fuel', 'salary', 'rent', 'utilities', 'insurance', 'registration', 'marketing', 'office', 'other'] },
     fields: [
       { key: 'spent_on', label: 'Date', type: 'date', req: true, def: () => new Date().toISOString() },
@@ -293,6 +295,9 @@ export const RESOURCES = {
       { key: 'vehicle_id', label: 'Car', type: 'ref', ref: 'vehicles', refLabel: carLabel, help: 'Type the plate, make or model to find the car.' },
       // v3.16: admin and super admin only (expensesPage drops it for others; the database checks it too)
       { key: 'car_text', label: 'Car not in the list (typed by hand)', max: 80, show: (v) => !v.vehicle_id, placeholder: 'e.g. Nissan Patrol · Dubai A 12345' },
+      // v3.21: a company car that is not rented out (expensesPage turns the car fields into Rental car / Operational car / New car)
+      { key: 'operational_car_id', label: 'Operational car', type: 'ref', ref: 'operational_cars', refLabel: opCarLabel, refFilter: active,
+        show: (v) => !v.vehicle_id, help: 'Company cars that are not rented out, for example the Hyundai Kona or the KIA K8.' },
       cashField('Paid from'),
     ],
     // An expense saved before v3.16 may have no account: it keeps posting to the account of its category until one is picked.
@@ -308,10 +313,36 @@ export const RESOURCES = {
         csv: (r, x) => nameOf(x.data.suppliers, r.supplier_id) },
       { label: 'Invoice no.', csvOnly: true, csv: (r) => r.invoice_no },
       { label: 'Category', csvOnly: true, csv: (r) => r.category },
-      { label: 'Car', cell: (r, x) => (r.vehicle_id ? plateTag(x.vehicles[r.vehicle_id]) : r.car_text ? html`${r.car_text}<small class="muted block">${t('typed by hand')}</small>` : '—'),
-        csv: (r, x) => (r.vehicle_id ? plate(x.vehicles[r.vehicle_id]) : r.car_text || '') },
+      { label: 'Car', cell: (r, x) => { const o = r.operational_car_id && x.data.operational_cars?.find((y) => y.id === r.operational_car_id);
+        return r.vehicle_id ? plateTag(x.vehicles[r.vehicle_id]) : o ? html`${opCarLabel(o)}<small class="muted block">${t('operational car')}</small>`
+          : r.car_text ? html`${r.car_text}<small class="muted block">${t('typed by hand')}</small>` : '—'; },
+        csv: (r, x) => (r.vehicle_id ? plate(x.vehicles[r.vehicle_id]) : r.operational_car_id ? opCarLabel(x.data.operational_cars?.find((o) => o.id === r.operational_car_id)) : r.car_text || '') },
       { label: 'Method', cell: (r) => t(r.method), key: 'method' },
       { label: 'Amount', cell: docTotal, cls: 'num', csv: (r) => +r.amount + +r.vat },
+    ],
+  },
+
+  // v3.21: company cars that are not rented out. Never part of the fleet, rentals or dashboards; picked on expenses.
+  operational_cars: {
+    title: 'Operational cars', icon: 'car', singular: 'operational car', search: ['make', 'model', 'plate', 'color', 'notes', (r) => String(r.year || '')],
+    fields: [
+      { key: 'make', label: 'Make', req: true, max: 40, placeholder: 'e.g. Hyundai' },
+      { key: 'model', label: 'Model', req: true, max: 40, placeholder: 'e.g. Kona' },
+      { key: 'year', label: 'Year', type: 'int', min: 1980, max: 2100 },
+      { key: 'plate', label: 'Plate', max: 30, placeholder: 'e.g. Dubai J 12345' },
+      { key: 'color', label: 'Colour', max: 30 },
+      { key: 'active', label: 'Active', type: 'checkbox', def: true },
+      { key: 'notes', label: 'Notes', max: 300, span: true },
+    ],
+    columns: [
+      { label: 'Car', cell: (r) => html`<b>${[r.make, r.model, r.year].filter(Boolean).join(' ')}</b>${r.notes ? html`<small class="muted block">${r.notes}</small>` : ''}`, csv: (r) => [r.make, r.model, r.year].filter(Boolean).join(' ') },
+      { label: 'Plate', cell: (r) => (r.plate ? html`<span class="mono">${r.plate}</span>` : '—'), key: 'plate' },
+      { label: 'Colour', cell: (r) => r.color || '—', key: 'color' },
+      { label: 'Expenses', cell: (r, x) => x.data.expenses.filter((e) => e.operational_car_id === r.id).length, cls: 'num',
+        csv: (r, x) => x.data.expenses.filter((e) => e.operational_car_id === r.id).length },
+      { label: 'Spent', cell: (r, x) => money(x.data.expenses.filter((e) => e.operational_car_id === r.id).reduce((a, e) => a + num(e.amount) + num(e.vat), 0)), cls: 'num',
+        csv: (r, x) => x.data.expenses.filter((e) => e.operational_car_id === r.id).reduce((a, e) => a + num(e.amount) + num(e.vat), 0) },
+      { label: 'Status', cell: (r) => yesNo(r.active), csv: (r) => (r.active === false ? 'inactive' : 'active') },
     ],
   },
 

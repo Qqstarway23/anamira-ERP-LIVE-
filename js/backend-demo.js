@@ -52,8 +52,8 @@ function seed() {
     V(3, 'B', '42894', 'GMC', 'Yukon', 2024, 'suv', 750, 4500, 16500, { color: 'Black', insurance_expiry: day(9), tariff_group_id: id('9', 2), sipp_code: 'FFAR' }),
     V(4, 'CC', '76781', 'Ford', 'Mustang', 2025, 'sports', 650, 3900, 14300, { color: 'Blue', tariff_group_id: id('9', 3), sipp_code: 'STAR' }),
     V(5, 'D', '87201', 'Nissan', 'Rogue', 2024, 'suv', 250, 1500, 5500, { color: 'White', tariff_group_id: id('9', 2), sipp_code: 'IFAR', last_service_km: 17000, salik_rate: 5, darb_rate: 5 }),
-    V(6, 'DD', '71278', 'Nissan', 'Sentra', 2024, 'sedan', 170, 1020, 3740, { color: 'Silver', registration_expiry: day(5), tariff_group_id: id('9', 1), sipp_code: 'CDAR' }),
-    V(7, 'Q', '83931', 'Nissan', 'Sentra', 2025, 'sedan', 180, 1080, 3960, { color: 'Grey', tariff_group_id: id('9', 1), sipp_code: 'CDAR' }),
+    V(6, 'DD', '71278', 'Nissan', 'Sentra', 2024, 'sedan', 170, 1020, 3740, { color: 'Black', registration_expiry: day(5), tariff_group_id: id('9', 1), sipp_code: 'CDAR' }),
+    V(7, 'Q', '83931', 'Nissan', 'Sentra', 2025, 'sedan', 180, 1080, 3960, { color: 'Blue', tariff_group_id: id('9', 1), sipp_code: 'CDAR' }),
     V(8, 'DD', '83795', 'Nissan', 'Sentra', 2023, 'sedan', 160, 960, 3520, { color: 'White', tariff_group_id: id('9', 1), sipp_code: 'CDAR' }),
     V(9, 'O', '45189', 'Mercedes-Benz', 'E 320', 2023, 'luxury', 550, 3300, 12100, { color: 'Black', tariff_group_id: id('9', 3), sipp_code: 'PDAR' }),
   ];
@@ -282,12 +282,22 @@ function upgradeVat(db) {
   return true;
 }
 
+// v3.21 (20261215000004_operational_cars.sql): company cars that are not rented out
+function upgradeOpCars(db) {
+  if (!db.operational_cars) {
+    const now = new Date().toISOString();
+    db.operational_cars = [['Hyundai', 'Kona'], ['KIA', 'K8']].map(([make, model]) => ({ id: crypto.randomUUID(), make, model, year: null, plate: '', color: '', notes: '', active: true, created_by: null, created_at: now, updated_at: now }));
+  }
+  (db.expenses || []).forEach((e) => { e.operational_car_id ??= null; });
+}
+
 export function createDemoBackend() {
   let db;
   try { db = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { db = null; }
   const fresh = !db || !db.seq || !db.movements;
   if (fresh) db = seed();
   db.past_rentals ||= []; // v3.12
+  upgradeOpCars(db);
   let role = db.viewAs || 'admin';
   const glCtx = { me: () => meId(), hasRole: (...r) => r.includes(role) };
   let gl;
@@ -576,7 +586,8 @@ export function createDemoBackend() {
     payments: { kind: 'payment', method: 'cash', note: '' },
     fines: { kind: 'salik', source: '', reference: '', plate_code: '', location: '', description: '', black_points: 0, admin_fee: 0, fee_vat: null, charge_rate: null, fee_typed: false, status: 'new', vehicle_id: null, rental_id: null, customer_id: null, employee_id: null, invoice_id: null, reconciled_at: null },
     maintenance: { kind: 'service', job_type: '', description: '', vendor: '', supplier_id: null, employee_id: null, cost: 0, status: 'open', closed_on: null, expected_on: null },
-    expenses: { category: 'other', description: '', vat: 0, method: 'cash', vehicle_id: null, supplier_id: null, invoice_no: '', car_text: '' },
+    expenses: { category: 'other', description: '', vat: 0, method: 'cash', vehicle_id: null, supplier_id: null, invoice_no: '', car_text: '', operational_car_id: null },
+    operational_cars: { year: null, plate: '', color: '', notes: '', active: true },
     branches: { address: '', phone: '', active: true }, departments: { active: true }, masters: { parent: '', sort: 0, active: true },
     employees: { designation: '', department_id: null, branch_id: null, phone: '', email: '', emirates_id: '', passport_number: '', license_number: '', license_expiry: null, joined_on: null, active: true, notes: '' },
     suppliers: { category: 'other', contact_person: '', phone: '', email: '', trn: '', address: '', active: true, notes: '' },
@@ -618,6 +629,18 @@ export function createDemoBackend() {
     if (table === 'suppliers') { if (!prev && !next.code) next.code = nextRef('S-', 'supplier'); uniq('suppliers', 'code', next.code, next.id, 'This code is already used.'); }
     if (table === 'employees') { if (!prev && !next.code) next.code = nextRef('E-', 'employee'); uniq('employees', 'code', next.code, next.id, 'This code is already used.'); }
     if (table === 'branches') uniq('branches', 'code', next.code, next.id, 'This code is already used.');
+    if (table === 'operational_cars') {   // private.operational_cars_before + operational_cars_uq
+      next.make = String(next.make || '').trim(); next.model = String(next.model || '').trim();
+      next.plate = String(next.plate || '').trim().toUpperCase(); next.color = String(next.color || '').trim(); next.notes = String(next.notes || '').trim();
+      if (!next.make || !next.model) throw new Error('Type the make and model of the new car.');
+      const key = (o) => [o.make, o.model, o.year || 0, o.plate || ''].join('|').toLowerCase();
+      if (db.operational_cars.some((o) => o.id !== next.id && key(o) === key(next))) throw new Error('This operational car is already in the list.');
+      if (prev) next.updated_at = new Date().toISOString();
+    }
+    if (table === 'expenses' && next.operational_car_id) {   // private.expenses_opcar
+      if (next.vehicle_id) throw new Error('Pick either a rental car or an operational car for this expense, not both.');
+      next.car_text = '';
+    }
     if (table === 'departments' || table === 'tariff_groups') uniq(table, 'name', next.name, next.id, 'This name is already in the list.');
     if (table === 'masters' && db.masters.some((m) => m.id !== next.id && m.kind === next.kind && m.value.toLowerCase() === String(next.value).toLowerCase() && (m.parent || '').toLowerCase() === (next.parent || '').toLowerCase())) throw new Error('This name is already in the list.');
     if (table === 'vehicles') {
@@ -960,7 +983,7 @@ export function createDemoBackend() {
     mode: 'demo',
     get role() { return role; },
     setRole(r) { role = r; db.viewAs = r; save(); },
-    reset() { db = seed(); db.viewAs = role; startGL(true); save(); },
+    reset() { db = seed(); upgradeOpCars(db); db.viewAs = role; startGL(true); save(); },
     async session() { return { user: { id: meId() } }; },
     onAuth() {},
     async updatePassword() { /* the demo has no password */ },
@@ -1096,6 +1119,7 @@ export function createDemoBackend() {
           employees: () => db.movements.some((m) => m.employee_id === id) || db.vouchers.some((v) => v.employee_id === id),
           suppliers: () => db.bills.some((b) => b.supplier_id === id) || db.vouchers.some((v) => v.supplier_id === id) || db.expenses.some((e) => e.supplier_id === id),
           tariff_groups: () => db.tariff_cards.some((c) => c.tariff_group_id === id),
+          operational_cars: () => db.expenses.some((e) => e.operational_car_id === id),
           accounts: () => db.journal_lines.some((l) => l.account_id === id) || db.gl_mappings.some((m) => m.account_id === id) || db.accounts.some((a) => a.parent_id === id)
             || ['payments', 'vouchers', 'expenses'].some((t) => db[t].some((x) => x.cash_account_id === id)) || ['bills', 'expenses', 'vouchers'].some((t) => db[t].some((x) => x.account_id === id)) || db.assets.some((a) => a.asset_account_id === id),
           currencies: () => id === (db.settings.currency || 'AED') || db.payments.some((p) => p.currency === id) || db.vouchers.some((v) => v.currency === id),

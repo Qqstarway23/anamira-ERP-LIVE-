@@ -38,6 +38,8 @@ export const mountSetup = tabbedPage([
   { id: 'branches', label: 'Branches', icon: 'map-pin', mount: listTab('branches') },
   { id: 'departments', label: 'Departments', icon: 'building', mount: listTab('departments') },
   { id: 'masters', label: 'Masters', icon: 'list', mount: listTab('masters', { beforeTable: sippGuide }) },
+  { id: 'operational_cars', label: 'Operational cars', icon: 'car', perm: ['operational_cars', 'read'], mount: listTab('operational_cars', {
+    beforeTable: () => html`<p class="muted small">${icon('info')} ${t('Company cars that are not rented out. They never appear in the fleet, rentals or dashboards; pick them on an expense.')}</p>` }) },
   { id: 'tariff_groups', label: 'Tariff groups', icon: 'layers', mount: listTab('tariff_groups') },
   { id: 'tariff_cards', label: 'Tariff cards', icon: 'tag', mount: listTab('tariff_cards', {
     beforeTable: () => html`<p class="muted small">${icon('info')} ${t('A rental picks the price automatically: the customer\'s own card for the car\'s tariff group first, otherwise the standard card of that group, otherwise the car\'s own rates.')}</p>` }) },
