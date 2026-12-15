@@ -50,6 +50,7 @@ const FRIENDLY = [
   [/team_invites_pkey/i, 'This email is already invited.'],
   [/team_invites_email_check/i, 'Enter a valid email address.'],
   [/access_ch(ec)?k|valid_access/i, 'Pick a valid access level for each area.'],
+  [/accounts_parent_id_fkey/i, 'This main account has sub-accounts: move or delete them first.'],
   [/violates foreign key|still referenced/i, 'This record is used elsewhere (for example by a rental or payment), so it cannot be deleted.'],
   [/row-level security|permission denied/i, 'Your role is not allowed to do this.'],
   [/Invalid login credentials/i, 'Wrong email or password.'],

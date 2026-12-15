@@ -150,6 +150,19 @@ Object.assign(AR, { 'Main Account': 'الحساب الرئيسي', 'Invoice no.'
   'Statement of account': 'كشف الحساب', 'Grand total': 'الإجمالي العام', 'Opening': 'الرصيد الافتتاحي', 'Closing': 'الرصيد الختامي',
   'Balances are debits minus credits: a minus sign is a credit balance (income, money owed to others). Click an account to open its ledger.': 'الأرصدة = المدين ناقص الدائن: الإشارة السالبة رصيد دائن (إيرادات، مبالغ مستحقة للغير). اضغط على الحساب لفتح دفتره.' });
 
+// v3.18 main accounts and sub-accounts
+Object.assign(AR, { 'Main account (parent)': 'الحساب الرئيسي (الأب)', 'Classification': 'التصنيف المحاسبي', 'Classification heading': 'عنوان تصنيف',
+  'Leave empty to make this a Main Account. Pick a main account to make this a Sub-Account under it: its balance then counts in the main account.': 'اتركه فارغًا ليكون هذا حسابًا رئيسيًا. اختر حسابًا رئيسيًا ليصبح هذا حسابًا فرعيًا تحته، ويُضاف رصيده إلى الحساب الرئيسي.',
+  'How the account is treated in the trial balance, balance sheet and income statement. A sub-account takes the classification of its main account.': 'كيف يُعامل الحساب في ميزان المراجعة والميزانية العمومية وقائمة الدخل. الحساب الفرعي يأخذ تصنيف حسابه الرئيسي.',
+  'Transactions can be posted to this account': 'يمكن ترحيل القيود إلى هذا الحساب',
+  'Classification heading (statements list the accounts under it directly)': 'عنوان تصنيف (القوائم المالية تعرض الحسابات تحته مباشرة)',
+  'Add sub-account': 'إضافة حساب فرعي', 'posted directly': 'مُرحّل عليه مباشرة', 'Show': 'العرض',
+  'Main accounts and sub-accounts': 'الحسابات الرئيسية والفرعية', 'Main accounts only': 'الحسابات الرئيسية فقط',
+  'Any account can be a Main Account: add Sub-Accounts under it with the + button. A main account shows the total of its sub-accounts, in the statements too. The classification (asset, liability, equity, income or expense) is set on the main account and its sub-accounts follow it.': 'أي حساب يمكن أن يكون حسابًا رئيسيًا: أضف تحته حسابات فرعية بزر +. يعرض الحساب الرئيسي مجموع حساباته الفرعية، وكذلك في القوائم المالية. التصنيف (أصل، خصوم، حقوق ملكية، إيرادات، مصروفات) يُحدد في الحساب الرئيسي وتتبعه حساباته الفرعية.',
+  'An account with entries cannot be deleted: make it inactive instead.': 'لا يمكن حذف حساب عليه قيود: اجعله غير نشط بدلًا من ذلك.',
+  'Main accounts in bold show the total of their sub-accounts; the total at the bottom counts each amount once.': 'الحسابات الرئيسية بالخط العريض تعرض مجموع حساباتها الفرعية، والإجمالي في الأسفل يحسب كل مبلغ مرة واحدة.',
+  'This main account has sub-accounts: move or delete them first.': 'هذا الحساب الرئيسي له حسابات فرعية: انقلها أو احذفها أولًا.' });
+
 let lang = 'en';
 try { lang = localStorage.getItem('anamira.lang') || 'en'; } catch { /* storage blocked */ }
 export const getLang = () => lang;

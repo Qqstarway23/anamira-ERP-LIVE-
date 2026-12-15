@@ -561,24 +561,43 @@ export const RESOURCES = {
   // ── Accounting ─────────────────────────────────────────────────────────────
   accounts: {
     title: 'Chart of accounts', icon: 'layers', singular: 'account',
-    search: ['code', 'name', 'name_ar', 'bank_name', 'account_number'],
+    search: ['code', 'name', 'name_ar', 'bank_name', 'account_number', (r, x) => mainOf(r, x.data.accounts)?.name || ''],
     filters: { key: 'type', values: ACCOUNT_TYPES },
+    // v3.18: the list follows the account tree: each main account with its sub-accounts right under it
+    order: (rows, data) => treeOrder(rows, data.accounts),
     fields: [
+      { key: 'parent_id', label: 'Main account (parent)', type: 'ref', ref: 'accounts', refLabel: acctLabel, span: true,
+        refFilter: (a, row) => a.active !== false && a.id !== row.id && !isUnder(a, row.id, S.data.accounts),
+        help: 'Leave empty to make this a Main Account. Pick a main account to make this a Sub-Account under it: its balance then counts in the main account.' },
       { key: 'code', label: 'Code', req: true, max: 12, pattern: '[0-9A-Za-z.\\-]{1,12}' },
       { key: 'name', label: 'Name', req: true, max: 120 }, { key: 'name_ar', label: 'Arabic name', max: 120 },
-      { key: 'type', label: 'Main Account', type: 'select', req: true, def: 'expense', options: ACCOUNT_TYPES },
+      { key: 'type', label: 'Classification', type: 'select', req: true, def: 'expense', options: ACCOUNT_TYPES, show: (v) => !v.parent_id,
+        help: 'How the account is treated in the trial balance, balance sheet and income statement. A sub-account takes the classification of its main account.' },
       { key: 'subtype', label: 'Sub-type', type: 'select', req: true, def: 'expense', options: [...new Set(Object.values(ACCOUNT_SUBTYPES).flat())], help: 'Cash and bank accounts feed the cash flow; receivable, payable and VAT accounts are used by the system.' },
-      { key: 'parent_id', label: 'Heading', type: 'ref', ref: 'accounts', refLabel: acctLabel, refFilter: (a, row) => !a.postable && a.id !== row.id },
-      { key: 'postable', label: 'Can be posted to (not a heading)', type: 'checkbox', def: true },
+      { key: 'postable', label: 'Transactions can be posted to this account', type: 'checkbox', def: true },
+      { key: 'is_category', label: 'Classification heading (statements list the accounts under it directly)', type: 'checkbox', def: false, show: (v) => !v.parent_id && !v.postable },
       { key: 'active', label: 'Active', type: 'checkbox', def: true },
       { key: 'bank_name', label: 'Bank name', max: 80, show: (v) => v.subtype === 'bank' }, { key: 'account_number', label: 'Account no. / IBAN', max: 40, show: (v) => v.subtype === 'bank' },
       { key: 'description', label: 'Description', type: 'textarea', span: true },
     ],
+    // A sub-account takes the classification of its main account (the database does the same).
+    fromForm: (v) => {
+      const par = v.parent_id && S.data.accounts.find((a) => a.id === v.parent_id);
+      const out = { ...v, is_category: !!(v.is_category && !v.parent_id && !v.postable) };
+      if (par) {
+        out.type = par.type;
+        if (!(ACCOUNT_SUBTYPES[par.type] || []).includes(out.subtype)) out.subtype = (ACCOUNT_SUBTYPES[par.type] || []).includes(par.subtype) ? par.subtype : 'other';
+      }
+      return out;
+    },
     columns: [
       { label: 'Code', cell: (r) => html`<b class="mono">${r.code}</b>`, key: 'code' },
-      { label: 'Account', cell: (r, x) => html`<span class="${r.postable ? '' : 'strong'}" style="padding-inline-start:${(depthOf(r, x.data.accounts)) * 14}px">${r.name}</span>${r.name_ar ? html`<small class="muted block" dir="rtl">${r.name_ar}</small>` : ''}`, key: 'name' },
-      { label: 'Main Account', cell: (r) => html`${t(r.type)}<small class="muted block">${t(r.subtype)}${r.postable ? '' : ` · ${t('Heading')}`}</small>`, key: 'type' },
-      { label: 'Balance', cell: (r, x) => { const b = x.data.gl_balance?.[r.id]; return b == null ? '' : html`<a href="#/accounting?tab=ledger&account=${r.id}">${money(b)}</a>`; }, cls: 'num', csv: (r, x) => x.data.gl_balance?.[r.id] },
+      { label: 'Account', cell: (r, x) => { const main = hasSubs(r, x.data.accounts);
+        return html`<span class="${main || !r.postable ? 'strong' : ''}" style="padding-inline-start:${(depthOf(r, x.data.accounts)) * 14}px">${r.name}</span>${main ? html` <span class="badge gray">${t(r.is_category ? 'Classification heading' : 'Main Account')}</span>` : ''}${r.name_ar ? html`<small class="muted block" dir="rtl">${r.name_ar}</small>` : ''}`; }, key: 'name' },
+      { label: 'Main Account', cell: (r, x) => { const p = mainOf(r, x.data.accounts); return p ? html`<span class="muted">${p.code} · ${p.name}</span>` : ''; },
+        csv: (r, x) => acctLabel(mainOf(r, x.data.accounts)) },
+      { label: 'Classification', cell: (r) => html`${t(r.type)}<small class="muted block">${t(r.subtype)}${r.postable ? '' : ` · ${t('Heading')}`}</small>`, key: 'type' },
+      { label: 'Balance', cell: (r, x) => { const b = x.data.gl_balance?.[r.id]; return b == null ? '' : r.postable ? html`<a href="#/accounting?tab=ledger&account=${r.id}">${money(b)}</a>` : money(b); }, cls: 'num', csv: (r, x) => x.data.gl_balance?.[r.id] },
       { label: 'Status', cell: (r) => yesNo(r.active), csv: (r) => (r.active ? 'active' : 'inactive') },
     ],
   },
@@ -636,6 +655,28 @@ export const RESOURCES = {
   },
 };
 const depthOf = (a, all) => { let n = 0; for (let p = a.parent_id; p && n < 8; n++) p = (all || []).find((x) => x.id === p)?.parent_id; return n; };
+// v3.18 account tree helpers
+const mainOf = (a, all) => (a?.parent_id ? (all || []).find((x) => x.id === a.parent_id) : null);
+const hasSubs = (a, all) => (all || []).some((x) => x.parent_id === a.id);
+// is account a somewhere under account id (at any depth)?
+const isUnder = (a, id, all) => { if (!id) return false; for (let p = a.parent_id, n = 0; p && n < 25; n++) { if (p === id) return true; p = (all || []).find((x) => x.id === p)?.parent_id; } return false; };
+// Rows in tree order: each account followed by its sub-accounts (by code); rows whose main account is not in the list stay in code order.
+export function treeOrder(rows, all) {
+  const inList = new Set(rows.map((r) => r.id)); const kids = new Map(); const tops = [];
+  for (const r of rows) { const k = r.parent_id && inList.has(r.parent_id) ? r.parent_id : null; if (k) { if (!kids.has(k)) kids.set(k, []); kids.get(k).push(r); } else tops.push(r); }
+  const byCode = (a, b) => String(a.code).localeCompare(String(b.code), undefined, { numeric: true });
+  const out = []; const seen = new Set();
+  const walk = (r) => { if (seen.has(r.id)) return; seen.add(r.id); out.push(r); (kids.get(r.id) || []).sort(byCode).forEach(walk); };
+  tops.sort(byCode).forEach(walk);
+  return out.length === rows.length ? out : rows;
+}
+// The next free code for a new sub-account of main account p: p+1, p+2 … when p is a round number, else p.01, p.02 …
+export function nextSubCode(p, all) {
+  const used = new Set((all || []).map((a) => String(a.code).toUpperCase()));
+  if (/^\d+$/.test(p.code) && /0$/.test(p.code)) for (let i = 1; i < 10; i++) { const c = String(Number(p.code) + i); if (c.length === p.code.length && !used.has(c)) return c; }
+  for (let i = 1; i < 100; i++) { const c = `${p.code}.${String(i).padStart(2, '0')}`; if (c.length <= 12 && !used.has(c.toUpperCase())) return c; }
+  return '';
+}
 
 const memo = (fn) => { const m = new Map(); return (id) => { if (!m.has(id)) m.set(id, fn(id)); return m.get(id); }; };
 export const lookups = (data) => ({
