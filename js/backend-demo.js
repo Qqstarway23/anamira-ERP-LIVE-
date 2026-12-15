@@ -2,7 +2,7 @@
 // without an account. It re-implements the database rules so the demo behaves like the real thing.
 import { priceRental, RENTAL_FLOW, overlaps, balanceOf, can, superAdmin, superAdminOnly, TOLL_KINDS, STAFF_AREAS, STAFF_DEFAULT, applyDocVat, vatCheckRows, tollPrice, finesInvoiceTotals, PRICED_TOLLS } from './rules.js';
 import { uuid, round2, num, dateInput } from './util.js';
-import { createGL, seedAccounting, todayDxb } from './gl.js';
+import { createGL, seedAccounting, todayDxb, CATEGORY_CODES } from './gl.js';
 
 const KEY = 'anamira.demo.v3';
 const DAY = 86400000;
@@ -201,6 +201,8 @@ function seed() {
 
 // Adds the accounting tables to demo data (new or saved before the accounting release), like the migration does.
 function upgradeAccounting(db, fresh) {
+  // v3.18: the starter headings become classification headings (like the migration)
+  for (const a of db.accounts || []) a.is_category ??= !a.parent_id && !a.postable && CATEGORY_CODES.includes(a.code);
   if (db.accounts) return;
   const at = new Date().toISOString();
   Object.assign(db, seedAccounting(at));

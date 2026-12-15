@@ -24,9 +24,10 @@ export function recordsView(name, opts = {}) {
     const q = state.q.toLowerCase();
     const keys = R.search.map((k) => (typeof k === 'function' ? (r) => k(r, x) : k));
     const p = presets[state.preset]?.fn;
-    return S.data[name].filter((r) => (!state.filter || String(r[R.filters.key]) === state.filter)
+    const list = S.data[name].filter((r) => (!state.filter || String(r[R.filters.key]) === state.filter)
       && (!state.extra || String(r[R.extraFilters.key]) === state.extra)
       && (!p || p(r, x)) && matches(r, q, keys));
+    return R.order ? R.order(list, S.data) : list;
   }
 
   function openForm(row, prefill = {}) {

@@ -69,6 +69,9 @@ export const SUBTYPES = {
   liability: ['payable', 'current_liability', 'vat_output', 'long_term_liability', 'other'],
   equity: ['equity', 'retained_earnings', 'other'], income: ['income', 'other_income', 'other'], expense: ['expense', 'other'],
 };
+// A sub-type that fits the classification, else 'other' (fits every classification).
+export const fitSubtype = (type, subtype) => ((SUBTYPES[type] || []).includes(subtype) ? subtype : 'other');
+export const CATEGORY_CODES = ['1000', '2000', '3000', '4000', '5000'];
 export const cashFlowSection = (subtype) => (['cash', 'bank'].includes(subtype) ? 'cash'
   : ['fixed_asset', 'accumulated_depreciation'].includes(subtype) ? 'investing'
     : ['equity', 'retained_earnings', 'long_term_liability'].includes(subtype) ? 'financing' : 'operating');
@@ -76,7 +79,7 @@ export const cashFlowSection = (subtype) => (['cash', 'bank'].includes(subtype) 
 export function seedAccounting(at) {
   const accounts = []; const byCode = {};
   for (const [code, name, name_ar, type, subtype, parent] of COA) {
-    const a = { id: uuid(), code, name, name_ar, type, subtype, parent_id: parent ? byCode[parent].id : null, postable: !!parent, active: true,
+    const a = { id: uuid(), code, name, name_ar, type, subtype, parent_id: parent ? byCode[parent].id : null, postable: !!parent, is_category: !parent, active: true,
       bank_name: '', account_number: '', description: '', created_at: at };
     byCode[code] = a; accounts.push(a);
   }
@@ -387,13 +390,30 @@ export function createGL(db, ctx) {
       next.code = String(next.code || '').trim().toUpperCase();
       if (!/^[0-9A-Z.-]{1,12}$/.test(next.code)) err('The account code can have up to 12 letters, digits, dots or dashes');
       if (db.accounts.some((a) => a.id !== next.id && a.code === next.code)) err('An account with this code already exists.');
-      if (!(SUBTYPES[next.type] || []).includes(next.subtype)) err(`Sub-type ${next.subtype} does not fit an ${next.type} account`);
-      if (prev && db.journal_lines.some((l) => l.account_id === prev.id)) {
-        if (next.type !== prev.type) err(`Account ${prev.code} already has entries: its type cannot change`);
+      next.is_category = !!next.is_category;
+      // v3.18: a sub-account takes the classification of its main account
+      if (next.parent_id) {
+        const par = acc(next.parent_id);
+        if (!par) err('The main account was not found');
+        if (!prev && par.active === false) err(`Main account ${par.code} is inactive: make it active first`);
+        if (next.type !== par.type) { next.type = par.type; next.subtype = fitSubtype(par.type, next.subtype); if (next.subtype === 'other') next.subtype = fitSubtype(par.type, par.subtype); }
+      }
+      const used = (id) => db.journal_lines.some((l) => l.account_id === id);
+      if (prev && used(prev.id)) {
+        if (next.type !== prev.type) err(`Account ${prev.code} already has entries: its classification cannot change`);
         if (!next.postable) err(`Account ${prev.code} already has entries: it must stay postable`);
       }
-      for (let p = next.parent_id, n = 0; p; p = acc(p)?.parent_id, n++) { if (p === next.id) err('An account cannot be its own parent'); if (n > 20) err('The account tree is too deep'); }
-      if (next.parent_id && acc(next.parent_id)?.type !== next.type) err('A sub-account must have the same type as its parent');
+      if (!(SUBTYPES[next.type] || []).includes(next.subtype)) err(`Sub-type ${next.subtype} does not fit an ${next.type} account`);
+      for (let p = next.parent_id, n = 0; p; p = acc(p)?.parent_id, n++) { if (p === next.id) err('An account cannot be its own main account'); if (n > 20) err('The account tree is too deep'); }
+      if (next.is_category && (next.parent_id || next.postable)) err('A classification heading must be at the top level and cannot be posted to');
+      // changing a main account's classification carries down to every sub-account (refused when one has entries)
+      if (prev && next.type !== prev.type) {
+        const subs = []; const walk = (id) => db.accounts.filter((a) => a.parent_id === id).forEach((a) => { subs.push(a); walk(a.id); });
+        walk(prev.id);
+        const busy = subs.find((a) => used(a.id));
+        if (busy) err(`Account ${busy.code} already has entries: its classification cannot change`);
+        for (const a of subs) { a.type = next.type; a.subtype = fitSubtype(next.type, a.subtype); }
+      }
     }
     if (table === 'gl_mappings') {
       const a = acc(next.account_id);

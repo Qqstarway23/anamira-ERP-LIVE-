@@ -452,4 +452,7 @@ tr.row-warn > td:first-child { box-shadow: inset 3px 0 0 var(--red); }
 .dmy .dmy-native { position: absolute; inset-inline-end: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; border: 0; padding: 0; }
 .stmt-head td { background: var(--surface-2); font-weight: 700; }
 .stmt-sub td { font-weight: 700; border-top: 1px solid var(--line-2); }
+.statement tr.grp td { font-weight: 700; }
+.tbl tr.tb-main td { font-weight: 700; }
+.tbl tr.tb-total td { font-weight: 800; border-top: 2px solid var(--ink-2); }
 .stmt-total td { font-weight: 800; border-top: 2px solid var(--ink-2); }

@@ -1,9 +1,9 @@
 // Accounting: chart of accounts, journal entries, general ledger, financial statements, VAT return, fixed assets
 // and accounting setup. Posting, approval and period rules live in the database functions (demo: js/gl.js).
-import { html, icon, money, fmtDate, fmtDateTime, num, round2, todayISO, plate, $ } from '../util.js';
+import { html, raw, icon, money, fmtDate, fmtDateTime, num, round2, todayISO, plate, $ } from '../util.js';
 import { t } from '../i18n.js';
 import { actBtn, wireActions, openModal, closeModal, confirmBox, toast, table, empty, badge } from '../ui.js';
-import { RESOURCES, acctLabel, lookups } from '../schema.js';
+import { RESOURCES, acctLabel, lookups, nextSubCode } from '../schema.js';
 import { recordsView } from './records.js';
 import { tabbedPage, listTab } from './setup.js';
 import { printDoc, exportCsv } from './doc.js';
@@ -221,11 +221,20 @@ const journalsTab = (el) => {
 };
 
 // ── Chart of accounts with balances ─────────────────────────────────────────
+const DEFAULT_SUBTYPE = { asset: 'current_asset', liability: 'current_liability', equity: 'equity', income: 'income', expense: 'expense' };
 const chartTab = (el) => {
   const v = recordsView('accounts', {
-    beforeTable: () => html`<p class="muted small">${icon('info')} ${t('Headings group accounts and cannot be posted to. An account with entries cannot be deleted: make it inactive instead.')} ${t('Balances are up to today; click one to open its ledger.')}</p>`,
+    beforeTable: () => html`<p class="muted small">${icon('info')} ${t('Any account can be a Main Account: add Sub-Accounts under it with the + button. A main account shows the total of its sub-accounts, in the statements too. The classification (asset, liability, equity, income or expense) is set on the main account and its sub-accounts follow it.')}
+      ${t('An account with entries cannot be deleted: make it inactive instead.')} ${t('Balances are up to today; click one to open its ledger.')}</p>`,
+    rowActions: (a) => (S.can('accounts', 'write') && a.active !== false ? actBtn('subacct', a.id, 'plus', 'Add sub-account') : ''),
   });
-  v.wire(el);
+  v.wire(el, {
+    subacct: (id) => {
+      const p = acctById(id); if (!p) return;
+      v.openForm(null, { parent_id: p.id, type: p.type, subtype: p.subtype === 'other' ? DEFAULT_SUBTYPE[p.type] : p.subtype,
+        code: nextSubCode(p, S.data.accounts), postable: true, active: true });
+    },
+  });
   const draw = () => v.render(el);
   S.data.gl_balance ||= {};
   S.backend.rpc('gl_balances', { p_from: null, p_to: null, p_branch: null }).then((rows) => {
@@ -292,6 +301,40 @@ export function tbStatus(out) {
     ${off(out.company) ? html`<p class="neg">${icon('triangle-alert')} ${t('Whole company')}: ${t('Debits and credits differ!')} ${t('Difference')} ${money(round2(out.company.debit - out.company.credit))}</p>`
     : html`<p class="pos small">${icon('circle-check')} ${t('Whole company')}: ${t('Debits equal credits.')}</p>`}`;
 }
+// v3.18 Sub-account balances consolidated under their main accounts. rows: balance rows of accounts that can be posted to;
+// val(row) → { key: number }. Returns lines in tree order: a main account (kind 'main') carries the total of everything
+// under it, then its own entries (kind 'own', when it was posted to as well) and its sub-accounts one level deeper.
+// Classification headings (1000 Assets …) are left out: the statement's own headings already show them.
+// mainOnly: one line per top main account with its total.
+export function accountTree(rows, accounts, val, { mainOnly = false } = {}) {
+  const byId = Object.fromEntries(accounts.map((a) => [a.id, a]));
+  const nodes = new Map(); const tops = [];
+  const add = (into, v) => { for (const [k, x] of Object.entries(v)) into[k] = round2(num(into[k]) + num(x)); };
+  const node = (a) => {
+    if (!nodes.has(a.id)) {
+      const n = { acct: a, vals: {}, own: null, kids: [] }; nodes.set(a.id, n);
+      const p = byId[a.parent_id];
+      if (p && !p.is_category) node(p).kids.push(n); else tops.push(n);
+    }
+    return nodes.get(a.id);
+  };
+  for (const b of rows) {
+    const a = byId[b.account_id] || { id: b.account_id, code: b.code, name: b.name, parent_id: b.parent_id };
+    const v = val(b); const n = node(a); n.own = { ...v };
+    for (let x = n.acct, d = 0; x && !x.is_category && d < 25; x = byId[x.parent_id], d++) add(node(x).vals, v);
+  }
+  const code = (a, b) => String(a.acct.code).localeCompare(String(b.acct.code), undefined, { numeric: true });
+  const out = [];
+  const walk = (n, depth) => {
+    if (mainOnly || !n.kids.length) { out.push({ acct: n.acct, vals: n.vals, kind: n.kids.length ? 'main' : 'leaf', depth }); return; }
+    out.push({ acct: n.acct, vals: n.vals, kind: 'main', depth });
+    if (n.own) out.push({ acct: n.acct, vals: n.own, kind: 'own', depth: depth + 1 });
+    n.kids.sort(code).forEach((k) => walk(k, depth + 1));
+  };
+  tops.sort(code).forEach((n) => walk(n, 0));
+  return out;
+}
+const treeLabel = (n) => `${n.acct.code} ${n.acct.name}${n.kind === 'own' ? ` · ${t('posted directly')}` : ''}`;
 const REPORTS = [['tb', 'Trial balance'], ['pl', 'Profit & loss'], ['bs', 'Balance sheet'], ['cf', 'Cash flow'], ['vat', 'VAT return'], ['soa', 'Statement of account']];
 // v3.16 Statement of account: the accounts with entries, grouped under their main account (the heading above them),
 // with opening balance, debits, credits and closing balance, a subtotal per main account and a grand total.
@@ -313,14 +356,17 @@ export function statementOfAccount(rows, accounts, main = '') {
   return { groups: out, total: tot(used) };
 }
 const statementsTab = (el, params) => {
-  const st = { r: params?.get('r') || 'tb', from: fyStart(), to: todayISO(), branch: '', main: '' };
+  const st = { r: params?.get('r') || 'tb', from: fyStart(), to: todayISO(), branch: '', main: '', detail: 'all' };
   let out = null;
   const line = (label, amount, cls = '', indent = 0) => ({ label, amount: amount == null ? null : round2(amount) || 0, cls, indent });
+  // the accounts of one statement section, each sub-account under its main account
+  const tree = (list, amt, indent = 1) => accountTree(list, S.data.accounts, (b) => ({ amount: amt(b) }), { mainOnly: st.detail === 'main' })
+    .map((n) => line(treeLabel(n), n.vals.amount, n.kind === 'main' ? 'grp' : '', indent + n.depth));
   async function build() {
     const R = (a) => S.backend.rpc('gl_balances', a);
     if (st.r === 'tb') {
       const rows = (await R({ p_from: st.from, p_to: st.to, p_branch: st.branch || null })).filter((b) => b.postable && (b.opening || b.debit || b.credit));
-      const tot = (k) => round2(rows.reduce((s, b) => s + num(b[k]), 0));
+      const tot = (k) => round2(rows.reduce((s, b) => s + num(b[k]), 0)) || 0;   // || 0: no "-0.00"
       // A branch shows only the lines tagged with it. VAT, supplier payables and payments not linked to an agreement carry
       // no branch, so one branch on its own need not balance: the whole company must.
       let company = null;
@@ -329,7 +375,10 @@ const statementsTab = (el, params) => {
         const t2 = (k) => round2(all.reduce((s, b) => s + num(b[k]), 0));
         company = { debit: t2('debit'), credit: t2('credit'), opening: t2('opening'), closing: t2('closing') };
       }
-      return { kind: 'tb', rows, branch: !!st.branch, company, tot: { opening: tot('opening'), debit: tot('debit'), credit: tot('credit'), closing: tot('closing') } };
+      const K = ['opening', 'debit', 'credit', 'closing'];
+      const lines = accountTree(rows, S.data.accounts, (b) => Object.fromEntries(K.map((k) => [k, num(b[k])])), { mainOnly: st.detail === 'main' })
+        .map((n) => ({ code: n.acct.code, name: treeLabel(n).slice(String(n.acct.code).length + 1), depth: n.depth, kind: n.kind, ...Object.fromEntries(K.map((k) => [k, n.vals[k] || 0])) }));
+      return { kind: 'tb', rows: lines, branch: !!st.branch, company, tot: { opening: tot('opening'), debit: tot('debit'), credit: tot('credit'), closing: tot('closing') } };
     }
     if (st.r === 'pl') {
       const rows = (await R({ p_from: st.from, p_to: st.to, p_branch: st.branch || null })).filter((b) => b.postable && ['income', 'expense'].includes(b.type));
@@ -337,9 +386,9 @@ const statementsTab = (el, params) => {
       const grp = (f) => rows.filter(f).filter((b) => mv(b));
       const rev = grp((b) => b.type === 'income' && b.subtype !== 'other_income'); const oth = grp((b) => b.subtype === 'other_income'); const exp = grp((b) => b.type === 'expense');
       const s = (l) => round2(l.reduce((a, b) => a + mv(b), 0));
-      const L = [line('Revenue', null, 'head'), ...rev.map((b) => line(`${b.code} ${b.name}`, mv(b), '', 1)), line('Total revenue', s(rev), 'sub'),
-        ...(oth.length ? [line('Other income', null, 'head'), ...oth.map((b) => line(`${b.code} ${b.name}`, mv(b), '', 1)), line('Total other income', s(oth), 'sub')] : []),
-        line('Expenses', null, 'head'), ...exp.map((b) => line(`${b.code} ${b.name}`, mv(b), '', 1)), line('Total expenses', s(exp), 'sub'),
+      const L = [line('Revenue', null, 'head'), ...tree(rev, mv), line('Total revenue', s(rev), 'sub'),
+        ...(oth.length ? [line('Other income', null, 'head'), ...tree(oth, mv), line('Total other income', s(oth), 'sub')] : []),
+        line('Expenses', null, 'head'), ...tree(exp, mv), line('Total expenses', s(exp), 'sub'),
         line(s(rev) + s(oth) - s(exp) >= 0 ? 'Net profit' : 'Net loss', s(rev) + s(oth) - s(exp), 'total')];
       return { kind: 'lines', lines: L };
     }
@@ -355,10 +404,10 @@ const statementsTab = (el, params) => {
       const curL = pick((b) => b.type === 'liability' && b.subtype !== 'long_term_liability'); const longL = pick((b) => b.subtype === 'long_term_liability');
       const eq = pick((b) => b.type === 'equity');
       const assets = s(cur) + s(fixed); const liab = s(curL) + s(longL); const equity = s(eq) + prior + current;
-      const L = [line('Assets', null, 'head'), line('Current assets', null, 'head2'), ...cur.map((b) => line(`${b.code} ${b.name}`, bal(b), '', 1)),
-        line('Fixed assets', null, 'head2'), ...fixed.map((b) => line(`${b.code} ${b.name}`, bal(b), '', 1)), line('Total assets', assets, 'total'),
-        line('Liabilities', null, 'head'), ...curL.map((b) => line(`${b.code} ${b.name}`, bal(b), '', 1)), ...longL.map((b) => line(`${b.code} ${b.name}`, bal(b), '', 1)), line('Total liabilities', liab, 'sub'),
-        line('Equity', null, 'head'), ...eq.map((b) => line(`${b.code} ${b.name}`, bal(b), '', 1)), line('Profit of earlier years (not yet closed)', prior, '', 1), line('Profit this financial year', current, '', 1),
+      const L = [line('Assets', null, 'head'), line('Current assets', null, 'head2'), ...tree(cur, bal),
+        line('Fixed assets', null, 'head2'), ...tree(fixed, bal), line('Total assets', assets, 'total'),
+        line('Liabilities', null, 'head'), ...tree([...curL, ...longL], bal), line('Total liabilities', liab, 'sub'),
+        line('Equity', null, 'head'), ...tree(eq, bal), line('Profit of earlier years (not yet closed)', prior, '', 1), line('Profit this financial year', current, '', 1),
         line('Total equity', equity, 'sub'), line('Total liabilities and equity', liab + equity, 'total')];
       return { kind: 'lines', lines: L, check: round2(assets - liab - equity), asOf: st.to };
     }
@@ -382,13 +431,15 @@ const statementsTab = (el, params) => {
   const run = async () => { out = null; draw(); try { out = await build(); } catch (e) { fail(e); out = { kind: 'error' }; } draw(); };
   const label = () => t(REPORTS.find(([k]) => k === st.r)[1]);
   const period = () => (st.r === 'bs' ? `${t('As at')} ${fmtDate(st.to)}` : `${fmtDate(st.from)} – ${fmtDate(st.to)}`);
-  const tbCols = [{ label: 'Account', cell: (b) => `${b.code} ${b.name}`, csv: (b) => `${b.code} ${b.name}` },
+  const tbCols = [{ label: 'Account', cell: (b) => html`<span style="padding-inline-start:${(b.depth || 0) * 18}px">${b.code} ${b.name}</span>`, csv: (b) => `${'  '.repeat(b.depth || 0)}${b.code} ${b.name}`.trimEnd() },
     ...['opening', 'debit', 'credit', 'closing'].map((k) => ({ label: k === 'opening' ? 'Opening' : k === 'closing' ? 'Closing' : k === 'debit' ? 'Debit' : 'Credit', cell: (b) => money(b[k], false), cls: 'num', csv: (b) => b[k] }))];
   const view = () => {
     if (!out) return html`<p class="muted">${t('Loading…')}</p>`;
     if (out.kind === 'error') return '';
     if (out.kind === 'tb') {
-      return html`${table(out.rows.length ? [...out.rows, { code: '', name: t('Total'), ...out.tot }] : [], tbCols, { empty: 'No entries in this period' })}
+      return html`${table(out.rows.length ? [...out.rows, { code: '', name: t('Total'), kind: 'total', ...out.tot }] : [], tbCols,
+        { empty: 'No entries in this period', rowAttr: (b) => (b.kind === 'main' ? raw('class="tb-main"') : b.kind === 'total' ? raw('class="tb-total"') : '') })}
+        ${st.detail === 'all' && out.rows.some((b) => b.kind === 'main') ? html`<p class="muted small">${icon('info')} ${t('Main accounts in bold show the total of their sub-accounts; the total at the bottom counts each amount once.')}</p>` : ''}
         ${tbStatus(out)}`;
     }
     if (out.kind === 'soa') {
@@ -425,8 +476,10 @@ const statementsTab = (el, params) => {
     el.innerHTML = html`<div class="toolbar wrap"><div class="chips">${REPORTS.map(([k, l]) => html`<button class="chip ${st.r === k ? 'on' : ''}" data-act="rep" data-id="${k}">${t(l)}</button>`)}</div></div>
       <div class="toolbar wrap">${st.r !== 'bs' ? html`<label class="mini-select">${t('From')}<input type="date" data-k="from" value="${st.from}"></label>` : ''}
         <label class="mini-select">${st.r === 'bs' ? t('As at') : t('To')}<input type="date" data-k="to" value="${st.to}"></label>
-        ${st.r === 'soa' ? html`<label class="mini-select">${t('Main Account')}<select data-k="main"><option value="">${t('All')}</option>${S.data.accounts.filter((a) => !a.postable).sort((a, b) => a.code.localeCompare(b.code))
+        ${st.r === 'soa' ? html`<label class="mini-select">${t('Main Account')}<select data-k="main"><option value="">${t('All')}</option>${S.data.accounts.filter((a) => S.data.accounts.some((x) => x.parent_id === a.id)).sort((a, b) => a.code.localeCompare(b.code))
           .map((a) => html`<option value="${a.id}" ${st.main === a.id ? 'selected' : ''}>${a.code} ${a.name}</option>`)}</select></label>` : ''}
+        ${['tb', 'pl', 'bs'].includes(st.r) ? html`<label class="mini-select">${t('Show')}<select data-k="detail"><option value="all" ${st.detail === 'all' ? 'selected' : ''}>${t('Main accounts and sub-accounts')}</option>
+          <option value="main" ${st.detail === 'main' ? 'selected' : ''}>${t('Main accounts only')}</option></select></label>` : ''}
         ${['tb', 'pl', 'soa'].includes(st.r) ? html`<label class="mini-select">${t('Branch')}<select data-k="branch"><option value="">${t('All')}</option>${S.data.branches.map((b) => html`<option value="${b.id}" ${st.branch === b.id ? 'selected' : ''}>${b.code}</option>`)}</select></label>` : ''}
         ${out && out.kind !== 'error' ? html`<button class="btn ghost" data-act="sprint">${icon('printer')} ${t('Print')}</button><button class="btn ghost" data-act="scsv">${icon('download')} ${t('Export CSV')}</button>` : ''}</div>
       <h2>${label()} <small class="muted">${period()}</small></h2>${view()}
