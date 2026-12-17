@@ -1,5 +1,5 @@
 // Small UI kit: toasts, modals, forms, tables, badges. Everything renders through html`` (auto-escaped).
-import { html, raw, mount, $, $$, icon, esc, money, fmtDate, fmtDateTime, localInput, dateInput, num } from './util.js';
+import { html, raw, mount, $, $$, icon, esc, money, fmtDate, fmtDateTime, localInput, fromLocalInput, dateInput, num } from './util.js';
 import { t } from './i18n.js';
 
 // ── Toasts ───────────────────────────────────────────────────────────────────
@@ -56,17 +56,20 @@ export function confirmBox(message, { okText = t('Confirm'), danger = false } = 
 
 // ── Forms ────────────────────────────────────────────────────────────────────
 // v3.16: pickers you can type in (ctx.search or f.search) and dates typed and shown as DD-MM-YYYY (ctx.dmy or f.dmy).
+// v3.24: every date box of a form is DD-MM-YYYY unless a field or form says dmy: false. The browser's own date box
+// follows the computer's language (MM/DD/YYYY on a US computer), so 11-10 was saved as 10 November instead of 11 October.
 const combo = (f, ctx) => ((f.search ?? ctx.search) ? raw(' data-combo') : '');
 // "2026-12-14" ⇄ "14-12-2026". parseDmy accepts 1 or 2 digit day and month, and - / . or space between them.
 export const toDmy = (iso) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); return m ? `${m[3]}-${m[2]}-${m[1]}` : ''; };
 export function parseDmy(s) {
   const m = /^\s*(\d{1,2})[-/. ](\d{1,2})[-/. ](\d{4})\s*$/.exec(String(s || '')); if (!m) return null;
   const d = +m[1]; const mo = +m[2]; const y = +m[3];
+  if (y < 2000 || y > 2099) return null; // v3.24: years such as 0026, 12026 or 22026 were saved by typing slips
   const dt = new Date(Date.UTC(y, mo - 1, d));
   if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== mo - 1 || dt.getUTCDate() !== d) return null;
   return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
-const dmyInput = (id, key, iso, req) => html`<div class="dmy"><input type="text" id="${id}" name="${key}" value="${toDmy(iso)}" placeholder="DD-MM-YYYY" inputmode="numeric"
+export const dmyInput = (id, key, iso, req = '') => html`<div class="dmy"><input type="text" id="${id}" name="${key}" value="${toDmy(iso)}" placeholder="DD-MM-YYYY" inputmode="numeric"
     maxlength="10" autocomplete="off" data-dmy${req}><button type="button" class="icon-btn" data-dmy-pick title="${t('Pick a date')}" aria-label="${t('Pick a date')}">${icon('calendar')}</button>
   <input type="date" class="dmy-native" tabindex="-1" aria-hidden="true" value="${iso}"></div>`;
 
@@ -77,7 +80,7 @@ export function wireDmy(root) {
     const box = inp.closest('.dmy'); const nat = box.querySelector('.dmy-native');
     const check = () => {
       const v = inp.value.trim();
-      inp.setCustomValidity(!v || parseDmy(v) ? '' : t('Type the date as DD-MM-YYYY, for example 14-12-2026.'));
+      inp.setCustomValidity(!v || parseDmy(v) ? '' : t('Type the date as DD-MM-YYYY, for example 14-12-2026 (year 2000 to 2099).'));
     };
     inp.addEventListener('input', check);
     inp.addEventListener('blur', () => { const iso = parseDmy(inp.value); if (iso) inp.value = toDmy(iso); check(); });
@@ -187,7 +190,7 @@ export function field(f, value, ctx = {}) {
       return html`<div class="fld check ${f.span ? 'span' : ''}" ${f.show ? raw(`data-show-for="${esc(f.key)}"`) : ''}><label><input type="checkbox" id="${id}" name="${f.key}" ${v ? raw('checked') : ''}> ${t(f.label)}</label></div>`;
     case 'datetime': input = html`<input type="datetime-local" id="${id}" name="${f.key}" value="${localInput(v)}"${req}>`; break;
     case 'date':
-      input = (f.dmy ?? ctx.dmy) ? dmyInput(id, f.key, dateInput(v), req)
+      input = (f.dmy ?? ctx.dmy ?? true) ? dmyInput(id, f.key, dateInput(v), req)
         : html`<input type="date" id="${id}" name="${f.key}" value="${dateInput(v)}"${req}>`;
       break;
     case 'money': case 'number': case 'int':
@@ -216,7 +219,7 @@ export function readForm(form, fields) {
       // f.blank: an empty box means "not set" (null), not 0 (Salik / Darb prices)
       case 'money': case 'number': out[f.key] = raw === '' || raw == null ? (f.req || f.blank ? null : 0) : Math.round(num(raw) * 100) / 100; break;
       case 'int': out[f.key] = raw === '' || raw == null ? null : Math.trunc(num(raw)); break;
-      case 'datetime': out[f.key] = raw ? new Date(raw).toISOString() : null; break;
+      case 'datetime': out[f.key] = fromLocalInput(raw); break; // typed in Dubai time (v3.24)
       case 'date': out[f.key] = (el.hasAttribute?.('data-dmy') ? parseDmy(raw) : raw) || null; break;
       case 'ref': case 'select': out[f.key] = raw || null; break;
       default: out[f.key] = String(raw ?? '').trim();

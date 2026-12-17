@@ -34,34 +34,61 @@ export const money = (v, withCur = true) => {
   const s = num(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return withCur ? `${currency} ${s}` : s;
 };
+// v3.24 · one date rule for the whole system, whatever time zone the computer is set to.
+//  · a plain date ("2026-11-20": entry dates, expense dates, due dates) is a calendar day: it is shown and edited exactly
+//    as stored, never read through a time zone (new Date("2026-11-20") is midnight UTC, which a computer set behind UTC
+//    showed as 19 Nov, and edit forms then saved as 19 Nov);
+//  · a moment (a timestamp such as a payment's paid_at, stored in UTC) is shown and typed in Dubai time (UTC+4 all year,
+//    no daylight saving), the business's own clock, like the database (private.day / private.today);
+//  · a Date object made in the browser for calendar maths (the first of the month, today + 3 days) keeps its own fields.
+const DXB_MS = 4 * 3600000;
+const PLAIN = /^\d{4}-\d{2}-\d{2}$/;
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const pad = (n) => String(n).padStart(2, '0');
-export const toDate = (v) => (v ? new Date(v) : null);
+export const isPlainDate = (v) => typeof v === 'string' && PLAIN.test(v);
+// Calendar fields of a value (see the rule above), or null.
+export function dateParts(v) {
+  if (v == null || v === '') return null;
+  if (isPlainDate(v)) { const [y, m, d] = v.split('-').map(Number); return { y, m, d, h: 0, mi: 0 }; }
+  if (v instanceof Date) return isNaN(v) ? null : { y: v.getFullYear(), m: v.getMonth() + 1, d: v.getDate(), h: v.getHours(), mi: v.getMinutes() };
+  const t = new Date(v); if (isNaN(t)) return null;
+  const x = new Date(t.getTime() + DXB_MS);
+  return { y: x.getUTCFullYear(), m: x.getUTCMonth() + 1, d: x.getUTCDate(), h: x.getUTCHours(), mi: x.getUTCMinutes() };
+}
+// A moment for comparisons: a plain date is the start of that day in Dubai.
+export const toDate = (v) => (v ? new Date(isPlainDate(v) ? `${v}T00:00:00+04:00` : v) : null);
 export const fmtDate = (v) => {
-  const d = toDate(v); if (!d || isNaN(d)) return '—';
-  return `${pad(d.getDate())} ${d.toLocaleString('en-US', { month: 'short' })} ${d.getFullYear()}`;
+  const p = dateParts(v); if (!p) return '—';
+  return `${pad(p.d)} ${MON[p.m - 1]} ${p.y}`;
 };
 export const fmtDateTime = (v) => {
-  const d = toDate(v); if (!d || isNaN(d)) return '—';
-  return `${fmtDate(d)}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const p = dateParts(v); if (!p) return '—';
+  return `${pad(p.d)} ${MON[p.m - 1]} ${p.y}, ${pad(p.h)}:${pad(p.mi)}`;
 };
-// Value for <input type="datetime-local"> in the user's local time
+// Value for <input type="datetime-local">, in Dubai time
 export const localInput = (v) => {
-  const d = toDate(v); if (!d || isNaN(d)) return '';
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const p = dateParts(v); if (!p) return '';
+  return `${p.y}-${pad(p.m)}-${pad(p.d)}T${pad(p.h)}:${pad(p.mi)}`;
+};
+// What a datetime-local box holds (Dubai time) back to a moment (ISO, UTC)
+export const fromLocalInput = (s) => {
+  if (!s) return null;
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(:\d{2})?/.exec(String(s));
+  const d = m ? new Date(`${m[1]}T${m[2]}${m[3] || ':00'}+04:00`) : new Date(s);
+  return isNaN(d) ? null : d.toISOString();
 };
 export const dateInput = (v) => {
-  const d = toDate(v); if (!d || isNaN(d)) return '';
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const p = dateParts(v); if (!p) return '';
+  return `${p.y}-${pad(p.m)}-${pad(p.d)}`;
 };
-export const todayISO = () => dateInput(new Date());
-// Calendar day of a date or timestamp in the user's own time zone. A plain date (YYYY-MM-DD) is kept as it is; a
-// timestamp such as a payment's paid_at (stored in UTC) becomes the local day, so 01:30 in Dubai is not the day before.
-export const dayOf = (v) => { if (!v) return ''; const s = String(v); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : dateInput(v); };
+// Today in Dubai
+export const todayISO = () => dateInput(new Date().toISOString());
+// Calendar day of a date or timestamp: a plain date is kept as it is; a timestamp becomes its day in Dubai.
+export const dayOf = (v) => (v ? dateInput(v) : '');
+// Whole days from today (Dubai) to a date: 0 = today, negative = past.
 export const daysUntil = (v) => {
-  const d = toDate(v); if (!d) return null;
-  const a = new Date(); a.setHours(0, 0, 0, 0);
-  const b = new Date(d); b.setHours(0, 0, 0, 0);
-  return Math.round((b - a) / 86400000);
+  const d = dateInput(v); if (!d) return null;
+  return Math.round((Date.parse(d) - Date.parse(todayISO())) / 86400000);
 };
 export const plate = (v) => (v ? `${v.plate_code ? v.plate_code + ' ' : ''}${v.plate_number}` : '—');
 export const carName = (v) => (v ? `${v.make} ${v.model}` : '—');

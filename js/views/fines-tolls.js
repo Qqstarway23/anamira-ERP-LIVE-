@@ -102,7 +102,7 @@ export function mountFinesTolls(root, params) {
   const carView = (v, x) => {
     const legs = legsOfCar(v);
     const all = finesOfCar(v).map((f) => ({ f, w: whoOf(f, legs) }));
-    const inPeriod = (f) => (!st.from || new Date(f.occurred_at) >= new Date(`${st.from}T00:00:00`)) && (!st.to || new Date(f.occurred_at) < new Date(new Date(`${st.to}T00:00:00`).getTime() + 86400000));
+    const inPeriod = (f) => (!st.from || new Date(f.occurred_at) >= new Date(`${st.from}T00:00:00+04:00`)) && (!st.to || new Date(f.occurred_at) < new Date(new Date(`${st.to}T00:00:00+04:00`).getTime() + 86400000));
     const kindOk = (f) => !st.kind || (st.kind === 'tolls' ? isToll(f) : !isToll(f));
     const scoped = all.filter(({ f }) => inPeriod(f) && kindOk(f));
     const rows = scoped.filter(({ w }) => !st.cust || (st.cust === '-' ? !w.cust : w.cust === st.cust)).sort((a, b) => new Date(b.f.occurred_at) - new Date(a.f.occurred_at));

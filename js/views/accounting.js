@@ -2,7 +2,7 @@
 // and accounting setup. Posting, approval and period rules live in the database functions (demo: js/gl.js).
 import { html, raw, icon, money, fmtDate, fmtDateTime, num, round2, todayISO, plate, $ } from '../util.js';
 import { t } from '../i18n.js';
-import { actBtn, wireActions, openModal, closeModal, confirmBox, toast, table, empty, badge } from '../ui.js';
+import { actBtn, wireActions, openModal, closeModal, confirmBox, toast, table, empty, badge, dmyInput, parseDmy, wireDmy } from '../ui.js';
 import { RESOURCES, acctLabel, lookups, nextSubCode } from '../schema.js';
 import { recordsView } from './records.js';
 import { tabbedPage, listTab } from './setup.js';
@@ -10,6 +10,11 @@ import { printDoc, exportCsv } from './doc.js';
 import { openFiles, askReason } from './money.js';
 import { S, reload } from '../store.js';
 import { checksTab, checksCount } from './checks.js';
+import { correctionIds } from '../corrections.js';
+
+// v3.24: correction pairs (js/corrections.js), worked out once per load of the journal entries
+let corrCache = { src: null, ids: new Set() };
+const corrections = () => { if (corrCache.src !== S.data.journals) corrCache = { src: S.data.journals, ids: correctionIds(S.data.journals) }; return corrCache.ids; };
 
 const acctById = (id) => S.data.accounts.find((a) => a.id === id);
 const who = (id) => S.data.profiles?.find((p) => p.id === id)?.full_name || (id === S.me?.id ? S.me.full_name : '');
@@ -124,7 +129,7 @@ export async function openJournalEditor(j = null, mode = 'draft') {
     title: copy ? `${t('Duplicate')} · ${j.ref}` : posted ? `${t('Edit posted entry')} · ${j.ref}` : j ? `${t('Edit')} · ${j.ref}` : `${t('New')} · ${t('Journal entry')}`, wide: true,
     body: html`<form class="form" data-je novalidate>
       <div class="grid-form">
-        <div class="fld"><label for="je-date">${t('Date')}<b class="req">*</b></label><input type="date" id="je-date" name="entry_date" required value="${(!copy && j?.entry_date) || todayISO()}"></div>
+        <div class="fld"><label for="je-date">${t('Date')}<b class="req">*</b></label>${dmyInput('je-date', 'entry_date', (!copy && j?.entry_date) || todayISO(), raw(' required'))}</div>
         <div class="fld"><label for="je-ref">${t('Reference')}</label><input id="je-ref" name="reference" maxlength="60" value="${j?.reference || ''}"></div>
         <div class="fld span"><label for="je-desc">${t('Description')}<b class="req">*</b></label><input id="je-desc" name="description" maxlength="300" required value="${j?.description || ''}"></div>
       </div>
@@ -146,7 +151,7 @@ export async function openJournalEditor(j = null, mode = 'draft') {
         ${canPost ? html`<button type="submit" class="btn primary" value="post">${icon('check')} ${t('Post')}</button>`
           : html`<button type="submit" class="btn primary" value="submit">${icon('play')} ${t('Send for approval')}</button>`}`}</div></form>`,
   });
-  const form = $('form', w); const body = $('[data-lines]', w);
+  const form = $('form', w); const body = $('[data-lines]', w); wireDmy(form);
   const totals = () => {
     let dr = 0; let cr = 0;
     body.querySelectorAll('[data-line]').forEach((tr) => { dr += num(tr.querySelector('[name=debit]').value); cr += num(tr.querySelector('[name=credit]').value); });
@@ -177,7 +182,7 @@ export async function openJournalEditor(j = null, mode = 'draft') {
     }).filter((l) => l.account_id || l.debit || l.credit);
     form.querySelectorAll('button[type=submit]').forEach((b) => { b.disabled = true; }); err.hidden = true;
     try {
-      const p = { id: (!copy && !posted && j?.id) || null, entry_date: form.elements.entry_date.value, reference: form.elements.reference.value.trim(),
+      const p = { id: (!copy && !posted && j?.id) || null, entry_date: parseDmy(form.elements.entry_date.value), reference: form.elements.reference.value.trim(),
         description: form.elements.description.value.trim(), action, lines: out };
       if (posted) {
         const r = await S.backend.rpc('edit_journal', { p_id: j.id, p, p_reason: form.elements.reason.value.trim() });
@@ -277,12 +282,16 @@ const journalsTab = (el) => {
   const v = recordsView('journals', {
     headerExtra: () => (S.can('journals', 'write') ? html`<button class="btn primary" data-act="jnew">${icon('plus')} ${t('New journal entry')}</button>` : ''),
     presets: { pending: { label: 'Waiting for approval', alert: true, fn: (j) => j.status === 'pending' }, manual: { label: 'Manual entries', fn: (j) => j.source_type === 'manual' && !j.deleted_at },
-      deleted: { label: 'Deleted', fn: (j) => !!j.deleted_at, hideEmpty: true } },
-    // v3.20: deleted entries (and their reversals) are hidden unless the Deleted chip is on
-    hideRow: (j, st) => !!j.deleted_at && st.preset !== 'deleted',
+      deleted: { label: 'Deleted', fn: (j) => !!j.deleted_at, hideEmpty: true },
+      corrections: { label: 'Show corrections', fn: (j) => corrections().has(j.id), hideEmpty: true } },
+    // v3.20: deleted entries (and their reversals) are hidden unless the Deleted chip is on.
+    // v3.24: so is every other correction pair (an entry and the reversal that cancels it, made because its document or
+    // the entry was edited or deleted) unless the Show corrections chip is on. Reverse-button reversals stay in the list.
+    hideRow: (j, st) => (!!j.deleted_at && !['deleted', 'corrections'].includes(st.preset)) || (corrections().has(j.id) && st.preset !== 'corrections'),
     beforeTable: () => html`<p class="muted small">${icon('info')} ${t('Rentals (when the car comes back), invoices, payments, bills, expenses, vouchers, staff fines and depreciation post here by themselves. Posted entries are never changed in place: a correction or a delete is a reversal, so the history stays.')}
       ${isAdmin() ? t('As an admin you can edit or delete a posted manual entry: an edit reverses it and posts the changed entry with a new number; a delete reverses it on its own date and hides both.') : ''}
-      ${t('Edit and Delete on an entry made from a document open that document.')}</p>`,
+      ${t('Edit and Delete on an entry made from a document open that document.')}
+      ${t('An entry and the reversal that cancels it because it or its document was edited or deleted add up to zero: they are hidden here, in the General ledger and in their exports. Show corrections lists them.')}</p>`,
     rowActions: (j) => html`${actBtn('jview', j.id, 'eye', 'Open')}${editDeleteButtons(j)}${S.can('journals', 'write') && !j.deleted_at && !j.reversal_of ? actBtn('jdup', j.id, 'copy', 'Duplicate') : ''}`,
   });
   v.wire(el, { jnew: () => openJournalEditor(), jview: (id) => openJournal(id), ...journalActions() });
@@ -320,13 +329,17 @@ const chartTab = (el) => {
 
 // ── General ledger ──────────────────────────────────────────────────────────
 const ledgerTab = (el, params) => {
-  const st = { account: params?.get('account') || '', party: '', from: fyStart(), to: todayISO(), branch: '' };
+  const st = { account: params?.get('account') || '', party: '', from: fyStart(), to: todayISO(), branch: '', corr: false };
   let rows = null;
   const run = async () => {
     if (!st.account && !st.party) { rows = null; draw(); return; }
     const [pt, pid] = st.party ? st.party.split(':') : [null, null];
-    try { rows = await S.backend.rpc('gl_ledger', { p_account: st.account || null, p_from: st.from || null, p_to: st.to || null, p_branch: st.branch || null, p_party_type: pt, p_party: pid }); }
-    catch (e) { fail(e); rows = []; }
+    const args = { p_account: st.account || null, p_from: st.from || null, p_to: st.to || null, p_branch: st.branch || null, p_party_type: pt, p_party: pid };
+    // v3.24: correction pairs are left out unless Show corrections is ticked (the database before the v3.24 SQL shows them all)
+    try { rows = await S.backend.rpc('gl_ledger', st.corr ? { ...args, p_corrections: true } : args); }
+    catch (e) {
+      if (st.corr) { try { rows = await S.backend.rpc('gl_ledger', args); } catch (e2) { fail(e2); rows = []; } } else { fail(e); rows = []; }
+    }
     draw();
   };
   const title = () => [acctLabel(acctById(st.account)), partyOptions().find(([k]) => k === st.party)?.[1]].filter(Boolean).join(' · ');
@@ -345,14 +358,16 @@ const ledgerTab = (el, params) => {
       <label class="mini-select">${t('Customer / supplier / employee')}<select data-k="party"><option value="">—</option>${partyOptions().map(([k, l]) => html`<option value="${k}" ${st.party === k ? 'selected' : ''}>${l}</option>`)}</select></label>
       <label class="mini-select">${t('Branch')}<select data-k="branch"><option value="">${t('All')}</option>${S.data.branches.map((b) => html`<option value="${b.id}" ${st.branch === b.id ? 'selected' : ''}>${b.code}</option>`)}</select></label>
       <label class="mini-select">${t('From')}<input type="date" data-k="from" value="${st.from}"></label><label class="mini-select">${t('To')}<input type="date" data-k="to" value="${st.to}"></label>
+      <label class="mini-select" title="${t('An entry and the reversal that cancels it because it or its document was edited or deleted. They add up to zero.')}"><input type="checkbox" data-k="corr" ${st.corr ? 'checked' : ''}> ${t('Show corrections')}</label>
       ${rows?.length ? html`<button class="btn ghost" data-act="lprint">${icon('printer')} ${t('Print')}</button><button class="btn ghost" data-act="lcsv">${icon('download')} ${t('Export CSV')}</button>` : ''}</div>
       ${rows == null ? empty('Pick an account, or a customer, supplier or employee', 'search') : table(rows, cols, { empty: 'No entries in this period' })}`.toString();
   };
-  el.addEventListener('change', (e) => { const k = e.target.dataset.k; if (k) { st[k] = e.target.value; run(); } });
+  el.addEventListener('change', (e) => { const k = e.target.dataset.k; if (k) { st[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; run(); } });
+  const corrNote = () => (st.corr ? 'corrections shown' : 'corrections hidden');
   wireActions(el, {
     jview: (id) => openJournal(id),
-    lprint: () => printDoc('General ledger · دفتر الأستاذ', '', html`<p><b>${title()}</b> · ${fmtDate(st.from)} – ${fmtDate(st.to)}</p>${table(rows, cols.map((c) => ({ ...c, cell: (r) => (c.label === 'Entry' ? r.ref : c.cell(r)) })))}`, { landscape: true }),
-    lcsv: () => exportCsv(`ledger-${todayISO()}.csv`, `General ledger · ${title()}`, rows, cols.map((c) => ({ label: t(c.label), csv: c.csv })), { period: `${st.from} – ${st.to}` }),
+    lprint: () => printDoc('General ledger · دفتر الأستاذ', '', html`<p><b>${title()}</b> · ${fmtDate(st.from)} – ${fmtDate(st.to)} · ${t(corrNote())}</p>${table(rows, cols.map((c) => ({ ...c, cell: (r) => (c.label === 'Entry' ? r.ref : c.cell(r)) })))}`, { landscape: true }),
+    lcsv: () => exportCsv(`ledger-${todayISO()}.csv`, `General ledger · ${title()}`, rows, cols.map((c) => ({ label: t(c.label), csv: c.csv })), { period: `${fmtDate(st.from)} – ${fmtDate(st.to)} · ${corrNote()}` }),
   });
   run(); return () => {};
 };
