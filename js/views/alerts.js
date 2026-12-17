@@ -51,7 +51,7 @@ export function collectAlerts() {
   }
   const unmatched = S.data.fines.filter((f) => ['new', 'unmatched'].includes(f.status)).length;
   if (unmatched) add(2, 'siren', `${unmatched} ${t('Fines & Salik')}`, 'Not matched to a rental', '#/fines', 'Money');
-  const notInv = S.data.fines.filter((f) => f.status === 'charged' && !f.invoice_id && f.customer_id && (!S.settings?.fines_invoice_from || new Date(f.occurred_at) >= new Date(`${S.settings.fines_invoice_from}T00:00:00`))).length;
+  const notInv = S.data.fines.filter((f) => f.status === 'charged' && !f.invoice_id && f.customer_id && (!S.settings?.fines_invoice_from || new Date(f.occurred_at) >= new Date(`${S.settings.fines_invoice_from}T00:00:00+04:00`))).length;
   if (notInv && S.can('invoices', 'write')) add(1, 'file-check', `${notInv} ${t('charged fines not invoiced yet')}`, 'To invoice', '#/invoices', 'Money');
   const owed = (b) => { const x = (S.data.bill_balances || []).find((y) => y.bill_id === b.id); return x ? +x.outstanding : +b.amount + +b.vat; };
   for (const b of S.data.bills.filter((b) => b.status === 'open' && b.due_date && daysUntil(b.due_date) <= 7 && owed(b) > 0)) {

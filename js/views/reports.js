@@ -1,12 +1,12 @@
 // Reports: monthly P&L-style summary and per-car performance. Everything exports to CSV.
-import { html, icon, money, sum, num, plate, carName, todayISO, round2, groupBy, payBase } from '../util.js';
+import { html, icon, money, sum, num, plate, carName, todayISO, round2, groupBy, payBase, dateInput } from '../util.js';
 import { t } from '../i18n.js';
 import { table, plateTag, wireActions } from '../ui.js';
 import { lookups } from '../schema.js';
 import { S } from '../store.js';
 import { printDoc, exportCsv } from './doc.js';
 
-const monthKey = (d) => { const x = new Date(d); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}`; };
+const monthKey = (d) => dateInput(d).slice(0, 7); // a timestamp's month in Dubai, a plain date's own month (v3.24)
 const monthLabel = (k) => new Date(`${k}-01T00:00:00`).toLocaleString('en-US', { month: 'short', year: 'numeric' });
 
 function monthly() {

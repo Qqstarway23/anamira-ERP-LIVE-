@@ -1,12 +1,13 @@
 // Accounting engine for demo mode. It mirrors supabase/migrations/20261130000001_accounting.sql, which is the
 // authority on the live system: same chart of accounts, posting accounts, posting rules, checks and reports.
 import { uuid, round2, num, dateInput } from './util.js';
+import { correctionIds } from './corrections.js';
 
 const r2 = (v) => round2(v);
-const day = (v) => (v ? dateInput(new Date(v.length === 10 ? `${v}T12:00:00` : v)) : '');
+const day = (v) => (v ? dateInput(v) : ''); // plain date as is, timestamp in Dubai (v3.24)
 const monthOf = (d) => `${String(d).slice(0, 7)}-01`;
 const monthLabel = (d) => new Date(`${monthOf(d)}T12:00:00`).toLocaleString('en-US', { month: 'short', year: 'numeric' });
-export const todayDxb = () => dateInput(new Date());
+export const todayDxb = () => dateInput(new Date().toISOString());
 
 // code, name, Arabic name, type, subtype, parent code (null = heading)
 export const COA = [
@@ -167,7 +168,11 @@ export function createGL(db, ctx) {
     const cur = live(type, id);
     if (cur) {
       if (cur.entry_date === date && norm(linesOf(cur.id), dims) === norm(want, dims)) return cur.id;
-      reverse(cur.id, want.length ? 'Document changed' : 'Document voided, cancelled or deleted');
+      // v3.24: the reason says what changed (the database also names who)
+      const dmy = (d) => d.split('-').reverse().join('-');
+      const tot = (ls) => r2(ls.reduce((s, l) => s + num(l.debit), 0));
+      const what = [cur.entry_date !== date ? `date ${dmy(cur.entry_date)} → ${dmy(date)}` : '', tot(linesOf(cur.id)) !== tot(want) ? `amount ${tot(linesOf(cur.id))} → ${tot(want)}` : ''].filter(Boolean).join(', ');
+      reverse(cur.id, want.length ? `Document changed: ${what || 'account, car or other details'}` : 'Document voided, cancelled or deleted');
     }
     if (!want.length) return null;
     const j = newJournal({ entry_date: date, reference: ref, description: desc, source_type: type, source_id: String(id), source_ref: ref });
@@ -486,13 +491,14 @@ export function createGL(db, ctx) {
         active: a.active, opening: r2(m.opening), debit: r2(m.debit), credit: r2(m.credit), closing: r2(m.opening + m.debit - m.credit) };
     });
   }
-  function ledger({ p_account, p_from, p_to, p_branch, p_party_type, p_party } = {}) {
+  function ledger({ p_account, p_from, p_to, p_branch, p_party_type, p_party, p_corrections = false } = {}) {
     if (!p_account && !p_party) err('Pick an account or a customer, supplier or employee');
     const pick = (l) => (!p_account || l.account_id === p_account) && (!p_branch || l.branch_id === p_branch) && partyMatch(l, p_party_type, p_party);
     const all = postedLines().filter(pick);
     let bal = p_from ? r2(all.filter((l) => l.j.entry_date < p_from).reduce((s, l) => s + num(l.debit) - num(l.credit), 0)) : 0;
     const out = p_from ? [{ entry_date: p_from, journal_id: null, ref: '', source_type: '', source_ref: '', description: 'Opening balance', memo: '', account_id: p_account, debit: 0, credit: 0, balance: bal, is_opening: true }] : [];
-    all.filter((l) => (!p_from || l.j.entry_date >= p_from) && (!p_to || l.j.entry_date <= p_to))
+    const hidden = p_corrections ? new Set() : correctionIds(db.journals);
+    all.filter((l) => (!p_from || l.j.entry_date >= p_from) && (!p_to || l.j.entry_date <= p_to) && !hidden.has(l.j.id))
       .sort((a, b) => a.j.entry_date.localeCompare(b.j.entry_date) || String(a.j.posted_at).localeCompare(String(b.j.posted_at)) || a.j.ref.localeCompare(b.j.ref) || a.line_no - b.line_no)
       .slice(0, 5000).forEach((l) => {
         bal = r2(bal + num(l.debit) - num(l.credit));

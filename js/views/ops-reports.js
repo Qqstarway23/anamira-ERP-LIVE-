@@ -1,7 +1,7 @@
 // Operational reports: day summary, daily business report, fleet utilisation, monthly status grid, movement log,
 // missing mileage, estimated revenue (by car and by agreement), agreements (incl. cancelled), receivables,
 // payables, tolls / mall parking with reconciliation, and fines by customer / by vehicle (printable statements). Every report exports to CSV and prints.
-import { html, icon, money, fmtDate, fmtDateTime, plate, carName, todayISO, num, round2, sum, groupBy, dateInput, payBase, vchBase } from '../util.js';
+import { html, icon, money, fmtDate, fmtDateTime, plate, carName, todayISO, num, round2, sum, groupBy, dateInput, dayOf, payBase, vchBase } from '../util.js';
 import { t } from '../i18n.js';
 import { table, plateTag, badge, toast, wireActions } from '../ui.js';
 import { lookups, nameOf, fineRentalRef } from '../schema.js';
@@ -14,11 +14,11 @@ import { S, reload } from '../store.js';
 const netRate = (r) => (r.price_includes_vat ? num(r.daily_rate) * 100 / (100 + num(r.vat_rate)) : num(r.daily_rate));
 
 const DAY = 86400000;
-const dayStart = (d) => new Date(`${d}T00:00:00`);
+const dayStart = (d) => new Date(`${d}T00:00:00+04:00`); // a day runs midnight to midnight in Dubai (v3.24)
 const dayEnd = (d) => new Date(dayStart(d).getTime() + DAY);
 const overlapMs = (a1, a2, b1, b2) => Math.max(0, Math.min(+a2, +b2) - Math.max(+a1, +b1));
 const rentalEnd = (r) => new Date(r.returned_at || (r.status === 'active' ? Math.max(Date.now(), +new Date(r.end_at)) : r.end_at));
-const daysOf = (from, to) => { const out = []; for (let d = dayStart(from); d < dayEnd(to); d = new Date(d.getTime() + DAY)) out.push(dateInput(d)); return out; };
+const daysOf = (from, to) => { const out = []; for (let d = new Date(`${from}T12:00:00Z`); dateInput(d.toISOString()) <= to; d = new Date(d.getTime() + DAY)) out.push(dateInput(d.toISOString())); return out; };
 const inRange = (v, from, to) => { const d = new Date(v); return d >= dayStart(from) && d < dayEnd(to); };
 const fleet = () => S.data.vehicles.filter((v) => v.status !== 'retired' || v.defleeted_on);
 const empName = (id) => nameOf(S.data.employees, id, (e) => e.full_name);
@@ -67,7 +67,7 @@ const REPORTS = {
     label: 'Daily business report', icon: 'chart-column',
     build(p) {
       const rows = daysOf(p.from, p.to).map((d) => {
-        const on = (v) => v && dateInput(new Date(v)) === d;
+        const on = (v) => v && dayOf(v) === d;
         const pays = S.data.payments.filter((q) => on(q.paid_at));
         const ret = S.data.rentals.filter((r) => on(r.returned_at));
         const cars = fleet().filter((v) => statusOn(v, d) !== 'X');

@@ -1,7 +1,7 @@
 // Check-out / check-in (vehicle check card): phone-friendly wizard with QR scan, check-list, damage diagram,
 // photos and signatures. Saving goes through one database call (check_out_in) so the rental or staff movement,
 // the check card and its damages are written together or not at all.
-import { html, raw, icon, $, $$, fmtDateTime, plate, carName, todayISO } from '../util.js';
+import { html, raw, icon, $, $$, fmtDateTime, plate, carName, todayISO, fromLocalInput } from '../util.js';
 import { t } from '../i18n.js';
 import { table, actBtn, wireActions, openModal, closeModal, toast, badge, plateTag } from '../ui.js';
 import { lookups, masters, nameOf, carLabel } from '../schema.js';
@@ -302,7 +302,7 @@ function wizard(root, start, onDone) {
       for (const m of st.marks) { const ph = []; for (const f of m.files || []) ph.push(await up(f)); damages.push({ view: m.view, x: m.x, y: m.y, kind: m.kind, severity: m.severity, note: m.note, photos: ph }); }
       const payload = {
         kind: st.kind, context: st.context, vehicle_id: st.vehicle_id, rental_id: st.context === 'rental' ? st.rental_id : null, movement_id: st.context !== 'rental' && st.kind === 'checkin' ? st.movement_id : null,
-        employee_id: st.employee_id || null, purpose: st.purpose || '', expected_in_at: st.expected_in_at ? new Date(st.expected_in_at).toISOString() : null,
+        employee_id: st.employee_id || null, purpose: st.purpose || '', expected_in_at: fromLocalInput(st.expected_in_at),
         branch_id: st.branch_id || null, odometer: +st.odometer, fuel: st.fuel || 'full', checklist: st.checklist, notes: st.notes || '', staff_name: String(st.staff_name || '').trim(),
         customer_signature: st.customer_signature || '', staff_signature: st.staff_signature || '', photos, damages, at: new Date().toISOString(),
       };
