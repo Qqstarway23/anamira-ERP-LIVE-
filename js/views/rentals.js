@@ -9,6 +9,7 @@ import { S, reload } from '../store.js';
 import { printDoc, exportCsv } from './doc.js';
 import { flagsFor, warnCell } from './checks.js';
 import { markOk, notifyChecks } from '../checks.js';
+import { deleteInvoice } from './money.js';
 
 // "Needs a look" (v3.22): an admin or the super admin marks a rental's number checks OK, so the red glow goes away.
 // Nothing on the agreement changes. The check comes back by itself if the agreement's numbers change later.
@@ -583,7 +584,8 @@ function detail(r) {
     ${invs.length ? html`<h3 class="sub">${icon('file-text')} ${t('Invoices')}</h3>${table(invs, [
       { label: 'Reference', cell: (i) => html`<span class="mono">${i.ref}</span>` }, { label: 'Date', cell: (i) => fmtDate(i.issued_on) },
       { label: 'Description', cell: (i) => html`${t(i.kind)} <small class="muted">${i.description}</small>` },
-      { label: 'Total', cell: (i) => money(num(i.amount) + num(i.vat)), cls: 'num' }, { label: 'Status', cell: (i) => badge(i.status) }])}` : ''}
+      { label: 'Total', cell: (i) => money(num(i.amount) + num(i.vat)), cls: 'num' }, { label: 'Status', cell: (i) => badge(i.status) }],
+      S.isSuperAdmin ? { actions: (i) => html`<button class="icon-btn danger" data-invdel="${i.id}" title="${t('Delete invoice (super admin)')}" aria-label="${t('Delete invoice (super admin)')}">${icon('trash-2')}</button>` } : {})}` : ''}
     ${cards.length ? html`<h3 class="sub">${icon('clipboard-check')} ${t('Check cards')}</h3>${table(cards, [
       { label: 'Reference', cell: (i) => html`<a class="mono" href="#/checkcard">${i.ref}</a>` }, { label: 'When', cell: (i) => fmtDateTime(i.at) },
       { label: 'Check', cell: (i) => badge(i.kind, t(i.kind === 'checkout' ? 'Check-out' : 'Check-in')) },
@@ -603,6 +605,7 @@ function detail(r) {
     if (e.target.closest('[data-addtolls]')) addTolls(r);
     const fd = e.target.closest('[data-finedel]'); if (fd) deleteFines(r, [fd.dataset.finedel]);
     if (e.target.closest('[data-finesdel]')) deleteFines(r, []);
+    const iv = e.target.closest('[data-invdel]'); if (iv) deleteInvoice(S.data.invoices.find((x) => x.id === iv.dataset.invdel), () => detail(S.data.rentals.find((x) => x.id === r.id) || r));
   });
 }
 

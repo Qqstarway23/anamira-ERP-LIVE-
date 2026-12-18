@@ -256,6 +256,46 @@ export function expensesPage(root) {
   const draw = () => v.render(root); draw(); return draw;
 }
 
+// v3.26 · Super admin only (public.delete_invoice checks it again): delete an invoice made by mistake, from
+// Rentals → agreement → Invoices and from Money → Invoices. The database does it all or nothing: payments allocated to it
+// stay as they are (on an agreement the money becomes the customer's credit), its Salik / fines rows are kept for a new
+// invoice or deleted too (the super admin chooses), its journal entry is reversed, and the history keeps the reason.
+export function deleteInvoice(inv, after) {
+  if (!inv) return;
+  const nRows = S.data.fines.filter((f) => f.invoice_id === inv.id).length;
+  const fields = [
+    ...(nRows ? [{ key: 'rows', label: `${t('Its Salik / fines rows')} (${nRows})`, type: 'select', req: true, span: 2,
+      options: [['', t('Choose…')], ['keep', t('Keep them: they go on a new invoice (charged, not invoiced yet)')], ['delete', t('Delete them too (entered by mistake)')]] }] : []),
+    { key: 'reason', label: 'Reason', type: 'textarea', req: true, max: 300, span: 2 },
+  ];
+  const w = formModal({
+    title: html`${icon('trash-2')} ${t('Delete invoice')} · ${inv.ref}`, wide: false, submitText: t('Delete for good'), fields, row: { rows: '', reason: '' },
+    extra: html`<div class="quote" data-delplan></div>
+      <p class="muted small">${t('Payments are not changed: what was paid on this invoice stays received and, on an agreement, becomes the customer\'s credit (to refund or use the usual way). The invoice\'s journal entry is reversed, so the books stay balanced. The agreement history and the activity log keep the reason.')}</p>`,
+    onMount: (m) => { m.querySelector('button[type=submit]')?.classList.replace('primary', 'danger'); },
+    onSubmit: async (v) => {
+      const out = await S.backend.rpc('delete_invoice', { p_id: inv.id, p_reason: v.reason, p_delete_rows: v.rows === 'delete' });
+      toast(`${out.ref} ${t('deleted')}${num(out.credit) > 0 ? ` · ${t('Customer credit')} ${money(out.credit)}` : ''}${out.fines_deleted ? ` · ${out.fines_deleted} ${t('row(s) deleted')}` : ''}${out.fines_kept ? ` · ${out.fines_kept} ${t('row(s) kept for a new invoice')}` : ''}`);
+      await reload('invoices', 'fines', 'payments', 'allocations', 'rental_balances', 'rental_events');
+      if (after) setTimeout(after, 0);
+    },
+  });
+  (async () => {
+    const box = w.querySelector('[data-delplan]');
+    try {
+      const p = await S.backend.rpc('delete_invoice_preview', { p_id: inv.id });
+      box.innerHTML = html`<div class="wide"><span>${p.ref} · ${fmtDate(p.issued_on)} · ${t(p.kind)}${p.status === 'void' ? ` · ${t('void')}` : ''}</span><b>${money(p.total)}</b></div>
+        ${p.description ? html`<div class="wide"><span class="muted">${p.description}</span></div>` : ''}
+        ${num(p.paid) > 0 ? html`<div class="wide"><span>${t('Paid on this invoice')} (${(p.payments || []).map((x) => x.ref).join(', ')})</span><b>${money(p.paid)}</b></div>` : ''}
+        ${p.rental_ref ? html`<div class="wide"><span>${t('Agreement')} ${p.rental_ref} · ${t('Balance')}</span><b>${money(p.balance_before)} → ${money(p.balance_after)}</b></div>` : ''}
+        ${num(p.fines_reconciled) ? html`<div class="wide"><span>${icon('triangle-alert')} ${p.fines_reconciled} ${t('of its rows are in a reconciled statement period.')}</span></div>` : ''}
+        ${p.period_closed ? html`<div class="wide"><span class="neg">${icon('lock')} ${t('The accounting month of this invoice is closed: reopen it first, or the delete is refused.')}</span></div>` : ''}`.toString();
+    } catch (ex) {
+      box.innerHTML = html`<div class="wide"><span class="neg">${/delete_invoice_preview|could not find the function|schema cache/i.test(ex?.message || '') ? t('Install the v3.26 SQL first (Delete invoice). Nothing was changed.') : (ex?.message || String(ex))}</span></div>`.toString();
+    }
+  })();
+}
+
 export function invoicesPage(root) {
   const v = recordsView('invoices', {
     headerExtra: () => (S.can('invoices', 'write') ? html`<button class="btn ghost" data-act="invfines" title="${t('One invoice per agreement for charged fines and tolls that are not invoiced yet.')}">${icon('file-check')} ${t('Invoice charged fines')}</button>` : ''),
@@ -297,6 +337,8 @@ export function invoicesPage(root) {
       } catch (e) { toast(e.message, 'err'); }
     },
     pendfines: () => openPendingFines(),
+    // the super admin's Delete opens the safe delete (reason, what it does, payments kept); others keep the plain delete
+    ...(S.isSuperAdmin ? { del: (id) => deleteInvoice(find(id)) } : {}),
   });
   const draw = () => v.render(root); draw(); return draw;
 }

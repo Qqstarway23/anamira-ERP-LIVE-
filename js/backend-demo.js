@@ -954,6 +954,43 @@ export function createDemoBackend() {
     for (const rid of plan.rental_ids) histEvent(rid, `Fines & Salik: ${plan.count} row(s) deleted by super admin${refs.length ? ` · invoices ${refs.join(', ')}` : ''}. Reason: ${why}`);
     return { deleted: plan.count, invoices: refs, credit: plan.credit };
   }
+  // Mirrors of public.delete_invoice_preview / public.delete_invoice (v3.26), super admin only: the invoice goes with its
+  // allocations (payments stay; on an agreement the money becomes credit), its fines rows are kept for a new invoice or
+  // deleted too, and tx() re-posts the entries.
+  const invSuper = () => { if (!superAdmin(find('profiles', meId()))) throw new Error('Only the super admin can delete an invoice'); };
+  function invoiceDeletePlan(id) {
+    const i = find('invoices', id); if (!i) throw new Error('This invoice is not there any more. Reload and try again.');
+    const r = i.rental_id ? find('rentals', i.rental_id) : null;
+    const al = db.allocations.filter((a) => a.invoice_id === i.id);
+    const paid = round2(al.filter((a) => find('payments', a.payment_id)?.status !== 'cancelled').reduce((s2, a) => s2 + +a.amount, 0));
+    const rows = db.fines.filter((f) => f.invoice_id === i.id);
+    const total = round2(+i.amount + +i.vat);
+    const before = r ? balanceOf(r, db.payments, db.invoices).balance : null;
+    return { id: i.id, ref: i.ref, kind: i.kind, status: i.status, issued_on: i.issued_on, description: i.description, amount: +i.amount, vat: +i.vat, total,
+      rental_id: i.rental_id, rental_ref: r?.ref ?? null, paid, payments: al.map((a) => ({ ref: find('payments', a.payment_id)?.ref, amount: +a.amount })),
+      fines: rows.length, fines_charged: rows.filter((f) => f.status === 'charged').length, fines_reconciled: rows.filter((f) => f.reconciled_at).length,
+      balance_before: before, balance_after: r ? round2(before - (i.status === 'open' ? total : 0)) : null,
+      period_closed: db.fiscal_periods.some((p) => p.status === 'closed' && String(i.issued_on).slice(0, 7) === String(p.month).slice(0, 7)) };
+  }
+  function deleteInvoice({ p_id, p_reason, p_delete_rows }) {
+    invSuper();
+    const why = String(p_reason || '').trim().slice(0, 300); if (why.length < 3) throw new Error('Say why this invoice is being deleted');
+    const plan = invoiceDeletePlan(p_id);
+    if (plan.period_closed) throw new Error(`The accounting period of invoice ${plan.ref} is closed. Ask an admin to reopen it first.`);
+    const i = find('invoices', p_id);
+    const nAl = db.allocations.filter((a) => a.invoice_id === i.id).length;
+    db.allocations = db.allocations.filter((a) => a.invoice_id !== i.id);
+    let del = 0; let kept = 0;
+    for (const f of db.fines.filter((x) => x.invoice_id === i.id)) {
+      if (p_delete_rows) { f.description = `${f.description || ''} [Deleted with ${i.ref} by super admin: ${why.slice(0, 230)}]`.trim().slice(-300); log('fines', f, 'delete'); del++; }
+      else { f.invoice_id = null; kept++; }
+    }
+    if (p_delete_rows) db.fines = db.fines.filter((f) => f.invoice_id !== i.id);
+    log('invoices', i, 'delete', ` · Reason: ${why}`);
+    db.invoices = db.invoices.filter((x) => x.id !== i.id);
+    if (i.rental_id) histEvent(i.rental_id, `Invoice ${i.ref} (${i.kind}, ${plan.total.toFixed(2)}) deleted by super admin${nAl ? ` · ${plan.paid.toFixed(2)} paid stays as credit` : ''}${del ? ` · ${del} Salik/fines row(s) deleted` : ''}${kept ? ` · ${kept} Salik/fines row(s) kept for a new invoice` : ''}. Reason: ${why}`);
+    return { ref: i.ref, total: plan.total, allocations: nAl, credit: plan.paid, fines_deleted: del, fines_kept: kept };
+  }
   // Mirror of private.vat_apply(): applies the fix the VAT check suggests; false when there is nothing to fix.
   function vatFix(source, id) {
     if (!['admin', 'accountant'].includes(role)) throw new Error('Only an admin or accountant can correct VAT');
@@ -1257,6 +1294,8 @@ export function createDemoBackend() {
         else if (name === 'delete_customer_preview') { needSuper(); return customerScope(args.p_id); }
         else if (name === 'delete_fines_preview') { finesSuper(); return structuredClone(finesDeletePlan(args.p_ids)); }
         else if (name === 'delete_fines') { out = deleteFines(args); save(); listener('fines'); listener('invoices'); return structuredClone(out); }
+        else if (name === 'delete_invoice_preview') { invSuper(); return structuredClone(invoiceDeletePlan(args.p_id)); }
+        else if (name === 'delete_invoice') { out = deleteInvoice(args); save(); listener('fines'); listener('invoices'); return structuredClone(out); }
         else if (name === 'delete_payment') {
           if (!superAdmin(find('profiles', meId()))) throw new Error('Only the super admin can delete a payment');
           const p = find('payments', args.p_id); if (!p) throw new Error('Payment not found');

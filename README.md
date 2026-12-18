@@ -29,6 +29,13 @@ Press **Try the demo** on the login page to look around with sample data. The de
 
 English and Arabic (RTL), light and dark themes, and it works on phones.
 
+## Delete an invoice made by mistake (v3.26)
+
+* **Rentals → open an agreement → Invoices:** the super admin has a bin on each invoice row (**Delete invoice (super admin)**). On **Money → Invoices** the super admin's *Delete* opens the same form (other roles keep the plain delete they had).
+* The form shows the invoice, what was paid on it and the agreement's balance before → after. For a fines invoice the super admin chooses what happens to its Salik / fines rows: **keep them** (they become "charged, not invoiced yet" and go on the next fines invoice) or **delete them too** (entered by mistake). A reason is required.
+* One step, all or nothing (`public.delete_invoice`): the allocations of payments to the invoice go, the payments themselves are not touched (on an agreement the money becomes the customer's credit, to refund or use the usual way); the invoice's journal entry is reversed, so the books stay balanced; the agreement history and the activity log keep the reason. An invoice dated in a closed accounting month is refused (reopen the month first). Void invoices can be deleted too.
+* SQL: `migrations/20261218000002_super_admin_delete_invoice.sql` (only adds functions, changes no row). Test: `tests/26_delete_invoice.sql`.
+
 ## Delete Salik or fines entered by mistake (v3.25)
 
 * **Rentals → open an agreement → Fines & Salik:** the super admin has **Delete Salik or fines (super admin)** next to *Add Salik or Darb*, and a bin on each row. Tick the rows (for example the same crossing added several times), give a reason, **Delete for good**.
