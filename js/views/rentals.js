@@ -569,13 +569,15 @@ function detail(r) {
         <button class="icon-btn danger" data-paydel="${p.id}" title="${t('Delete payment (super admin)')}" aria-label="${t('Delete payment (super admin)')}">${icon('trash-2')}</button>` } : {})}
     ${pays.some((p) => p.status === 'cancelled' && p.cancel_reason) ? html`<p class="muted small">${pays.filter((p) => p.status === 'cancelled' && p.cancel_reason).map((p) => html`<span class="block">${icon('ban')} ${p.ref} ${t('Cancelled')}: ${p.cancel_reason}</span>`)}</p>` : ''}
     ${fines.length || canAddTolls(r) ? html`<h3 class="sub">${icon('siren')} ${t('Fines & Salik')}
-      ${canAddTolls(r) ? html`<button class="btn sm ghost" data-addtolls>${icon('plus')} ${t('Add Salik or Darb')}</button>` : ''}</h3>` : ''}
+      ${canAddTolls(r) ? html`<button class="btn sm ghost" data-addtolls>${icon('plus')} ${t('Add Salik or Darb')}</button>` : ''}
+      ${S.isSuperAdmin && fines.length ? html`<button class="btn sm ghost" data-finesdel>${icon('trash-2')} ${t('Delete Salik or fines (super admin)')}</button>` : ''}</h3>` : ''}
     ${fines.length ? html`${table(fines, [
       { label: 'Occurred', cell: (f) => fmtDateTime(f.occurred_at) }, { label: 'Kind', cell: (f) => html`${t(f.kind)}${f.location ? html`<small class="muted block">${f.location}</small>` : ''}` },
       { label: 'Toll / fine', cell: (f) => money(f.amount), cls: 'num' },
       { label: 'Admin fee', cell: (f) => html`${money(f.admin_fee)}${f.charge_rate != null ? html`<small class="muted block">${money(f.charge_rate)} ${t('per crossing')}</small>` : ''}`, cls: 'num' },
       { label: 'Charged incl. VAT', cell: (f) => (f.status === 'charged' ? money(fineCharged(f, S.settings?.vat_rate)) : '—'), cls: 'num' },
-      { label: 'Status', cell: (f) => html`${badge(f.status)}${f.invoice_id ? html`<small class="muted block mono">${nameOf(S.data.invoices, f.invoice_id, (i) => i.ref)}</small>` : ''}` }])}
+      { label: 'Status', cell: (f) => html`${badge(f.status)}${f.invoice_id ? html`<small class="muted block mono">${nameOf(S.data.invoices, f.invoice_id, (i) => i.ref)}</small>` : ''}` }],
+      S.isSuperAdmin ? { actions: (f) => html`<button class="icon-btn danger" data-finedel="${f.id}" title="${t('Delete (super admin)')}" aria-label="${t('Delete (super admin)')}">${icon('trash-2')}</button>` } : {})}
       ${(() => { const ch = fines.filter((f) => f.status === 'charged'); const by = (k) => ch.filter((f) => f.kind === k);
         return ch.length ? html`<p class="muted small">${PRICED_TOLLS.map((k) => (by(k).length ? `${t(k)} ${by(k).length} ${t('crossings')}: ${money(finesInvoiceTotals(by(k), S.settings?.vat_rate).total)}` : '')).filter(Boolean).join(' · ')}${PRICED_TOLLS.some((k) => by(k).length) ? ' · ' : ''}${t('Total charged')}: <b>${money(finesInvoiceTotals(ch, S.settings?.vat_rate).total)}</b></p>` : ''; })()}` : ''}
     ${invs.length ? html`<h3 class="sub">${icon('file-text')} ${t('Invoices')}</h3>${table(invs, [
@@ -599,6 +601,8 @@ function detail(r) {
     if (e.target.closest('[data-daysedit]')) editDays(r);
     if (e.target.closest('[data-returnfix]')) correctReturn(r);
     if (e.target.closest('[data-addtolls]')) addTolls(r);
+    const fd = e.target.closest('[data-finedel]'); if (fd) deleteFines(r, [fd.dataset.finedel]);
+    if (e.target.closest('[data-finesdel]')) deleteFines(r, []);
   });
 }
 
@@ -649,6 +653,67 @@ function addTolls(r) {
   form.addEventListener('input', refresh); form.addEventListener('change', refresh); refresh();
 }
 const tollPriceOne = (kind, amount, r, c, car) => ({ kind, amount, ...tollPrice({ kind, amount }, { rental: r, customer: c, vehicle: car, settings: S.settings }) });
+
+// v3.25 · Super admin only (public.delete_fines checks it again): delete Salik, Darb or fines rows entered by mistake,
+// for example the same crossing added several times. The database does it all or nothing: an invoice that had those rows
+// comes down by exactly what they added (voided when none are left), a payment already taken stays as it is and the
+// difference becomes the customer's credit on the agreement, and the journal entries are reversed and posted again.
+function deleteFines(r, picked) {
+  const rows = S.data.fines.filter((f) => f.rental_id === r.id).sort((a, b) => new Date(a.occurred_at) - new Date(b.occurred_at));
+  if (!rows.length) return;
+  const rate = S.settings?.vat_rate; const inv = (id) => nameOf(S.data.invoices, id, (i) => i.ref);
+  const sel = new Set(picked);
+  const w = formModal({
+    title: html`${icon('trash-2')} ${t('Delete Salik or fines')} · ${r.ref}`, wide: true, submitText: t('Delete for good'),
+    fields: [{ key: 'reason', label: 'Reason', type: 'textarea', req: true, max: 300, span: 2 }],
+    row: { reason: '' },
+    extra: html`<div class="delete-scope">
+      <p class="muted small">${icon('info')} ${t('Tick the rows to delete. Only the super admin can do this.')}</p>
+      <p><button type="button" class="btn sm ghost" data-tickall>${t('Tick all')}</button> <button type="button" class="btn sm ghost" data-ticknone>${t('Untick all')}</button>
+        <span class="muted small" data-tickcount></span></p>
+      <div class="fine-picks">${rows.map((f) => html`<label><input type="checkbox" data-pick="${f.id}" ${sel.has(f.id) ? 'checked' : ''}>
+        <span>${fmtDateTime(f.occurred_at)} · ${t(f.kind)} · ${t('Toll / fine')} ${money(f.amount)}${f.location ? ` · ${f.location}` : ''} · ${t(f.status)}${f.invoice_id ? ` · ${inv(f.invoice_id)}` : ''}</span>
+        <b>${f.status === 'charged' ? money(fineCharged(f, rate)) : '—'}</b></label>`)}</div>
+      <div class="quote" data-delplan></div>
+      <p class="muted small">${t('Payments are not changed. Invoices that had these rows come down by exactly what the rows added; an invoice left without rows is voided. If the customer already paid, the difference stays on the agreement as the customer\'s credit (to refund or use the usual way). The journal entries are reversed and posted again, so the books stay balanced. The activity log keeps a copy with the reason.')}</p></div>`,
+    onMount: (m) => { const b = m.querySelector('button[type=submit]'); b?.classList.replace('primary', 'danger'); const sc = m.querySelector('.delete-scope'); const g = m.querySelector('.grid-form'); if (sc && g) g.before(sc); },
+    onSubmit: async (v) => {
+      const ids = ticked();
+      if (!ids.length) throw new Error(t('Tick at least one row to delete'));
+      const out = await S.backend.rpc('delete_fines', { p_ids: ids, p_reason: v.reason });
+      toast(`${out.deleted} ${t('row(s) deleted')}${num(out.credit) > 0 ? ` · ${t('Customer credit')} ${money(out.credit)}` : ''}`);
+      await reload('fines', 'invoices', 'payments', 'allocations', 'rental_balances', 'rental_events');
+      setTimeout(() => detail(S.data.rentals.find((x) => x.id === r.id) || r), 0);
+    },
+  });
+  const ticked = () => [...w.querySelectorAll('[data-pick]:checked')].map((x) => x.dataset.pick);
+  let seq = 0;
+  const refresh = async () => {
+    const ids = ticked(); const box = $('[data-delplan]', w); const my = ++seq;
+    $('[data-tickcount]', w).textContent = `${ids.length} / ${rows.length} ${t('ticked')}`;
+    if (!ids.length) { box.innerHTML = ''; return; }
+    try {
+      const p = await S.backend.rpc('delete_fines_preview', { p_ids: ids });
+      if (my !== seq) return;
+      box.innerHTML = html`<div class="wide"><span>${t('Rows to delete')}</span><b>${p.count}</b></div>
+        ${(p.invoices || []).map((i) => html`<div class="wide"><span>${i.ref} (${i.deleted} ${t('of')} ${num(i.deleted) + num(i.left)} ${t('rows')})${num(i.paid) > 0 ? ` · ${t('Paid')} ${money(i.paid)}` : ''}</span>
+          <b>${money(i.old_total)} → ${i.void ? t('void') : money(i.new_total)}</b></div>
+          ${i.period_closed ? html`<div class="wide"><span class="neg">${icon('lock')} ${t('The accounting month of this invoice is closed: reopen it first, or the delete is refused.')}</span></div>` : ''}`)}
+        ${num(p.credit) > 0 ? html`<div class="big"><span>${t('Already paid: becomes customer credit')}</span><b>${money(p.credit)}</b></div>` : ''}
+        ${num(p.reconciled) ? html`<div class="wide"><span>${icon('triangle-alert')} ${p.reconciled} ${t('of these rows are in a reconciled statement period.')}</span></div>` : ''}
+        ${num(p.employee) ? html`<div class="wide"><span>${icon('triangle-alert')} ${p.employee} ${t('of these rows were charged to an employee: their entries are reversed.')}</span></div>` : ''}`.toString();
+    } catch (ex) {
+      if (my !== seq) return;
+      box.innerHTML = html`<div class="wide"><span class="neg">${/delete_fines_preview|could not find the function|schema cache/i.test(ex?.message || '') ? t('Install the v3.25 SQL first (Delete Salik). Nothing was changed.') : (ex?.message || String(ex))}</span></div>`.toString();
+    }
+  };
+  w.addEventListener('change', (e) => { if (e.target.closest('[data-pick]')) refresh(); });
+  w.addEventListener('click', (e) => {
+    const all = e.target.closest('[data-tickall]'); const none = e.target.closest('[data-ticknone]');
+    if (all || none) { w.querySelectorAll('[data-pick]').forEach((x) => { x.checked = !!all; }); refresh(); }
+  });
+  refresh();
+}
 
 // Super admin only (public.delete_payment checks it again): remove a payment entered twice. Its journal entry is reversed.
 function deletePayment(r, id) {
