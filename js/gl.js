@@ -171,7 +171,8 @@ export function createGL(db, ctx) {
       // v3.24: the reason says what changed (the database also names who)
       const dmy = (d) => d.split('-').reverse().join('-');
       const tot = (ls) => r2(ls.reduce((s, l) => s + num(l.debit), 0));
-      const what = [cur.entry_date !== date ? `date ${dmy(cur.entry_date)} → ${dmy(date)}` : '', tot(linesOf(cur.id)) !== tot(want) ? `amount ${tot(linesOf(cur.id))} → ${tot(want)}` : ''].filter(Boolean).join(', ');
+      // a deleted document has no date: only a change needs the "what changed" words
+      const what = !want.length ? '' : [cur.entry_date !== date ? `date ${dmy(cur.entry_date)} → ${dmy(date)}` : '', tot(linesOf(cur.id)) !== tot(want) ? `amount ${tot(linesOf(cur.id))} → ${tot(want)}` : ''].filter(Boolean).join(', ');
       reverse(cur.id, want.length ? `Document changed: ${what || 'account, car or other details'}` : 'Document voided, cancelled or deleted');
     }
     if (!want.length) return null;
