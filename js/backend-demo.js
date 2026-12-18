@@ -892,6 +892,68 @@ export function createDemoBackend() {
     if (!Array.isArray(ids) || !ids.length) throw new Error('Pick at least one fine');
     return invoicePending(null, new Set(ids));
   }
+  // Mirrors of public.delete_fines_preview / public.delete_fines (v3.25), super admin only: rows entered by mistake go,
+  // their invoice comes down by what they added (void when none are left), allocations above the new total are reduced
+  // newest first (payments stay; the difference is the customer's credit). tx() re-posts the entries.
+  const finesSuper = () => { if (!superAdmin(find('profiles', meId()))) throw new Error('Only the super admin can delete Salik and fines'); };
+  const dmy = (d) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Dubai' });
+  function finesDeletePlan(pIds) {
+    const ids = [...new Set((pIds || []).filter(Boolean))];
+    if (!ids.length) throw new Error('Pick at least one row to delete');
+    if (ids.length > 500) throw new Error('Pick at most 500 rows at a time');
+    const rows = db.fines.filter((f) => ids.includes(f.id));
+    if (rows.length !== ids.length) throw new Error('Some of the picked rows are not there any more. Reload and try again.');
+    const rate = db.settings.vat_rate; const invoices = [];
+    for (const invId of [...new Set(rows.map((f) => f.invoice_id).filter(Boolean))]) {
+      const i = find('invoices', invId); const del = rows.filter((f) => f.invoice_id === invId);
+      const rest = db.fines.filter((f) => f.invoice_id === invId && !ids.includes(f.id));
+      const fa = finesInvoiceTotals([...del, ...rest], rate); const fr = finesInvoiceTotals(rest, rate);
+      let na = 0; let nv = 0; let nt = 0;
+      if (rest.length) {
+        na = Math.max(round2(+i.amount - (fa.amount - fr.amount)), 0); nv = Math.max(round2(+i.vat - (fa.vat - fr.vat)), 0);
+        nt = nv === 0 ? 0 : Math.min(Math.max(round2(+(i.taxable_amount ?? 0) - (fa.taxable - fr.taxable)), 0), na);
+      }
+      const paid = round2(db.allocations.filter((a) => a.invoice_id === invId && find('payments', a.payment_id)?.status !== 'cancelled').reduce((s2, a) => s2 + +a.amount, 0));
+      const at = rest.map((f) => f.occurred_at).sort();
+      const kinds = [...new Set(rest.map((f) => f.kind))].sort().map((k) => `${k.replace(/_/g, ' ')} ${rest.filter((f) => f.kind === k).length}`).join(', ');
+      const description = rest.length && /\d+ charge\(s\): .*$/.test(i.description || '')
+        ? i.description.replace(/\d+ charge\(s\): .*$/, `${rest.length} charge(s): ${kinds}, ${dmy(at[0])} to ${dmy(at[at.length - 1])}`) : i.description;
+      invoices.push({ id: i.id, ref: i.ref, issued_on: i.issued_on, deleted: del.length, left: rest.length, void: !rest.length,
+        old_amount: +i.amount, old_vat: +i.vat, old_total: round2(+i.amount + +i.vat), new_amount: na, new_vat: nv, new_taxable: nt, new_total: round2(na + nv),
+        paid, credit: Math.max(round2(paid - (na + nv)), 0), period_closed: db.fiscal_periods.some((p) => p.status === 'closed' && String(i.issued_on).slice(0, 7) === String(p.month).slice(0, 7)), description });
+    }
+    const rIds = [...new Set(rows.map((f) => f.rental_id).filter(Boolean))];
+    return { ids, count: rows.length, not_invoiced: rows.filter((f) => !f.invoice_id).length, employee: rows.filter((f) => f.status === 'employee').length,
+      reconciled: rows.filter((f) => f.reconciled_at).length, rentals: rIds.map((id) => find('rentals', id)?.ref).filter(Boolean), rental_ids: rIds, invoices,
+      credit: round2(invoices.reduce((s2, x) => s2 + x.credit, 0)) };
+  }
+  function deleteFines({ p_ids, p_reason }) {
+    finesSuper();
+    const why = String(p_reason || '').trim().slice(0, 300); if (why.length < 3) throw new Error('Say why these rows are being deleted');
+    const plan = finesDeletePlan(p_ids); const refs = [];
+    for (const x of plan.invoices) if (x.period_closed) throw new Error(`The accounting period of ${x.ref} is closed. Ask an admin to reopen it.`);
+    for (const f of db.fines.filter((r) => plan.ids.includes(r.id))) { f.description = `${f.description || ''} [Deleted by super admin: ${why.slice(0, 250)}]`.trim().slice(-300); log('fines', f, 'delete'); }
+    db.fines = db.fines.filter((f) => !plan.ids.includes(f.id));
+    for (const x of plan.invoices) {
+      const i = find('invoices', x.id);
+      let excess = round2(x.paid - x.new_total);
+      const al = db.allocations.filter((a) => a.invoice_id === i.id && find('payments', a.payment_id)?.status !== 'cancelled').sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+      for (const a of al) {
+        if (excess <= 0) break;
+        const cut = Math.min(+a.amount, excess);
+        if (cut >= +a.amount) db.allocations = db.allocations.filter((y) => y !== a);
+        else { a.amount = round2(+a.amount - cut); a.note = `${a.note || ''} · reduced: fines deleted`.slice(0, 200); }
+        excess = round2(excess - cut);
+      }
+      const before = { ...i };
+      if (x.void) Object.assign(i, { status: 'void', description: `${i.description} · void: all its rows deleted by super admin`.slice(0, 500) });
+      else Object.assign(i, { amount: x.new_amount, vat: x.new_vat, total: x.new_total, taxable_amount: x.new_taxable, vat_treatment: 'manual', entered_amount: x.new_amount, description: String(x.description).slice(0, 500) });
+      log('invoices', i, 'update', '', diff(before, i), before);
+      refs.push(`${i.ref} ${before.total ?? round2(+before.amount + +before.vat)} → ${x.void ? 'void' : x.new_total}`);
+    }
+    for (const rid of plan.rental_ids) histEvent(rid, `Fines & Salik: ${plan.count} row(s) deleted by super admin${refs.length ? ` · invoices ${refs.join(', ')}` : ''}. Reason: ${why}`);
+    return { deleted: plan.count, invoices: refs, credit: plan.credit };
+  }
   // Mirror of private.vat_apply(): applies the fix the VAT check suggests; false when there is nothing to fix.
   function vatFix(source, id) {
     if (!['admin', 'accountant'].includes(role)) throw new Error('Only an admin or accountant can correct VAT');
@@ -1193,6 +1255,8 @@ export function createDemoBackend() {
         else if (name === 'take_fines_payment') { out = takeFinesPayment(args); save(); listener('payments'); return structuredClone(out); }
         else if (name === 'invoice_selected_fines') { out = invoiceSelected(args.p_ids); save(); listener('invoices'); return out; }
         else if (name === 'delete_customer_preview') { needSuper(); return customerScope(args.p_id); }
+        else if (name === 'delete_fines_preview') { finesSuper(); return structuredClone(finesDeletePlan(args.p_ids)); }
+        else if (name === 'delete_fines') { out = deleteFines(args); save(); listener('fines'); listener('invoices'); return structuredClone(out); }
         else if (name === 'delete_payment') {
           if (!superAdmin(find('profiles', meId()))) throw new Error('Only the super admin can delete a payment');
           const p = find('payments', args.p_id); if (!p) throw new Error('Payment not found');

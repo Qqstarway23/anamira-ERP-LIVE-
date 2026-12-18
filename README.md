@@ -29,6 +29,13 @@ Press **Try the demo** on the login page to look around with sample data. The de
 
 English and Arabic (RTL), light and dark themes, and it works on phones.
 
+## Delete Salik or fines entered by mistake (v3.25)
+
+* **Rentals → open an agreement → Fines & Salik:** the super admin has **Delete Salik or fines (super admin)** next to *Add Salik or Darb*, and a bin on each row. Tick the rows (for example the same crossing added several times), give a reason, **Delete for good**.
+* Before deleting, the form shows what will happen: each invoice that has those rows with its total before → after (or *void* when none of its rows are left), what the customer already paid, and how much of that becomes the customer's credit.
+* One step, all or nothing (`public.delete_fines`): the rows go; an invoice comes down by exactly what those rows added (same VAT rule as the fines invoice, VAT on the fee only); a paid invoice keeps its payment, the allocation is reduced and the difference stays on the agreement as the customer's credit (refund it or use it the usual way). Payments, the agreement's price, other invoices, expenses, bills and vouchers are not touched. The invoice entry is reversed and posted again, so the books stay balanced; the agreement history and the activity log keep the reason. An invoice in a closed accounting month is refused (reopen the month first).
+* SQL: `migrations/20261218000001_super_admin_delete_fines.sql` (only adds functions, changes no row). Test: `tests/25_delete_fines.sql`.
+
 ## Edit price of a returned agreement (v3.23)
 
 * **Rentals → Returned – unpaid** (and any returned agreement): the super admin has an **Edit** button after *Settle up*, *Print* and *Open* (in the agreement: **Edit price (super admin)**).
@@ -231,6 +238,7 @@ psql -d <db> -f supabase/tests/14_past_rentals.sql        # prints PAST RENTALS 
 psql -d <db> -f supabase/tests/15_toll_prices.sql         # prints TOLL PRICE TESTS PASSED
 psql -d <db> -f supabase/tests/16_fines_payment.sql       # prints FINES PAYMENT TESTS PASSED
 (cd supabase && psql -d <db> -f tests/18_expenses_journal_edit.sql)   # prints expenses and journal edit ok
+(cd supabase && psql -d <db> -f tests/25_delete_fines.sql)   # prints delete fines ok
 ```
 
 ## Checking the books (v3.6)
