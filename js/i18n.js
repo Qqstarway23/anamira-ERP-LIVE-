@@ -33,7 +33,7 @@ const AR = {
   'staff': 'عضو فريق', 'Add person': 'إضافة شخص', 'No access': 'بلا صلاحية', 'Per person': 'حسب الشخص', 'Dashboard only': 'لوحة التحكم فقط', 'Copy sign-up link': 'نسخ رابط التسجيل', 'Cancel invite': 'إلغاء الدعوة', 'invited': 'مدعو', 'Invited, not signed up yet': 'مدعوون لم يسجلوا بعد', 'Sign-up link copied': 'تم نسخ رابط التسجيل', 'By role': 'حسب الدور', 'Access': 'الصلاحيات', 'View': 'عرض', 'Add & edit': 'إضافة وتعديل',
   'economy': 'اقتصادية', 'sedan': 'سيدان', 'suv': 'دفع رباعي', 'sports': 'رياضية', 'luxury': 'فاخرة', 'van': 'فان',
   'fuel': 'وقود', 'salary': 'رواتب', 'rent': 'إيجار', 'utilities': 'خدمات', 'insurance': 'تأمين', 'registration': 'تسجيل',
-  'marketing': 'تسويق', 'office': 'مكتب', 'Revenue': 'الإيرادات', 'Collected': 'المحصّل', 'Outstanding': 'المستحق',
+  'marketing': 'تسويق', 'office': 'مكتب', 'Revenue': 'الإيرادات', 'Collected': 'المحصّل', 'Unpaid': 'غير مدفوع', 'Outstanding': 'المستحق',
   'Utilisation': 'نسبة التشغيل', 'Cars out now': 'سيارات مؤجرة الآن', 'Due back today': 'إرجاع اليوم', 'Overdue': 'متأخر',
   'Pick-ups today': 'تسليم اليوم', 'Needs attention': 'يحتاج انتباه', 'Next 14 days': 'الأيام الـ14 القادمة', 'Recent activity': 'آخر النشاطات',
   'This month': 'هذا الشهر', 'Profit': 'الربح', 'Net': 'الصافي', 'Nothing here yet': 'لا توجد بيانات بعد', 'All': 'الكل',

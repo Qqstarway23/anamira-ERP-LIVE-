@@ -38,7 +38,7 @@ export function render(root) {
   const out = S.data.rentals.filter((r) => r.status === 'active');
   const util = fleet.length ? Math.round((out.length / fleet.length) * 100) : 0;
   const m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0);
-  const monthRentals = S.data.rentals.filter((r) => r.status !== 'cancelled' && new Date(r.start_at) >= m0);
+  const monthRentals = S.data.rentals.filter((r) => !['cancelled', 'booked'].includes(r.status) && new Date(r.start_at) >= m0);
   const collected = sum(S.data.payments.filter((p) => new Date(p.paid_at) >= m0), (p) => (['payment', 'advance'].includes(p.kind) ? payBase(p) : p.kind === 'refund' ? -payBase(p) : 0));
   const outstanding = sum(S.data.rentals.filter((r) => ['active', 'returned'].includes(r.status)), (r) => Math.max(0, num(x.balances[r.id]?.balance)));
   const items = collectAlerts();
