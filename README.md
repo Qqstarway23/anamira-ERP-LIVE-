@@ -29,6 +29,12 @@ Press **Try the demo** on the login page to look around with sample data. The de
 
 English and Arabic (RTL), light and dark themes, and it works on phones.
 
+## Reports: revenue split into paid, unpaid and overdue (v3.27)
+
+* **Reports → Monthly summary** now shows **Revenue = Paid + Unpaid + Overdue** for each month. *Paid* is what customers paid towards those rentals, *Overdue* is still owed on a car that is out past its return time, *Unpaid* is any other amount still owed. *Collected* (money received in the month) is unchanged.
+* A booking whose car has not been handed over yet is no longer counted as revenue (Reports and the dashboard's *Revenue · This month*).
+* **Revenue by car** gets *Paid* and *Unpaid* columns. Print and CSV include the new columns. No database change.
+
 ## Delete an invoice made by mistake (v3.26)
 
 * **Rentals → open an agreement → Invoices:** the super admin has a bin on each invoice row (**Delete invoice (super admin)**). On **Money → Invoices** the super admin's *Delete* opens the same form (other roles keep the plain delete they had).
