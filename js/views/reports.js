@@ -1,7 +1,7 @@
 // Reports: monthly P&L-style summary and per-car performance. Everything exports to CSV.
-import { html, icon, money, sum, num, plate, carName, todayISO, round2, groupBy, payBase, dateInput } from '../util.js';
+import { html, icon, money, sum, num, plate, carName, todayISO, round2, groupBy, payBase, dateInput, fmtDate } from '../util.js';
 import { t } from '../i18n.js';
-import { table, plateTag, wireActions } from '../ui.js';
+import { table, plateTag, wireActions, openModal } from '../ui.js';
 import { lookups } from '../schema.js';
 import { S } from '../store.js';
 import { printDoc, exportCsv } from './doc.js';
@@ -38,6 +38,45 @@ function monthly() {
     const collected = sum(pays[k], (p) => (['payment', 'advance'].includes(p.kind) ? payBase(p) : p.kind === 'refund' ? -payBase(p) : 0));
     const costs = round2(sum(exps[k], 'amount') + sum(maint[k], 'cost'));
     return { k, count: (rentals[k] || []).length, revenue, paid, unpaid, overdue, collected, costs, net: round2(revenue - costs) };
+  });
+}
+
+// v3.28: what a car's Cost is made of. Cost = every expense and every garage (maintenance) job entered against the car, from any
+// date. The list is what the Cost cell opens, so a loss on a car can be read item by item. Revenue is not touched.
+function costItems(vehicleId) {
+  const sup = (id) => S.data.suppliers?.find((x) => x.id === id)?.name || '';
+  const exps = S.data.expenses.filter((e) => e.vehicle_id === vehicleId).map((e) => ({
+    date: e.spent_on, source: 'Expense', type: t(e.category), what: e.description || '',
+    from: [sup(e.supplier_id), e.invoice_no ? `${t('Invoice no.')} ${e.invoice_no}` : ''].filter(Boolean).join(' · '), amount: num(e.amount) }));
+  const jobs = S.data.maintenance.filter((m) => m.vehicle_id === vehicleId && num(m.cost) > 0).map((m) => ({
+    date: m.opened_on, source: 'Maintenance', type: t(m.kind), what: m.description || '', from: m.vendor || '', amount: num(m.cost) }));
+  return [...exps, ...jobs].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+}
+function costByType(items) {
+  return Object.entries(groupBy(items, (i) => `${t(i.source)} · ${i.type}`))
+    .map(([k, rs]) => ({ k, n: rs.length, amount: round2(sum(rs, 'amount')) })).sort((a, b) => b.amount - a.amount);
+}
+function openCost(v) {
+  const items = costItems(v.id); const total = round2(sum(items, 'amount'));
+  const car = perCar().find((r) => r.v.id === v.id);
+  openModal({
+    title: html`${t('Cost')} · ${plate(v)} ${carName(v)}`, wide: true,
+    body: html`<p class="muted small">${t('Cost')} = ${t('Expenses')} + ${t('Maintenance')} entered for this car, all dates.
+        ${t('Profit / loss')} = ${t('Revenue')} − ${t('Cost')}. It is not money a customer owes: that is the ${t('Unpaid')} column.</p>
+      ${car ? html`<div class="kpis sm"><div class="kpi"><span>${t('Revenue')}</span><b>${money(car.revenue)}</b></div><div class="kpi"><span>${t('Cost')}</span><b>${money(car.cost)}</b></div>
+        <div class="kpi"><span>${t('Profit / loss')}</span><b class="${car.net < 0 ? 'neg' : 'pos'}">${money(car.net)}</b></div><div class="kpi"><span>${t('Unpaid')}</span><b>${money(car.unpaid)}</b></div></div>` : ''}
+      ${items.length ? html`<h3>${t('By type')}</h3>${table(costByType(items), [
+        { label: 'Type', cell: (r) => r.k }, { label: 'Items', cell: (r) => r.n, cls: 'num' }, { label: 'Amount', cell: (r) => money(r.amount), cls: 'num' }])}
+      <h3>${t('Every item')}</h3>${table(items, [
+        { label: 'Date', cell: (r) => fmtDate(r.date) }, { label: 'From', cell: (r) => t(r.source) }, { label: 'Type', cell: (r) => r.type },
+        { label: 'Description', cell: (r) => r.what || '—' }, { label: 'Supplier', cell: (r) => r.from || '—' },
+        { label: 'Amount', cell: (r) => money(r.amount), cls: 'num' }])}
+      <p style="text-align:end"><b>${t('Total')}: ${money(total)}</b></p>
+      <div class="form-actions"><button class="btn ghost" data-cost-csv>${icon('download')} CSV</button><button class="btn primary" data-close>${t('Close')}</button></div>`
+      : html`<p class="muted">${t('No costs entered for this car.')}</p>`}`,
+    onMount: (w) => w.querySelector('[data-cost-csv]')?.addEventListener('click', () => exportCsv(`cost-${plate(v)}-${todayISO()}.csv`, `Cost · ${plate(v)} ${carName(v)}`, items, [
+      { label: 'Date', key: 'date' }, { label: 'From', key: 'source' }, { label: 'Type', key: 'type' }, { label: 'Description', key: 'what' },
+      { label: 'Supplier', key: 'from' }, { label: 'Amount', key: 'amount' }])),
   });
 }
 
@@ -83,13 +122,17 @@ export function render(root) {
         { label: 'Car', cell: (r) => html`${plateTag(r.v)} <small class="muted">${carName(r.v)}</small>` },
         { label: 'Rentals count', cell: (r) => r.rentals, cls: 'num' }, { label: 'Revenue', cell: (r) => money(r.revenue), cls: 'num' },
         { label: 'Paid', cell: (r) => money(r.paid), cls: 'num' }, { label: 'Unpaid', cell: (r) => (r.unpaid ? html`<b class="neg">${money(r.unpaid)}</b>` : money(0)), cls: 'num' },
-        { label: 'Cost', cell: (r) => money(r.cost), cls: 'num' }, { label: 'Net', cell: (r) => html`<b class="${r.net < 0 ? 'neg' : 'pos'}">${money(r.net)}</b>`, cls: 'num' },
+        { label: 'Cost', cell: (r) => (showCosts && r.cost ? html`<button class="link" data-act="cost" data-id="${r.v.id}" title="${t('See what this cost is made of')}">${money(r.cost)}</button>` : money(r.cost)), cls: 'num' },
+        { label: 'Profit / loss', cell: (r) => html`<b class="${r.net < 0 ? 'neg' : 'pos'}">${money(r.net)}</b>`, cls: 'num' },
         { label: 'Utilisation', cell: (r) => html`<div class="meter sm"><i style="width:${r.util}%"></i></div><small>${r.util}%</small>` },
-      ])}</section>`.toString();
+      ])}
+      <p class="muted small">${t('Cost')} = ${t('Expenses')} + ${t('Maintenance')} entered for the car, all dates (press an amount to see each item).
+        ${t('Profit / loss')} = ${t('Revenue')} − ${t('Cost')}: red means the car has cost more than it has earned so far. It is not money a customer owes; that is ${t('Unpaid')}.</p></section>`.toString();
 }
 
 export function mountReports(root) {
   wireActions(root, {
+    cost: (id) => { const v = S.data.vehicles.find((x) => x.id === id); if (v) openCost(v); },
     print: () => {
       const showCosts = S.can('expenses', 'read');
       printDoc('Management report · Monthly summary & revenue by car', '', html`<h3>Monthly summary</h3>${table(monthly().reverse(), [
@@ -102,7 +145,7 @@ export function mountReports(root) {
         { label: 'Car', cell: (r) => `${plate(r.v)} ${carName(r.v)}` }, { label: 'Rentals', cell: (r) => r.rentals, cls: 'num' },
         { label: 'Revenue', cell: (r) => money(r.revenue), cls: 'num' }, { label: 'Paid', cell: (r) => money(r.paid), cls: 'num' },
         { label: 'Unpaid', cell: (r) => money(r.unpaid), cls: 'num' }, { label: 'Cost', cell: (r) => money(r.cost), cls: 'num' },
-        { label: 'Net', cell: (r) => money(r.net), cls: 'num' }, { label: 'Utilisation 90d', cell: (r) => `${r.util}%`, cls: 'num' }])}`);
+        { label: 'Profit / loss', cell: (r) => money(r.net), cls: 'num' }, { label: 'Utilisation 90d', cell: (r) => `${r.util}%`, cls: 'num' }])}`);
     },
     'csv-month': () => exportCsv(`monthly-${todayISO()}.csv`, 'Monthly summary', monthly(), [
       { label: 'Month', key: 'k' }, { label: 'Rentals', key: 'count' }, { label: 'Revenue', key: 'revenue' }, { label: 'Paid', key: 'paid' },
@@ -110,7 +153,7 @@ export function mountReports(root) {
       { label: 'Costs', key: 'costs' }, { label: 'Net', key: 'net' }]),
     'csv-car': () => exportCsv(`cars-${todayISO()}.csv`, 'Revenue by car', perCar(), [
       { label: 'Plate', csv: (r) => plate(r.v) }, { label: 'Car', csv: (r) => carName(r.v) }, { label: 'Rentals', key: 'rentals' },
-      { label: 'Revenue', key: 'revenue' }, { label: 'Paid', key: 'paid' }, { label: 'Unpaid', key: 'unpaid' }, { label: 'Cost', key: 'cost' }, { label: 'Net', key: 'net' }, { label: 'Utilisation 90d %', key: 'util' }]),
+      { label: 'Revenue', key: 'revenue' }, { label: 'Paid', key: 'paid' }, { label: 'Unpaid', key: 'unpaid' }, { label: 'Cost', key: 'cost' }, { label: 'Profit / loss', key: 'net' }, { label: 'Utilisation 90d %', key: 'util' }]),
   });
   render(root); return () => render(root);
 }

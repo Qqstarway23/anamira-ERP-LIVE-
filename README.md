@@ -29,6 +29,12 @@ Press **Try the demo** on the login page to look around with sample data. The de
 
 English and Arabic (RTL), light and dark themes, and it works on phones.
 
+## Reports: what a car's cost is made of (v3.28)
+
+* **Reports → Revenue by car:** press a car's **Cost** amount to open the list of everything behind it: each expense and each garage job entered for that car (date, type, description, supplier / invoice no., amount), a total per type, and the car's Revenue, Cost, Profit / loss and Unpaid side by side. CSV download from the same window.
+* The **Net** column is renamed **Profit / loss** (also in print and CSV), with a note under the table: Cost = expenses + maintenance for the car, all dates; Profit / loss = Revenue − Cost, which is not money a customer owes (that is *Unpaid*).
+* Revenue, Paid and Unpaid are calculated exactly as before. No database change.
+
 ## Reports: revenue split into paid, unpaid and overdue (v3.27)
 
 * **Reports → Monthly summary** now shows **Revenue = Paid + Unpaid + Overdue** for each month. *Paid* is what customers paid towards those rentals, *Overdue* is still owed on a car that is out past its return time, *Unpaid* is any other amount still owed. *Collected* (money received in the month) is unchanged.
