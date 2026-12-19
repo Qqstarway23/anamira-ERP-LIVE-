@@ -190,4 +190,7 @@ export function setLang(l) {
   document.documentElement.lang = lang;
   document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
 }
+// v3.28: Reports → cost of a car
+Object.assign(AR, { 'Profit / loss': 'الربح / الخسارة', 'By type': 'حسب النوع', 'Every item': 'كل البنود', 'Items': 'البنود',
+  'From': 'المصدر', 'No costs entered for this car.': 'لا توجد تكاليف مسجلة لهذه السيارة.', 'See what this cost is made of': 'عرض تفاصيل هذه التكلفة' });
 setLang(lang);
