@@ -125,8 +125,8 @@ export const RESOURCES = {
       { key: 'insurance_expiry', label: 'Insurance expiry', type: 'date' }, { key: 'registration_expiry', label: 'Registration expiry', type: 'date' },
       { key: 'service_interval_km', label: 'Service every (km)', type: 'int', max: 100000, help: 'Empty = the default from Settings.' },
       { key: 'last_service_km', label: 'Last service at (km)', type: 'int' }, { key: 'next_service_date', label: 'Next service date', type: 'date' },
-      { key: 'status', label: 'Status', type: 'select', req: true, def: 'available', options: ['available', 'retired'],
-        help: 'Rented, staff use, custody and maintenance are set automatically by rentals, movements and garage jobs.' },
+      { key: 'status', label: 'Status', type: 'select', req: true, def: 'available', options: ['available', 'maintenance'],
+        help: 'Pick Maintenance to take the car off the road (it cannot be rented until set back to Available). Rented, staff use and custody are set automatically; a garage job also sets Maintenance. To remove a car for good, use De-fleet.' },
       { key: 'notes', label: 'Notes', type: 'textarea', span: true },
     ],
     toForm: (r) => ({ ...r, ...Object.fromEntries([0, 1, 2, 3].map((i) => [`sipp_${i}`, (r.sipp_code || '')[i] || ''])) }),
@@ -148,7 +148,7 @@ export const RESOURCES = {
       { label: 'Status', cell: (r) => badge(r.status), key: 'status' },
     ],
     // When editing, keep the automatic statuses selectable so the form does not silently change them.
-    editFields: (row) => RESOURCES.vehicles.fields.map((f) => (f.key === 'status' && !['available', 'retired'].includes(row.status)
+    editFields: (row) => RESOURCES.vehicles.fields.map((f) => (f.key === 'status' && !['available', 'maintenance'].includes(row.status)
       ? { ...f, options: [row.status] } : f)),
   },
 
