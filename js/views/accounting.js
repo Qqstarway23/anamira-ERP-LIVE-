@@ -65,7 +65,17 @@ const DOC_PAGE = { rental: 'rentals', invoice: 'invoices', payment: 'payments', 
   allocation: 'payments', fine: 'fines', depreciation: 'accounting?tab=assets', disposal: 'accounting?tab=assets' };
 const DOC_TABLE = { rental: 'rentals', invoice: 'invoices', payment: 'payments', bill: 'bills', expense: 'expenses', voucher: 'vouchers',
   allocation: 'allocations', fine: 'fines', depreciation: 'assets', disposal: 'assets' };
-const isDocEntry = (j) => j.source_type !== 'manual' && !j.reversal_of && !j.deleted_at && j.status === 'posted' && DOC_PAGE[j.source_type];
+// v3.30: for the super admin also a reversal the system made and an entry it already reversed (a correction pair):
+// Edit and Delete open the document they belong to.
+const isDocEntry = (j) => j.source_type !== 'manual' && !j.deleted_at && DOC_PAGE[j.source_type]
+  && (S.isSuperAdmin || (!j.reversal_of && j.status === 'posted'));
+// v3.30: the super admin can delete a reversal made with the Reverse button: it is deleted together with the entry it
+// reverses (public.delete_posted_journal on that entry), so both are hidden; they add up to zero, so no total changes.
+const revOrigin = (j) => (j.reversal_of ? S.data.journals.find((y) => y.id === j.reversal_of) : null);
+const canDelReversal = (j) => S.isSuperAdmin && j.source_type === 'manual' && !!j.reversal_of && j.status === 'posted' && !j.deleted_at
+  && revOrigin(j)?.source_type === 'manual' && revOrigin(j)?.status === 'reversed' && !revOrigin(j)?.deleted_at && !revOrigin(j)?.reversal_of;
+// Duplicate: every entry for the super admin (also a reversal or a deleted entry, e.g. to bring it back); others as before
+const canDupJ = (j) => S.can('journals', 'write') && (S.isSuperAdmin || (!j.deleted_at && !j.reversal_of));
 function docLink(j) {
   const page = DOC_PAGE[j.source_type];
   if (j.source_type === 'rental') return `#/rentals?open=${encodeURIComponent(j.source_id)}`;
@@ -91,7 +101,8 @@ function editDeleteButtons(j, row = true) {
     return html`${b('jdocedit', 'pencil', 'Edit')}${b('jdocdel', 'trash-2', 'Delete', 'danger')}`;
   }
   const edit = canEditDraft(j) ? b('jedit', 'pencil', 'Edit') : canEditPending(j) ? b('jeditpend', 'pencil', 'Edit') : canEditPosted(j) ? b('jeditp', 'pencil', 'Edit') : '';
-  const del = canDelDraft(j) ? b('jdel', 'trash-2', 'Delete', 'danger') : canDelPosted(j) ? b('jdelp', 'trash-2', 'Delete', 'danger') : '';
+  const del = canDelDraft(j) ? b('jdel', 'trash-2', 'Delete', 'danger') : canDelPosted(j) ? b('jdelp', 'trash-2', 'Delete', 'danger')
+    : canDelReversal(j) ? b('jdelrev', 'trash-2', 'Delete', 'danger') : '';
   return html`${edit}${del}`;
 }
 
@@ -232,8 +243,8 @@ export async function openJournal(id) {
       ${j.status === 'pending' && S.can('journals', 'approve') && ![j.created_by, j.submitted_by].includes(me) ? html`${btn('jreject', 'undo-2', 'Send back to draft')}${btn('japprove', 'circle-check', 'Approve and post', 'primary')}` : ''}
       ${j.status === 'pending' && [j.created_by, j.submitted_by].includes(me) ? html`<span class="muted small">${t('Waiting for someone else to approve.')}</span>` : ''}
       ${manual && j.status === 'posted' && !j.reversal_of && S.can('journals', 'post') ? btn('jreverse', 'undo-2', 'Reverse', 'ghost danger') : ''}
-      ${S.can('journals', 'write') ? btn('jdup', 'copy', 'Duplicate') : ''}
-      ${!manual && j.status === 'posted' ? html`<span class="muted small">${icon('info')} ${t('Made by the system: Edit and Delete open its document; change, void or delete the document there and the entry follows.')}</span>` : ''}</div>`,
+      ${canDupJ(j) ? btn('jdup', 'copy', 'Duplicate') : ''}
+      ${!manual && (j.status === 'posted' || (S.isSuperAdmin && !j.deleted_at)) ? html`<span class="muted small">${icon('info')} ${t('Made by the system: Edit and Delete open its document; change, void or delete the document there and the entry follows.')}</span>` : ''}</div>`,
   });
   wireActions(w, journalActions());
 }
@@ -265,6 +276,15 @@ function journalActions() {
         toast(r.reversal ? `${j.ref} ${t('deleted')} · ${t('reversed by')} ${r.reversal}` : `${j.ref} ${t('deleted')}`);
       }, { label: j.status === 'posted' ? 'Reason for deleting (the entry is reversed on its own date, so it no longer counts anywhere)' : 'Reason for deleting' });
     },
+    // v3.30: super admin deletes a Reverse-button reversal together with the entry it reverses
+    jdelrev: (id) => {
+      const j = find(id); const o = revOrigin(j);
+      askReason(`${t('Delete')} · ${j.ref}`, t('Yes, delete'), async (reason) => {
+        await S.backend.rpc('delete_posted_journal', { p_id: o.id, p_reason: reason });
+        closeModal(); await reload('journals');
+        toast(`${o.ref} + ${j.ref} ${t('deleted')}`);
+      }, { label: `${t('A reversal is deleted together with the entry it reverses')} (${o.ref}). ${t('Both are hidden; they add up to zero, so no total changes. To bring')} ${o.ref} ${t('back into the books, use Duplicate on it.')} ${t('Reason for deleting')}` });
+    },
     // v3.20: entries made from a document follow it: open the document to change or delete it there
     jdocedit: (id) => toDoc(find(id), 'change it there and the entry is corrected by itself.'),
     jdocdel: (id) => toDoc(find(id), 'delete, void or cancel it there and the entry is reversed by itself.'),
@@ -287,12 +307,15 @@ const journalsTab = (el) => {
     // v3.20: deleted entries (and their reversals) are hidden unless the Deleted chip is on.
     // v3.24: so is every other correction pair (an entry and the reversal that cancels it, made because its document or
     // the entry was edited or deleted) unless the Show corrections chip is on. Reverse-button reversals stay in the list.
-    hideRow: (j, st) => (!!j.deleted_at && !['deleted', 'corrections'].includes(st.preset)) || (corrections().has(j.id) && st.preset !== 'corrections'),
+    // v3.30 fix: a deleted entry and its reversal are a correction pair too; under the Deleted chip they show (before,
+    // the chip counted them but the list stayed empty).
+    hideRow: (j, st) => (!!j.deleted_at && !['deleted', 'corrections'].includes(st.preset))
+      || (corrections().has(j.id) && st.preset !== 'corrections' && !(st.preset === 'deleted' && j.deleted_at)),
     beforeTable: () => html`<p class="muted small">${icon('info')} ${t('Rentals (when the car comes back), invoices, payments, bills, expenses, vouchers, staff fines and depreciation post here by themselves. Posted entries are never changed in place: a correction or a delete is a reversal, so the history stays.')}
       ${isAdmin() ? t('As an admin you can edit or delete a posted manual entry: an edit reverses it and posts the changed entry with a new number; a delete reverses it on its own date and hides both.') : ''}
       ${t('Edit and Delete on an entry made from a document open that document.')}
       ${t('An entry and the reversal that cancels it because it or its document was edited or deleted add up to zero: they are hidden here, in the General ledger and in their exports. Show corrections lists them.')}</p>`,
-    rowActions: (j) => html`${actBtn('jview', j.id, 'eye', 'Open')}${editDeleteButtons(j)}${S.can('journals', 'write') && !j.deleted_at && !j.reversal_of ? actBtn('jdup', j.id, 'copy', 'Duplicate') : ''}`,
+    rowActions: (j) => html`${actBtn('jview', j.id, 'eye', 'Open')}${editDeleteButtons(j)}${canDupJ(j) ? actBtn('jdup', j.id, 'copy', 'Duplicate') : ''}`,
   });
   v.wire(el, { jnew: () => openJournalEditor(), jview: (id) => openJournal(id), ...journalActions() });
   v.render(el); return () => v.render(el);
@@ -305,6 +328,12 @@ const chartTab = (el) => {
     beforeTable: () => html`<p class="muted small">${icon('info')} ${t('Any account can be a Main Account: add Sub-Accounts under it with the + button. A main account shows the total of its sub-accounts, in the statements too. The classification (asset, liability, equity, income or expense) is set on the main account and its sub-accounts follow it.')}
       ${t('An account with entries cannot be deleted: make it inactive instead.')} ${t('Balances are up to today; click one to open its ledger.')}</p>`,
     rowActions: (a) => (S.can('accounts', 'write') && a.active !== false ? actBtn('subacct', a.id, 'plus', 'Add sub-account') : ''),
+    // v3.30 super admin Open / Duplicate: a copy gets the next free code under the same main account
+    superTools: {
+      hideFields: ['parent_id', 'name_ar', 'type', 'subtype'],
+      copy: (v, a) => { const p = acctById(a.parent_id); return { ...v, code: p ? nextSubCode(p, S.data.accounts) : '', name: `${a.name} (${t('copy')})` }; },
+      openExtra: (a) => (a.postable ? html`<p><a class="btn sm ghost" href="#/accounting?tab=ledger&account=${a.id}" data-close>${icon('list')} ${t('Open its ledger')}</a></p>` : ''),
+    },
   });
   v.wire(el, {
     subacct: (id) => {
@@ -360,16 +389,22 @@ const ledgerTab = (el, params) => {
       <label class="mini-select">${t('From')}<input type="date" data-k="from" value="${st.from}"></label><label class="mini-select">${t('To')}<input type="date" data-k="to" value="${st.to}"></label>
       <label class="mini-select" title="${t('An entry and the reversal that cancels it because it or its document was edited or deleted. They add up to zero.')}"><input type="checkbox" data-k="corr" ${st.corr ? 'checked' : ''}> ${t('Show corrections')}</label>
       ${rows?.length ? html`<button class="btn ghost" data-act="lprint">${icon('printer')} ${t('Print')}</button><button class="btn ghost" data-act="lcsv">${icon('download')} ${t('Export CSV')}</button>` : ''}</div>
-      ${rows == null ? empty('Pick an account, or a customer, supplier or employee', 'search') : table(rows, cols, { empty: 'No entries in this period' })}`.toString();
+      ${rows == null ? empty('Pick an account, or a customer, supplier or employee', 'search') : table(rows, cols, { empty: 'No entries in this period', actions: S.isSuperAdmin ? ledgerActions : null })}`.toString();
   };
+  // v3.30: the super admin gets Open, Edit, Delete and Duplicate of each line's entry, as in Journal entries
+  const ledgerActions = (r) => { const j = r.journal_id && S.data.journals.find((x) => x.id === r.journal_id); if (!j) return '';
+    return html`${actBtn('jview', j.id, 'eye', 'Open')}${editDeleteButtons(j)}${canDupJ(j) ? actBtn('jdup', j.id, 'copy', 'Duplicate') : ''}`; };
   el.addEventListener('change', (e) => { const k = e.target.dataset.k; if (k) { st[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; run(); } });
   const corrNote = () => (st.corr ? 'corrections shown' : 'corrections hidden');
   wireActions(el, {
+    ...journalActions(),
     jview: (id) => openJournal(id),
     lprint: () => printDoc('General ledger · دفتر الأستاذ', '', html`<p><b>${title()}</b> · ${fmtDate(st.from)} – ${fmtDate(st.to)} · ${t(corrNote())}</p>${table(rows, cols.map((c) => ({ ...c, cell: (r) => (c.label === 'Entry' ? r.ref : c.cell(r)) })))}`, { landscape: true }),
     lcsv: () => exportCsv(`ledger-${todayISO()}.csv`, `General ledger · ${title()}`, rows, cols.map((c) => ({ label: t(c.label), csv: c.csv })), { period: `${fmtDate(st.from)} – ${fmtDate(st.to)} · ${corrNote()}` }),
   });
-  run(); return () => {};
+  // after a change to the entries (an edit or a delete from here), run the ledger again
+  let seen = S.data.journals;
+  run(); return () => { if (S.data.journals !== seen) { seen = S.data.journals; if (rows) run(); } };
 };
 
 // ── Financial statements ────────────────────────────────────────────────────
@@ -633,6 +668,8 @@ const vatCheckTab = (el) => {
 const assetsTab = listTab('assets', {
   headerExtra: () => (S.can('journals', 'post') ? html`<button class="btn ghost" data-act="dep">${icon('calendar')} ${t('Run depreciation')}</button>` : ''),
   beforeTable: () => html`<p class="muted small">${icon('info')} ${t('Straight-line depreciation is posted once a month for each active asset (automatically on the 2nd of the month in the live system). Buying the asset is booked through its bill or voucher; disposing of it books the sale and the gain or loss.')}</p>`,
+  // v3.30 super admin Open / Duplicate: the copy gets the next asset number (code left empty)
+  superTools: { copy: (v, a) => ({ ...v, code: '', name: `${a.name} (${t('copy')})` }) },
   rowActions: (a) => html`${actBtn('sched', a.id, 'calendar-days', 'Schedule')}${actBtn('afiles', a.id, 'file-text', 'Documents')}${a.status === 'active' && S.can('journals', 'post') ? actBtn('dispose', a.id, 'hand-coins', 'Sell or write off', 'danger') : ''}`,
 });
 function wireAssetActions(el) {
@@ -717,9 +754,9 @@ const periodsTab = (el) => {
 
 const setupTab = (el) => {
   el.innerHTML = '';
-  const tabs = [['periods', 'Periods & options', periodsTab], ['mappings', 'Posting accounts', listTab('gl_mappings', {
+  const tabs = [['periods', 'Periods & options', periodsTab], ['mappings', 'Posting accounts', listTab('gl_mappings', { superTools: {},
     beforeTable: () => html`<p class="muted small">${icon('info')} ${t('Which account each kind of document posts to. Changing one affects new and changed documents only; posted entries stay as they are.')}</p>` })],
-  ['currencies', 'Currencies', listTab('currencies')]];
+  ['currencies', 'Currencies', listTab('currencies', { superTools: { copy: (v) => ({ ...v, code: '' }) } })]];
   let cur = 'periods'; let redraw = null;
   const open = () => {
     el.innerHTML = html`<div class="chips sub-tabs">${tabs.map(([k, l]) => html`<button class="chip ${cur === k ? 'on' : ''}" data-sub="${k}">${t(l)}</button>`)}</div>`.toString();
