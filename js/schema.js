@@ -1,6 +1,7 @@
 // One definition per business object: its form fields and its list columns. The generic list view
 // (views/records.js) turns these into search, table, CSV export, create/edit/delete — the same way everywhere.
-// Optional hooks: toForm(row) → form values, fromForm(values, row) → row to save, editFields(row), filters, extraFilters.
+// Optional hooks: toForm(row) → form values, fromForm(values, row) → row to save, editFields(row), filters, extraFilters,
+// pickFilters [{key, label, value(row, x) → id, name(id, x) → text or ''}] (v3.40): dropdown filters whose choices come from the records.
 import { html, round2 } from './util.js';
 import { plate, carName, fmtDate, fmtDateTime, money, daysUntil, byId, num } from './util.js';
 import { badge, plateTag } from './ui.js';
@@ -31,6 +32,13 @@ export const PAYMENT_METHODS = ['cash', 'card', 'bank', 'cheque'];
 export const acctLabel = (a) => (a ? `${a.code} · ${a.name}` : '');
 const postable = (a) => a.active !== false && a.postable;
 export const isCashAcct = (a) => postable(a) && ['cash', 'bank'].includes(a.subtype);
+// v3.40: the account an expense was paid from. Left empty on the form, it is the posting account of its method
+// (same rule as private.gl_cash_acct).
+const paidFromId = (r, x) => r.cash_account_id || (x.data.gl_mappings || []).find((m) => m.key === `cash_${r.method || 'cash'}`)?.account_id || '';
+const acctName = (id, x) => acctLabel(x.data.accounts?.find((a) => a.id === id));
+// Who entered a record. Only admins and managers may read other people's names (profiles_read).
+const personName = (id, x) => { const p = (x.data.profiles || []).find((y) => y.id === id) || (S.me?.id === id ? S.me : null); return p ? p.full_name || p.email || '' : ''; };
+const enteredBy = (r, x) => (r.created_by ? personName(r.created_by, x) || t('Another user') : '—');
 const isCostAcct = (a) => postable(a) && (a.type === 'expense' || a.subtype === 'fixed_asset');
 
 // ── VAT (v3.2) ──
@@ -283,7 +291,10 @@ export const RESOURCES = {
     // the category from it (20261214000001_expenses_journal_edit.sql). Every picker can be typed in, dates are DD-MM-YYYY.
     title: 'Expenses', icon: 'receipt', singular: 'expense', formOpts: { search: true, dmy: true },
     search: ['description', 'category', 'invoice_no', (r, x) => nameOf(x.data.suppliers, r.supplier_id), (r, x) => acctLabel(x.data.accounts?.find((a) => a.id === r.account_id)),
-      (r, x) => (r.vehicle_id ? carLabel(x.vehicles[r.vehicle_id]) : r.operational_car_id ? opCarLabel(x.data.operational_cars?.find((o) => o.id === r.operational_car_id)) : r.car_text || '')],
+      (r, x) => (r.vehicle_id ? carLabel(x.vehicles[r.vehicle_id]) : r.operational_car_id ? opCarLabel(x.data.operational_cars?.find((o) => o.id === r.operational_car_id)) : r.car_text || ''),
+      (r, x) => personName(r.created_by, x), (r, x) => acctName(paidFromId(r, x), x)],
+    pickFilters: [{ key: 'by', label: 'Entered by', value: (r) => r.created_by || '', name: personName },
+      { key: 'from', label: 'Paid from', value: paidFromId, name: acctName }],
     filters: { key: 'category', values: ['fuel', 'salary', 'rent', 'utilities', 'insurance', 'registration', 'marketing', 'office', 'other'] },
     fields: [
       { key: 'spent_on', label: 'Date', type: 'date', req: true, def: () => new Date().toISOString() },
@@ -319,6 +330,8 @@ export const RESOURCES = {
           : r.car_text ? html`${r.car_text}<small class="muted block">${t('typed by hand')}</small>` : '—'; },
         csv: (r, x) => (r.vehicle_id ? plate(x.vehicles[r.vehicle_id]) : r.operational_car_id ? opCarLabel(x.data.operational_cars?.find((o) => o.id === r.operational_car_id)) : r.car_text || '') },
       { label: 'Method', cell: (r) => t(r.method), key: 'method' },
+      { label: 'Paid from', cell: (r, x) => acctName(paidFromId(r, x), x) || '—', csv: (r, x) => acctName(paidFromId(r, x), x) },
+      { label: 'Entered by', cell: enteredBy, csv: (r, x) => (r.created_by ? enteredBy(r, x) : '') },
       { label: 'Amount', cell: docTotal, cls: 'num', csv: (r) => +r.amount + +r.vat },
     ],
   },

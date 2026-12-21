@@ -207,3 +207,5 @@ Object.assign(AR, { 'View only': 'عرض فقط', 'Admin (view only)': 'مدير
   'View only (sees everything an admin sees, cannot add, change or delete anything)': 'عرض فقط (يرى كل ما يراه المدير، ولا يمكنه الإضافة أو التعديل أو الحذف)',
   'Sees everything an admin sees, cannot add, change or delete anything': 'يرى كل ما يراه المدير، ولا يمكنه الإضافة أو التعديل أو الحذف',
   'View only: your account can look at everything but cannot add, change or delete anything.': 'عرض فقط: يمكن لحسابك رؤية كل شيء لكن لا يمكنه الإضافة أو التعديل أو الحذف.' });
+// v3.40: who entered an expense and which account paid it
+Object.assign(AR, { 'Paid from': 'دُفع من', 'Entered by': 'أدخله', 'Another user': 'مستخدم آخر' });
