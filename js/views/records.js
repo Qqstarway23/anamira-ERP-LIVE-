@@ -1,7 +1,7 @@
 // Generic list page for any resource in schema.js: search, filters, table, CSV, create/edit/delete.
-import { html, icon, $, matches, todayISO, raw } from '../util.js';
+import { html, icon, $, matches, todayISO, raw, fmtDate, money } from '../util.js';
 import { t } from '../i18n.js';
-import { table, actBtn, wireActions, formModal, confirmBox, toast } from '../ui.js';
+import { table, actBtn, wireActions, formModal, confirmBox, toast, openModal, closeModal } from '../ui.js';
 import { RESOURCES, lookups } from '../schema.js';
 import { S, reload } from '../store.js';
 import { exportCsv } from './doc.js';
@@ -11,9 +11,12 @@ import { flagsFor, warnCell } from './checks.js';
 //       formExtra(row), onFormMount(w, row), afterSave(saved, isNew), title,
 //       formFields(fields, row) → fields shown in the form, beforeSave(vals, row) → async, returns the values to save,
 //       hideRow(row, state) → true keeps a row out of the list (v3.20: deleted journal entries)
+//       superTools {copy(values, row) → values for the copy, openExtra(row) → html, hideFields: [keys the columns already show]} (v3.30): the super admin gets
+//       Open (the record's details, with Edit, Duplicate and Delete in the window) and Duplicate (a new record filled in
+//       from this one) on every row, next to Edit and Delete.
 // A ?q= in the address fills the search box (v3.20: Accounting → Edit / Delete of an entry made from a document).
 export function recordsView(name, opts = {}) {
-  const { headerExtra, rowActions, beforeTable, viewToggle, presets = {}, initial = {}, formExtra, onFormMount, afterSave, formFields, beforeSave, hideRow } = opts;
+  const { headerExtra, rowActions, beforeTable, viewToggle, presets = {}, initial = {}, formExtra, onFormMount, afterSave, formFields, beforeSave, hideRow, superTools } = opts;
   const R = RESOURCES[name];
   const urlQ = new URLSearchParams(location.hash.split('?')[1] || '').get('q') || '';
   const state = { q: initial.q || urlQ, filter: initial.filter || '', extra: initial.extra || '', preset: initial.preset || '' };
@@ -33,13 +36,13 @@ export function recordsView(name, opts = {}) {
     return R.order ? R.order(list, S.data) : list;
   }
 
-  function openForm(row, prefill = {}) {
+  function openForm(row, prefill = {}, { title } = {}) {
     const isNew = !row;
     const base = (!isNew && R.editFields) ? R.editFields(row) : R.fields;
     const fields = formFields ? formFields(base, row) : base;
     const start = isNew ? prefill : (R.toForm ? R.toForm(row) : row);
     formModal({
-      title: isNew ? `${t('New')} · ${t(R.title)}` : `${t('Edit')} · ${t(R.title)}`,
+      title: title || (isNew ? `${t('New')} · ${t(R.title)}` : `${t('Edit')} · ${t(R.title)}`),
       fields, row: start, data: S.data, extra: formExtra?.(row) || '', ...(R.formOpts || {}),
       onMount: (w) => { R.onFormMount?.(w, row); onFormMount?.(w, row); },
       onSubmit: async (input) => {
@@ -49,6 +52,58 @@ export function recordsView(name, opts = {}) {
         toast(t('Saved')); await reload(name);
         afterSave?.(saved, isNew);
       },
+    });
+  }
+
+  // v3.30 super admin tools: Open and Duplicate
+  const sup = () => !!superTools && S.isSuperAdmin;
+  const canEditIt = (r) => S.can(name, R.permEdit || 'write') && (!R.canEditRow || R.canEditRow(r));
+  const canDup = () => sup() && S.can(name, 'write') && !R.noCreate;
+  const canDel = () => S.can(name, 'remove') && !R.noDelete;
+  const find = (id) => S.data[name].find((r) => r.id === id);
+  function duplicate(row) {
+    const start = R.toForm ? R.toForm(row) : { ...row };
+    const vals = {};
+    for (const f of R.fields) if (start[f.key] !== undefined) vals[f.key] = start[f.key];
+    const copy = superTools?.copy ? superTools.copy(vals, row) : vals;
+    openForm(null, copy, { title: `${t('Duplicate')} · ${t(R.title)}` });
+  }
+  async function remove(id) {
+    if (!(await confirmBox(t('Are you sure?'), { okText: t('Yes, delete'), danger: true }))) return;
+    try { await S.backend.remove(name, id); closeModal(); toast(t('Deleted')); await reload(name); } catch (e) { toast(e.message, 'err'); }
+  }
+  // the value of one form field, as text for the details window
+  const shown = (f, v) => {
+    if (f.type === 'checkbox') return v ? t('Yes') : t('No');
+    if (v == null || v === '') return '—';
+    if (f.type === 'ref') { const r = (S.data[f.ref] || []).find((x) => x.id === v); return r ? (f.refLabel ? f.refLabel(r) : r.name || r.code || v) : '—'; }
+    if (f.type === 'select') return t(String(v));
+    if (f.type === 'date') return fmtDate(v);
+    if (f.type === 'money') return money(v);
+    return String(v);
+  };
+  function openRecord(id) {
+    const row = find(id); if (!row) return;
+    const x = lookups(S.data);
+    const cols = R.columns.filter((c) => !c.csvOnly);
+    const colKeys = new Set(cols.map((c) => c.key).filter(Boolean));
+    const fields = R.fields.filter((f) => !colKeys.has(f.key) && !superTools?.hideFields?.includes(f.key) && (!f.show || f.show(row)));
+    const b = (act, ic, label, cls = 'ghost') => html`<button class="btn ${cls}" data-act="${act}" data-id="${id}">${icon(ic)} ${t(label)}</button>`;
+    const w = openModal({
+      title: `${t(R.title)} · ${row.code || row.ref || row.name || row.label || ''}`, wide: true,
+      body: html`<div class="table-wrap"><table class="tbl details"><tbody>
+          ${cols.map((c) => html`<tr><th>${t(c.label)}</th><td>${c.cell(row, x)}</td></tr>`)}
+          ${fields.map((f) => html`<tr><th>${t(f.label)}</th><td>${shown(f, row[f.key])}</td></tr>`)}</tbody></table></div>
+        ${superTools?.openExtra?.(row) || ''}
+        <div class="form-actions"><button type="button" class="btn ghost" data-close>${t('Close')}</button>
+          ${canEditIt(row) ? b('edit', 'pencil', 'Edit') : ''}${canDup() ? b('rdup', 'copy', 'Duplicate') : ''}${canDel() ? b('del', 'trash-2', 'Delete', 'ghost danger') : ''}</div>`,
+    });
+    // a link inside the window (e.g. a balance that opens the ledger) closes it first
+    w.addEventListener('click', (e) => { if (e.target.closest('a[href^="#/"]')) closeModal(); });
+    wireActions(w, {
+      edit: (rid) => { closeModal(); openForm(find(rid)); },
+      rdup: (rid) => { closeModal(); duplicate(find(rid)); },
+      del: (rid) => remove(rid),
     });
   }
 
@@ -95,7 +150,7 @@ export function recordsView(name, opts = {}) {
           })}</div>` : ''}</div>` : ''}
         ${beforeTable?.(list) || ''}
         <div data-body>${(viewToggle && viewToggle.custom?.(list)) || table(list, cols, { rowAttr: (r) => (flags.has(r.id) ? raw('class="row-warn"') : ''),
-          actions: (canEdit || canRemove || rowActions) ? (r) => html`${rowActions?.(r) || ''}${canEdit && (!R.canEditRow || R.canEditRow(r)) ? actBtn('edit', r.id, 'pencil', 'Edit') : ''}${canRemove ? actBtn('del', r.id, 'trash-2', 'Delete', 'danger') : ''}` : null,
+          actions: (canEdit || canRemove || rowActions || sup()) ? (r) => html`${sup() ? actBtn('ropen', r.id, 'eye', 'Open') : ''}${rowActions?.(r) || ''}${canEdit && (!R.canEditRow || R.canEditRow(r)) ? actBtn('edit', r.id, 'pencil', 'Edit') : ''}${canDup() ? actBtn('rdup', r.id, 'copy', 'Duplicate') : ''}${canRemove ? actBtn('del', r.id, 'trash-2', 'Delete', 'danger') : ''}` : null,
         })}</div>`.toString();
 
       const input = $('[data-q]', root);
@@ -108,11 +163,10 @@ export function recordsView(name, opts = {}) {
     wire(root, extraHandlers = {}) {
       wireActions(root, {
         new: () => openForm(null),
-        edit: (id) => openForm(S.data[name].find((r) => r.id === id)),
-        del: async (id) => {
-          if (!(await confirmBox(t('Are you sure?'), { okText: t('Yes, delete'), danger: true }))) return;
-          try { await S.backend.remove(name, id); toast(t('Deleted')); await reload(name); } catch (e) { toast(e.message, 'err'); }
-        },
+        edit: (id) => openForm(find(id)),
+        del: (id) => remove(id),
+        ropen: (id) => openRecord(id),
+        rdup: (id) => duplicate(find(id)),
         filter: (v) => { state.filter = v; this.render(root); },
         preset: (v) => { state.preset = v; this.render(root); },
         csv: () => {

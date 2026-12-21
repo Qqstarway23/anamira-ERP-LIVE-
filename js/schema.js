@@ -659,7 +659,10 @@ export const RESOURCES = {
     title: 'Fixed assets', icon: 'building', singular: 'asset', search: ['code', 'name', 'notes', (r, x) => plate(x.vehicles[r.vehicle_id])],
     filters: { key: 'status', values: ['active', 'disposed'] },
     extraFilters: { key: 'category', label: 'Category', values: ASSET_CATEGORIES },
-    canEditRow: (r) => r.status !== 'disposed',
+    // v3.30: the super admin can also edit a disposed asset, but only the fields that do not change its numbers
+    // (the database refuses cost, residual value, useful life and asset account changes on a disposed asset).
+    canEditRow: (r) => r.status !== 'disposed' || S.isSuperAdmin,
+    editFields: (r) => (r?.status === 'disposed' ? RESOURCES.assets.fields.filter((f) => ['code', 'name', 'vehicle_id', 'branch_id', 'supplier_id', 'notes'].includes(f.key)) : RESOURCES.assets.fields),
     fields: [
       { key: 'code', label: 'Code', max: 20, help: 'Leave empty for the next number.' }, { key: 'name', label: 'Name', req: true, max: 120 },
       { key: 'category', label: 'Category', type: 'select', req: true, def: 'vehicle', options: ASSET_CATEGORIES },
