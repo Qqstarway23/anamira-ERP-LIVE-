@@ -23,11 +23,20 @@ export function recordsView(name, opts = {}) {
   const { headerExtra, rowActions, beforeTable, viewToggle, presets = {}, initial = {}, formExtra, onFormMount, afterSave, formFields, beforeSave, hideRow, superTools, duplicate: dupOpt, splitRows } = opts;
   const R = RESOURCES[name];
   const urlQ = new URLSearchParams(location.hash.split('?')[1] || '').get('q') || '';
-  const state = { q: initial.q || urlQ, filter: initial.filter || '', extra: initial.extra || '', preset: initial.preset || '' };
+  const state = { q: initial.q || urlQ, filter: initial.filter || '', extra: initial.extra || '', preset: initial.preset || '', picks: {} };
   // Number checks: rows that look entered twice or do not add up get a glowing reminder and a "Needs a look" chip.
   const FLAG = '__flag';
   presets[FLAG] = { label: 'Needs a look', alert: true, hideEmpty: true, fn: (r) => flagsFor(name).has(r.id) };
   if (!state.preset && new URLSearchParams(location.hash.split('?')[1] || '').get('flag')) state.preset = FLAG;
+
+  const pickF = R.pickFilters || [];
+  // The choices of a pick filter: the values found in the records, by name, plus the one picked now.
+  const pickOptions = (f, x) => {
+    const n = new Map();
+    for (const r of S.data[name]) { if (hideRow?.(r, state)) continue; const v = f.value(r, x); if (v) n.set(v, (n.get(v) || 0) + 1); }
+    const cur = state.picks[f.key]; if (cur && !n.has(cur)) n.set(cur, 0);
+    return [...n].map(([v, c]) => [v, f.name(v, x), c]).filter(([, label]) => label).sort((a, b) => a[1].localeCompare(b[1]));
+  };
 
   function rows() {
     const x = lookups(S.data);
@@ -36,6 +45,7 @@ export function recordsView(name, opts = {}) {
     const p = presets[state.preset]?.fn;
     const list = S.data[name].filter((r) => !hideRow?.(r, state) && (!state.filter || String(r[R.filters.key]) === state.filter)
       && (!state.extra || String(r[R.extraFilters.key]) === state.extra)
+      && pickF.every((f) => !state.picks[f.key] || f.value(r, x) === state.picks[f.key])
       && (!p || p(r, x)) && matches(r, q, keys));
     return R.order ? R.order(list, S.data) : list;
   }
@@ -152,9 +162,11 @@ export function recordsView(name, opts = {}) {
           ${chips(R.filters, state.filter, 'filter')}
           ${viewToggle?.() || ''}
         </div>
-        ${R.extraFilters || Object.entries(presets).some(([k, p]) => !p.hideEmpty || state.preset === k || S.data[name].some((r) => p.fn(r, x))) ? html`<div class="toolbar sub">
+        ${R.extraFilters || pickF.length || Object.entries(presets).some(([k, p]) => !p.hideEmpty || state.preset === k || S.data[name].some((r) => p.fn(r, x))) ? html`<div class="toolbar sub">
           ${R.extraFilters ? html`<label class="mini-select">${t(R.extraFilters.label || 'Kind')}<select data-extra><option value="">${t('All')}</option>
             ${R.extraFilters.values.map((v) => html`<option value="${v}" ${state.extra === v ? 'selected' : ''}>${t(v)}</option>`)}</select></label>` : ''}
+          ${pickF.map((f) => html`<label class="mini-select">${t(f.label)}<select data-pick="${f.key}"><option value="">${t('All')}</option>
+            ${pickOptions(f, x).map(([v, label, c]) => html`<option value="${v}" ${state.picks[f.key] === v ? 'selected' : ''}>${label} (${c})</option>`)}</select></label>`)}
           ${Object.keys(presets).length ? html`<div class="chips">${Object.entries(presets).map(([k, p]) => {
             const n = S.data[name].filter((r) => p.fn(r, x)).length;
             if (p.hideEmpty && !n && state.preset !== k) return '';
@@ -171,6 +183,7 @@ export function recordsView(name, opts = {}) {
         this.render(root); const i = $('[data-q]', root); i.focus(); i.setSelectionRange(pos, pos);
       });
       $('[data-extra]', root)?.addEventListener('change', (e) => { state.extra = e.target.value; this.render(root); });
+      root.querySelectorAll('[data-pick]').forEach((s) => s.addEventListener('change', () => { state.picks[s.dataset.pick] = s.value; this.render(root); }));
     },
     wire(root, extraHandlers = {}) {
       wireActions(root, {
