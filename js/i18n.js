@@ -198,3 +198,7 @@ export function setLang(l) {
   document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
 }
 setLang(lang);
+// v3.36: one expense shared by several rental cars
+Object.assign(AR, { 'Add another car': 'إضافة سيارة أخرى', 'Split equally between': 'يقسم بالتساوي على', cars: 'سيارات', each: 'لكل سيارة',
+  'each car gets its own expense': 'لكل سيارة مصروف خاص بها', 'shared by': 'مشترك بين', 'Pick the first rental car before adding more cars.': 'اختر سيارة الإيجار الأولى قبل إضافة سيارات أخرى.',
+  'The same car is picked twice.': 'تم اختيار نفس السيارة مرتين.', records: 'سجلات', 'The next one was refused': 'تم رفض السجل التالي' });

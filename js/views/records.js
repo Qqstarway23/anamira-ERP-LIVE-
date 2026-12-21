@@ -10,6 +10,8 @@ import { flagsFor, warnCell } from './checks.js';
 // opts: headerExtra, rowActions, beforeTable, viewToggle, presets {key: {label, fn}}, initial {filter, extra, preset, q},
 //       formExtra(row), onFormMount(w, row), afterSave(saved, isNew), title,
 //       formFields(fields, row) → fields shown in the form, beforeSave(vals, row) → async, returns the values to save,
+//       splitRows(out, row) → [out, ...more] (v3.36): one form saves several records (the first is the one being added or
+//       edited, the rest are added): an expense shared by several cars
 //       hideRow(row, state) → true keeps a row out of the list (v3.20: deleted journal entries)
 //       superTools {copy(values, row) → values for the copy, openExtra(row) → html, hideFields: [keys the columns already show]} (v3.30): the super admin gets
 //       Open (the record's details, with Edit, Duplicate and Delete in the window) and Duplicate (a new record filled in
@@ -18,7 +20,7 @@ import { flagsFor, warnCell } from './checks.js';
 //       record here (Money pages). A copy is only a filled-in New form: nothing is saved until Save is pressed.
 // A ?q= in the address fills the search box (v3.20: Accounting → Edit / Delete of an entry made from a document).
 export function recordsView(name, opts = {}) {
-  const { headerExtra, rowActions, beforeTable, viewToggle, presets = {}, initial = {}, formExtra, onFormMount, afterSave, formFields, beforeSave, hideRow, superTools, duplicate: dupOpt } = opts;
+  const { headerExtra, rowActions, beforeTable, viewToggle, presets = {}, initial = {}, formExtra, onFormMount, afterSave, formFields, beforeSave, hideRow, superTools, duplicate: dupOpt, splitRows } = opts;
   const R = RESOURCES[name];
   const urlQ = new URLSearchParams(location.hash.split('?')[1] || '').get('q') || '';
   const state = { q: initial.q || urlQ, filter: initial.filter || '', extra: initial.extra || '', preset: initial.preset || '' };
@@ -50,8 +52,15 @@ export function recordsView(name, opts = {}) {
       onSubmit: async (input) => {
         const vals = beforeSave ? await beforeSave(input, row) : input;
         const out = R.fromForm ? R.fromForm(vals, row) : vals;
-        const saved = isNew ? await S.backend.insert(name, out) : await S.backend.update(name, row.id, out);
-        toast(t('Saved')); await reload(name);
+        const [first, ...more] = splitRows ? splitRows(out, row) : [out];
+        const saved = isNew ? await S.backend.insert(name, first) : await S.backend.update(name, row.id, first);
+        for (const [i, m] of more.entries()) {
+          try { await S.backend.insert(name, m); } catch (ex) {
+            await reload(name); closeModal();   // what is saved stays saved: close the form so Save cannot add it twice
+            throw new Error(`${i + 1} / ${more.length + 1} ${t('saved')}. ${t('The next one was refused')}: ${ex.message || ex}`);
+          }
+        }
+        toast(more.length ? `${t('Saved')} · ${more.length + 1} ${t('records')}` : t('Saved')); await reload(name);
         afterSave?.(saved, isNew);
       },
     });

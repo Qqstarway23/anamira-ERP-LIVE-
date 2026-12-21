@@ -257,14 +257,89 @@ export function expenseCarForm() {
   };
 }
 
+// v3.36 · Admin and super admin: one expense shared by several rental cars (e.g. one Salik top-up for the Jetour and the
+// Sonata). "+ Add another car" under Rental car opens one more car picker (up to MAX_CARS cars). On Save the amount is
+// split equally between the cars (the last car takes the odd fils) and each car gets its own expense with the same date,
+// account, supplier, method and paid-from account, so every car's costs and the books stay right. On Edit, the expense
+// being edited keeps the first car and the other cars are added as new expenses.
+const XC = 'xcar_'; const MAX_CARS = 10;
+export function expenseMultiCar() {
+  let shown = 0; let extra = [];
+  const can = () => S.me?.role === 'admin' || S.isSuperAdmin;
+  const fleet = (v) => (v.car_mode || 'fleet') === 'fleet';
+  return {
+    formFields: (fields) => {
+      shown = 0; extra = [];
+      if (!can()) return fields;
+      const at = fields.findIndex((f) => f.key === 'vehicle_id'); if (at < 0) return fields;
+      const base = fields[at];
+      const more = Array.from({ length: MAX_CARS - 1 }, (_, i) => ({ key: `${XC}${i + 1}`, label: `${t('Rental car')} ${i + 2}`, type: 'ref', ref: 'vehicles',
+        refLabel: base.refLabel, show: (v) => fleet(v) && shown > i }));
+      return [...fields.slice(0, at + 1), ...more, ...fields.slice(at + 1)];
+    },
+    onMount: (w) => {
+      if (!can()) return;
+      const form = w.querySelector('form'); const box = form?.elements.vehicle_id?.closest('.fld'); if (!box) return;
+      const last = () => form.querySelector(`[data-show-for="${XC}${MAX_CARS - 1}"]`) || box;
+      const bar = document.createElement('div'); bar.className = 'fld span multi-car';
+      bar.innerHTML = html`<div class="row-btns"><button type="button" class="btn ghost sm" data-addcar>${icon('plus')} ${t('Add another car')}</button></div>
+        <small class="muted" data-carsplit></small>`.toString();
+      // the bar sits after the last car picker so new pickers open above it
+      last().after(bar);
+      const picked = () => [form.elements.vehicle_id, ...Array.from({ length: shown }, (_, i) => form.elements[`${XC}${i + 1}`])].filter((el) => el && !el.disabled && el.value).length;
+      const draw = () => {
+        const isFleet = (form.elements.car_mode?.value || 'fleet') === 'fleet';
+        bar.hidden = !isFleet;
+        const btn = bar.querySelector('[data-addcar]'); btn.disabled = shown >= MAX_CARS - 1;
+        const n = picked(); const p = num(form.elements.entered_amount?.value);
+        bar.querySelector('[data-carsplit]').textContent = isFleet && n > 1
+          ? `${t('Split equally between')} ${n} ${t('cars')}: ${money(round2(p / n))} ${t('each')} (${t('each car gets its own expense')}).` : '';
+      };
+      bar.addEventListener('click', (e) => {
+        if (!e.target.closest('[data-addcar]') || shown >= MAX_CARS - 1) return;
+        shown += 1; form.dispatchEvent(new Event('change'));   // formModal shows the next picker on change
+        form.elements[`${XC}${shown}`]?.focus();
+      });
+      form.addEventListener('change', draw); form.addEventListener('input', draw); draw();
+    },
+    // takes the extra cars out of the form values (kept for splitRows)
+    beforeSave: (vals) => {
+      const out = { ...vals }; extra = [];
+      for (const k of Object.keys(out)) if (k.startsWith(XC)) { if (out[k]) extra.push(out[k]); delete out[k]; }
+      if (!extra.length) return out;
+      if (!out.vehicle_id) throw new Error(t('Pick the first rental car before adding more cars.'));
+      const all = [out.vehicle_id, ...extra];
+      if (new Set(all).size !== all.length) throw new Error(t('The same car is picked twice.'));
+      return out;
+    },
+    splitRows: (out) => {
+      if (!extra.length || !out.vehicle_id) return [out];
+      const cars = [out.vehicle_id, ...extra]; const n = cars.length;
+      const part = (v, i) => { const each = Math.floor(round2(v) * 100 / n) / 100; return i < n - 1 ? each : round2(round2(v) - each * (n - 1)); };
+      const total = round2(num(out.entered_amount) + (out.vat_treatment === 'manual' ? num(out.vat) : 0));
+      const note = (i) => `${t('shared by')} ${n} ${t('cars')}, ${i + 1}/${n}, ${t('total')} ${money(total)}`;
+      return cars.map((car, i) => {
+        const r = { ...out, vehicle_id: car, operational_car_id: null };
+        for (const k of ['entered_amount', 'amount', 'vat']) if (r[k] != null) r[k] = part(r[k], i);
+        r.description = `${String(out.description || '').trim()}${out.description ? ' · ' : ''}${note(i)}`.slice(0, 300);
+        if ('car_text' in r) r.car_text = '';
+        return r;
+      });
+    },
+  };
+}
+
 export function expensesPage(root) {
   // v3.16: a new expense can register a new supplier in the same form, like a supplier bill
   const sf = billSupplierForm({ optional: true });
   const cf = expenseCarForm();
+  const mc = expenseMultiCar();
   const v = recordsView('expenses', {
     duplicate: MONEY_DUP.expenses,
-    formFields: (f, row) => { if (!row) sf.reset(); return sf.formFields(cf.formFields(f, row), row); },
-    beforeSave: async (vals, row) => cf.beforeSave(await sf.beforeSave(vals, row), row),
+    formFields: (f, row) => { if (!row) sf.reset(); return mc.formFields(sf.formFields(cf.formFields(f, row), row)); },
+    beforeSave: async (vals, row) => cf.beforeSave(await sf.beforeSave(mc.beforeSave(vals), row), row),
+    onFormMount: (w) => mc.onMount(w),
+    splitRows: (out) => mc.splitRows(out),
     headerExtra: () => (S.can('operational_cars', 'write') ? html`<a class="btn ghost" href="#/setup?tab=operational_cars">${icon('car')} ${t('Operational cars')}</a>` : ''),
     rowActions: (e) => actBtn('files', e.id, 'file-text', 'Documents'),
   });
