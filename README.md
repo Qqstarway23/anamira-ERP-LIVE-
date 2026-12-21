@@ -29,6 +29,14 @@ Press **Try the demo** on the login page to look around with sample data. The de
 
 English and Arabic (RTL), light and dark themes, and it works on phones.
 
+## Salik and Darb made simple, for every user (v3.35)
+
+* Rentals → open an agreement → **Fines & Salik**. **Add Salik or Darb** asks only three things: **Kind** (Salik or Darb), **Location** and **Total** (what the customer pays). No number of crossings, date, toll or reference any more.
+* The list on the agreement shows only Kind, Location and Total (with the invoice number when it is invoiced), and the total of all rows below.
+* Every user (admin, manager, accountant, agent, team member) can add, **Edit** (pencil) and **Delete** (bin) Salik and Darb rows on an agreement. Traffic and parking fines stay super admin only to delete.
+* The typed total is the price: no admin fee or VAT is added on top, and Salik/Darb price changes leave it alone. When the row is already on an invoice, the invoice changes by exactly the difference; if it was paid and the total goes down, the payment stays and the difference is the customer's credit. The journal entries follow, and the agreement history says who changed what.
+* SQL to run first: `supabase/migrations/20261221000003_simple_tolls.sql`.
+
 ## Every dropdown can be searched by typing (v3.34)
 
 * Every picker in the app (car, customer, account, supplier, employee, branch, status, report filters, the journal entry lines…) is now a box you can type in. Click it to see the whole list, or type part of the name, plate or number: every word you type must match, in any order. Use ↑ ↓ and Enter, or Tab, to pick.
