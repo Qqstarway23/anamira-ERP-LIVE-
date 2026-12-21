@@ -935,6 +935,46 @@ function repriceRental(r) {
   form.addEventListener('input', refresh); refresh();
 }
 
+// v3.29: Clear balance (super admin) on a returned agreement whose money taken differs from the system price, e.g. a
+// special price agreed by the agent. The price becomes exactly what was paid (public.super_clear_balance), so the
+// balance is 0 and the income entry, Reports and the customer statement follow the money really taken.
+// Payments are not touched. Refused with VAT, or when money is owed and Salik / fines invoices are open.
+const canClearBalance = (r) => S.isSuperAdmin && r.status === 'returned' && Math.abs(num(balanceOf(r).balance)) >= 0.01;
+function clearBalance(r) {
+  const b = balanceOf(r); const gap = round2(num(b.balance)); const newTotal = round2(num(r.total) - gap);
+  const blocked = num(r.vat_rate) ? t('This agreement has VAT: use Edit price instead.')
+    : gap > 0 && num(b.invoiced) > 0 ? t('The customer still owes money and this agreement has open invoices (Salik / fines). Settle or delete the invoices first, or use Edit price.') : '';
+  const w = formModal({
+    title: html`${icon('scale')} ${t('Clear balance')} · ${r.ref}`, wide: false, submitText: t('Clear balance'),
+    fields: [{ ...reasonField, help: 'For example: special price agreed by the agent. Kept in the agreement history and the activity log.' }], row: { reason: '' },
+    extra: html`<div class="quote">
+        <div><span>${t('Total')}</span><b>${money(r.total)}</b></div>
+        ${num(b.invoiced) ? html`<div><span>${t('Invoiced')}</span><b>${money(b.invoiced)}</b></div>` : ''}
+        <div><span>${t('Paid')}</span><b>${money(b.paid)}</b></div>
+        <div class="big"><span>${t('Balance')}</span><b class="${gap > 0 ? 'neg' : 'pos'}">${money(gap)}</b></div>
+        <div class="big"><span>${t('New total')}</span><b>${money(newTotal)}</b></div>
+        <div class="wide"><span>${t('Rental income')}</span><b>${gap < 0 ? '+' : '−'}${money(Math.abs(gap))}</b></div>
+      </div>
+      ${blocked ? html`<p class="note">${icon('triangle-alert')} ${blocked}</p>` : ''}
+      ${!blocked && gap > 0 ? html`<p class="note">${icon('triangle-alert')} ${t('Only when the agent agreed a lower price. If the customer still has to pay, use Settle up instead: clearing takes the money owed off the agreement and off the income.')}</p>` : ''}
+      <p class="muted small">${icon('info')} ${t('Super admin only.')} ${gap < 0
+        ? t('The customer paid more than the system price, so the price goes up to what was paid.')
+        : t('The customer paid less than the system price, so the difference becomes a discount.')}
+      ${t('Payments do not change. The income entry is reversed and posted again with the new total, so Reports and the customer statement show the money really taken. The balance becomes 0.')}</p>`,
+    onSubmit: async (v) => {
+      let out;
+      try { out = await S.backend.rpc('super_clear_balance', { p_id: r.id, p_reason: v.reason }); }
+      catch (ex) {
+        if (/super_clear_balance|could not find the function|schema cache/i.test(ex?.message || '')) throw new Error(t('Install the v3.29 SQL first (Clear balance). Nothing was changed.'));
+        throw ex;
+      }
+      toast(`${out.ref}: ${t('Balance')} ${money(out.balance)} · ${t('Total')} ${money(out.old_total)} → ${money(out.total)}`);
+      await reload('rentals', 'rental_balances', 'rental_events'); reopen(r);
+    },
+  });
+  if (blocked) { const btn = w.querySelector('button[type="submit"]'); if (btn) btn.disabled = true; }
+}
+
 function actionButtons(r, big = false) {
   const can = S.can('rentals', 'write'); const pay = S.can('payments', 'write');
   const B = (act, ic, label, cls = 'ghost') => (big ? html`<button class="btn ${cls}" data-act="${act}" data-id="${r.id}">${icon(ic)} ${t(label)}</button>` : actBtn(act, r.id, ic, label));
@@ -952,7 +992,8 @@ function actionButtons(r, big = false) {
     ${can && r.status === 'booked' ? B('cancel', 'ban', 'Cancel booking', 'danger') : ''}
     ${!big && canClearFlags() && flagsFor('rentals').has(r.id) ? B('flagok', 'check', 'Done, mark OK') : ''}
     ${!big ? B('open', 'eye', 'Open') : ''}
-    ${canReprice(r) ? B('reprice', 'pencil', big ? 'Edit price (super admin)' : 'Edit') : ''}`;
+    ${canReprice(r) ? B('reprice', 'pencil', big ? 'Edit price (super admin)' : 'Edit') : ''}
+    ${canClearBalance(r) ? B('clearbal', 'scale', big ? 'Clear balance (super admin)' : 'Clear balance') : ''}`;
 }
 
 // ── Printable contract ───────────────────────────────────────────────────────
@@ -998,6 +1039,7 @@ function wire(root, inModal = false) {
     open: (id) => detail(find(id)),
     edit: (id) => { after(); rentalForm(find(id)); },
     reprice: (id) => { after(); repriceRental(find(id)); },
+    clearbal: (id) => { after(); clearBalance(find(id)); },
     handover: (id) => { after(); handOver(find(id)); },
     return: (id) => { after(); returnCar(find(id)); },
     pay: (id) => { after(); takePayment(find(id)); },

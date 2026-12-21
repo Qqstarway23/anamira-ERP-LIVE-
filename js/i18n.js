@@ -128,7 +128,7 @@ Object.assign(AR, { 'Fines amount': 'مبلغ المخالفات', 'This amount 
   'The fines are invoiced on this agreement and paid now, so they are added to its total. Recorded fines paid here are not invoiced again on return.': 'تُفوتر المخالفات على هذا العقد وتُدفع الآن، فتُضاف إلى إجماليه. المخالفات المسجلة المدفوعة هنا لا تُفوتر مرة أخرى عند الإرجاع.' });
 // v3.15: correct the return time
 // v3.23 Edit price of a returned agreement
-Object.assign(AR, { 'Edit price (super admin)': 'تعديل السعر (المشرف العام)', 'Edit price': 'تعديل السعر', 'Save new price': 'حفظ السعر الجديد',
+Object.assign(AR, { 'Clear balance': 'تصفية الرصيد', 'Clear balance (super admin)': 'تصفية الرصيد (المشرف العام)', 'Rental income': 'إيراد الإيجار', 'Edit price (super admin)': 'تعديل السعر (المشرف العام)', 'Edit price': 'تعديل السعر', 'Save new price': 'حفظ السعر الجديد',
   'End the earlier settlement': 'إلغاء التسوية السابقة', 'New total': 'الإجمالي الجديد', 'Paid after this': 'المدفوع بعد ذلك',
   'Deposit held after this': 'التأمين المحتجز بعد ذلك', 'payment(s) revoked': 'دفعة ملغاة', 'Kept': 'تبقى',
   'No payments to revoke on this agreement.': 'لا توجد دفعات لإلغائها في هذا العقد.', 'allocated to invoices': 'مخصصة لفواتير' });
