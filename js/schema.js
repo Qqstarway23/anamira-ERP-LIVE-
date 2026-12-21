@@ -9,9 +9,10 @@ import { ACRISS, describeSipp, FUEL, VAT_TREATMENTS, VAT_LABEL, splitVat, fineCh
 import { S } from './store.js';
 import { customerEntries, supplierEntries, employeeEntries, lastBalance } from './ledger.js';
 
-const carLabel = (v) => `${plate(v)} · ${carName(v)}`;
+// v3.32: year and colour too, so cars of the same model (e.g. the Nissan Sentras) can be told apart in every car picker
+const carLabel = (v) => [plate(v), [carName(v), v.year].filter(Boolean).join(' '), v.color].filter(Boolean).join(' · ');
 // v3.21: an operational car (company car, not rented out): "Hyundai Kona 2024 · J 55"
-export const opCarLabel = (o) => (o ? `${[o.make, o.model, o.year].filter(Boolean).join(' ')}${o.plate ? ` · ${o.plate}` : ''}` : '');
+export const opCarLabel = (o) => (o ? [[o.make, o.model, o.year].filter(Boolean).join(' '), o.plate, o.color].filter(Boolean).join(' · ') : '');
 const expiry = (d, days = 30) => {
   if (!d) return '—';
   const n = daysUntil(d);
