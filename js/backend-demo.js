@@ -1198,13 +1198,13 @@ export function createDemoBackend() {
   return {
     mode: 'demo',
     get role() { return role; },
-    setRole(r) { role = r; db.viewAs = r; save(); },
+    setRole(r) { db.viewOnly = r === 'viewer'; role = db.viewOnly ? 'admin' : r; db.viewAs = role; save(); },
     reset() { db = seed(); upgradeOpCars(db); db.viewAs = role; startGL(true); save(); },
     async session() { return { user: { id: meId() } }; },
     onAuth() {},
     async updatePassword() { /* the demo has no password */ },
     async signOut() { try { localStorage.removeItem(KEY); } catch { /* ignore */ } },
-    async me() { return { ...find('profiles', meId()), role, active: true }; },
+    async me() { return { ...find('profiles', meId()), role, active: true, view_only: !!db.viewOnly }; },
     async settings() { return { ...db.settings }; },
     async saveSettings(patch) {
       need('settings', 'write');

@@ -15,7 +15,7 @@ const LABELS = { vehicles: 'Fleet', customers: 'Customers', rentals: 'Rentals', 
 
 // ── Team ─────────────────────────────────────────────────────────────────────
 const ROLE_INFO = {
-  admin: 'Everything, including team and settings. The activity log is for the super admin only.',
+  admin: 'Everything, including team and settings. The activity log is for the super admin only. Tick "View only" for an admin who may look at everything but change nothing.',
   manager: 'Fleet, rentals, fines, reports, expenses; approves vouchers and journal entries',
   agent: 'Customers, rentals, payments, maintenance',
   accountant: 'Full access to Money and Accounting (journal entries, ledger, statements, VAT, assets, closing months) and Reports',
@@ -38,6 +38,10 @@ const accessSummary = (p) => {
 };
 const signUpLink = () => `${location.origin}${location.pathname}#/signup`;
 const ROLE_FIELD = { key: 'role', label: 'Role', type: 'select', req: true, options: ROLES };
+// v3.38: an admin who can look at everything but change nothing (enforced by the database).
+const VIEW_ONLY_FIELD = { key: 'view_only', label: 'View only (sees everything an admin sees, cannot add, change or delete anything)',
+  type: 'checkbox', span: true, show: (v) => v.role === 'admin' };
+const viewOnlyBadge = (p) => (p.view_only && p.role === 'admin' ? html` <span class="badge amber" title="${t('Sees everything an admin sees, cannot add, change or delete anything')}">${icon('eye')} ${t('View only')}</span>` : '');
 
 export function mountTeam(root) {
   let profiles = []; let invites = [];
@@ -71,14 +75,14 @@ export function mountTeam(root) {
           <button class="btn sm ghost" data-act="copylink">${icon('link-2')} ${t('Copy sign-up link')}</button></header>
         ${table(invites.map((i) => ({ ...i, id: i.email })), [
           { label: 'Email', cell: (i) => html`<b>${i.email}</b>${i.full_name ? html`<small class="muted block">${i.full_name}</small>` : ''}` },
-          { label: 'Role', cell: (i) => badge(i.role) },
+          { label: 'Role', cell: (i) => html`${badge(i.role)}${viewOnlyBadge(i)}` },
           { label: 'Access', cell: (i) => accessSummary(i) },
           { label: 'Date', cell: (i) => fmtDateTime(i.created_at) },
         ], { actions: admin() ? (i) => html`<button class="btn sm ghost" data-act="invedit" data-id="${i.email}">${icon('pencil')} ${t('Edit')}</button>
             <button class="btn sm ghost danger" data-act="invdel" data-id="${i.email}">${icon('trash-2')} ${t('Cancel invite')}</button>` : null })}</section>` : ''}
       ${table(profiles, [
         { label: 'Full name', cell: (p) => html`<b>${p.full_name}</b>${p.id === S.me?.id ? html` <small class="muted">(you)</small>` : ''}<small class="muted block">${p.email}</small>` },
-        { label: 'Role', cell: (p) => html`${badge(p.role)}${p.is_super_admin ? html` <span class="badge violet" title="${t('Only the super admin can read the activity log. Set in the Supabase SQL Editor.')}">${icon('shield-check')} ${t('Super admin')}</span>` : ''}` },
+        { label: 'Role', cell: (p) => html`${badge(p.role)}${viewOnlyBadge(p)}${p.is_super_admin ? html` <span class="badge violet" title="${t('Only the super admin can read the activity log. Set in the Supabase SQL Editor.')}">${icon('shield-check')} ${t('Super admin')}</span>` : ''}` },
         { label: 'Access', cell: (p) => accessSummary(p) },
         { label: 'Branch', cell: (p) => html`${S.data.branches.find((b) => b.id === p.branch_id)?.name || '—'}<small class="muted block">${S.data.departments.find((d) => d.id === p.department_id)?.name || ''}</small>` },
         { label: 'Status', cell: (p) => (p.active ? badge('available', t('Active')) : badge('new', t('Waiting for approval'))) },
@@ -99,13 +103,13 @@ export function mountTeam(root) {
     row: inv ? { ...inv, ...accessRow(inv.access) } : { role: 'staff', ...accessRow(null) },
     fields: [
       ...(inv ? [] : [{ key: 'email', label: 'Email', type: 'email', req: true, max: 254, help: 'They must sign up with exactly this email and confirm it.' }]),
-      { key: 'full_name', label: 'Full name', max: 80 }, ROLE_FIELD, ...placeFields, ...accessFields(),
+      { key: 'full_name', label: 'Full name', max: 80 }, ROLE_FIELD, VIEW_ONLY_FIELD, ...placeFields, ...accessFields(),
     ],
     extra: html`<p class="muted small">${icon('info')} ${t('After saving, send them the sign-up link:')} <code>${signUpLink()}</code></p>`,
     submitText: inv ? t('Save') : t('Add person'),
     onSubmit: async (v) => {
       const row = { full_name: (v.full_name || '').trim(), role: v.role, branch_id: v.branch_id || null, department_id: v.department_id || null,
-        access: v.role === 'staff' ? readAccess(v) : {} };
+        access: v.role === 'staff' ? readAccess(v) : {}, view_only: v.role === 'admin' && !!v.view_only };
       if (inv) await S.backend.update('team_invites', inv.email, row);
       else await S.backend.insert('team_invites', { ...row, email: String(v.email || '').trim().toLowerCase() });
       toast(t('Saved')); await load();
@@ -132,12 +136,13 @@ export function mountTeam(root) {
         title: `${t('Edit')} · ${p.email}`, wide: true, row: { ...p, ...accessRow(p.role === 'staff' ? p.access : null) },
         data: S.data,
         fields: p.is_super_admin ? [{ key: 'full_name', label: 'Full name', req: true, max: 80 }, ...placeFields]
-          : [{ key: 'full_name', label: 'Full name', req: true, max: 80 }, ROLE_FIELD, ...placeFields,
+          : [{ key: 'full_name', label: 'Full name', req: true, max: 80 }, ROLE_FIELD, VIEW_ONLY_FIELD, ...placeFields,
             { key: 'active', label: 'Active', type: 'checkbox' }, ...accessFields()],
         extra: p.is_super_admin ? html`<p class="muted small">${icon('shield-check')} ${t('This is the super admin: always an active admin, and the only person who can read the activity log. It can only be changed in the Supabase SQL Editor.')}</p>` : '',
         onSubmit: async (v) => {
           const patch = p.is_super_admin ? { full_name: v.full_name, branch_id: v.branch_id || null, department_id: v.department_id || null }
-            : { full_name: v.full_name, role: v.role, branch_id: v.branch_id || null, department_id: v.department_id || null, active: !!v.active };
+            : { full_name: v.full_name, role: v.role, branch_id: v.branch_id || null, department_id: v.department_id || null, active: !!v.active,
+                view_only: v.role === 'admin' && !!v.view_only };
           if (v.role === 'staff') patch.access = readAccess(v);
           await S.backend.update('profiles', id, patch); toast(t('Saved'));
           if (id === S.me?.id) { location.reload(); return; }

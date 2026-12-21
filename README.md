@@ -1,4 +1,4 @@
-# Anamira Car Rental · ERP v3.16
+# Anamira Car Rental · ERP v3.38
 
 A simple, systematic ERP for a car rental business in the UAE. It runs as a static site on GitHub Pages, and the data lives in Supabase (Postgres, Auth and Realtime).
 
@@ -28,6 +28,14 @@ Press **Try the demo** on the login page to look around with sample data. The de
 | Team, Activity | Approve users, set role, branch and department, see the access matrix; a log of every change with the before → after values |
 
 English and Arabic (RTL), light and dark themes, and it works on phones.
+
+## View-only admins (v3.38)
+
+* **Setup → Team → Edit** (or **Add person**): with role *Admin*, tick **View only**. That person sees every page, list, report, statement and printout an admin sees, but cannot add, change, delete, approve, post, import or upload anything. Their name shows a *View only* badge.
+* Enforced by the database: every table refuses inserts, updates and deletes while a view-only person is signed in, also when the change comes from a database function (Return & settle, Clear balance, posting, deleting an invoice…). Storage refuses their uploads. The app hides every add / edit / delete button for them and refuses any change before it is sent.
+* A view-only admin is never the super admin, never counts as "the last active admin", and cannot switch the flag off.
+* The demo has **View as → Admin (view only)**.
+* SQL: `migrations/20261221000005_view_only.sql` (adds two columns and the guards, changes no row). Run it again after adding a new table, so the new table is guarded too. Test: `tests/31_view_only.sql`.
 
 ## Salik and Darb made simple, for every user (v3.35)
 

@@ -18,7 +18,7 @@ export function flagChip(list) {
 // Wrap a money cell: the number glows red and gets the chip.
 export const warnCell = (cell, list) => (list?.length ? html`<span class="num-warn">${cell}</span>${flagChip(list)}` : cell);
 
-const canMark = () => ['admin', 'manager', 'accountant'].includes(S.role);
+const canMark = () => !S.viewOnly && ['admin', 'manager', 'accountant'].includes(S.role);
 function details(keys) {
   const all = issues({ includeOk: true }); const list = keys.map((k) => all.find((i) => i.key === k)).filter(Boolean);
   if (!list.length) return;
