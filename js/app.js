@@ -14,6 +14,7 @@ import { recordsView } from './views/records.js';
 import { openFinesImport } from './views/fines-import.js';
 import { mountFinesTolls } from './views/fines-tolls.js';
 import { mountRentalCheck } from './views/rental-check.js';
+import { mountRentalHistory } from './views/rental-history.js';
 import { openPastRentalsImport } from './views/past-rentals-import.js';
 import { fleetPage, movementsPage, maintenancePage } from './views/fleet.js';
 import { mountCheckCard } from './views/checkcard.js';
@@ -81,6 +82,7 @@ const ROUTES = [
   { id: 'dashboard', label: 'Dashboard', icon: 'layout-dashboard', group: 'Operations', mount: mountDashboard },
   { id: 'alerts', area: 'alerts', label: 'Alerts', icon: 'bell', group: 'Operations', mount: mountAlerts },
   { id: 'rentals', area: 'rentals', label: 'Rentals', icon: 'key-round', group: 'Operations', mount: mountRentals },
+  { id: 'history', area: 'rentals', label: 'Rental history', icon: 'history', group: 'Operations', mount: mountRentalHistory },
   { id: 'checkcard', area: 'checkcard', label: 'Check-out / check-in', icon: 'clipboard-check', group: 'Operations', mount: mountCheckCard },
   { id: 'fleet', area: 'fleet', label: 'Fleet', icon: 'car', group: 'Operations', mount: fleetPage },
   { id: 'rentalcheck', area: 'fleet', label: 'Rental numbers', icon: 'badge-check', group: 'Operations', mount: mountRentalCheck },

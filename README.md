@@ -29,6 +29,14 @@ Press **Try the demo** on the login page to look around with sample data. The de
 
 English and Arabic (RTL), light and dark themes, and it works on phones.
 
+## Rental history: find any rental by name, car or dates (v3.28)
+
+* **Operations → Rental history** (new): one list of every rental, the ERP's agreements and the past rentals imported from the old rental sheet, newest first.
+* **Search** by customer name, phone, ID number, rental number, plate or car model. Words can be in any order (`maryam sonata`).
+* **Car** and **Customer** pickers, and **From / To** dates. One date shows who had a car on that day (handy for a fine); two dates show every rental that touches the period. Quick buttons: *Today*, *This month*, *Last month*.
+* Each row shows the fines charged to that rental. Print and CSV give the list as filtered.
+* Shortcuts: a history button on each customer row, on the Rentals page, on Rental numbers, and in a car's History (which now lists the old-sheet rentals too). No database change.
+
 ## Reports: revenue split into paid, unpaid and overdue (v3.27)
 
 * **Reports → Monthly summary** now shows **Revenue = Paid + Unpaid + Overdue** for each month. *Paid* is what customers paid towards those rentals, *Overdue* is still owed on a car that is out past its return time, *Unpaid* is any other amount still owed. *Collected* (money received in the month) is unchanged.

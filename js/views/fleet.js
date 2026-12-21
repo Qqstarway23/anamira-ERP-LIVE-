@@ -19,6 +19,10 @@ export function vehicleHistory(id) {
     ev.push({ at: r.start_at, to: r.returned_at || r.end_at, kind: 'rental', ref: r.ref, href: `#/rentals?open=${r.id}`, who: x.customers[r.customer_id]?.full_name,
       km: r.odometer_in != null && r.odometer_out != null ? r.odometer_in - r.odometer_out : null, status: r.status });
   }
+  // Past rentals from the old rental sheet (before the ERP) belong to the car's history too (v3.28).
+  for (const p of (S.data.past_rentals || []).filter((q) => q.vehicle_id === id)) {
+    ev.push({ at: p.from_at, to: p.to_at, kind: 'rental', ref: p.ref, href: `#/history?car=${id}`, who: x.customers[p.customer_id]?.full_name, status: 'past', note: t('Before the ERP (old sheet)') });
+  }
   for (const rep of S.data.vehicle_replacements.filter((p) => p.old_vehicle_id === id || p.new_vehicle_id === id)) {
     const r = x.rentals[rep.rental_id];
     ev.push({ at: rep.replaced_at, kind: 'vehicle_replaced', ref: r?.ref, href: r ? `#/rentals?open=${r.id}` : '', who: rep.old_vehicle_id === id ? `→ ${plate(x.vehicles[rep.new_vehicle_id])}` : `← ${plate(x.vehicles[rep.old_vehicle_id])}`, status: 'vehicle_replaced', note: rep.reason });
@@ -55,7 +59,7 @@ export function vehicleHistory(id) {
     ${table(cards, [{ label: 'Reference', cell: (i) => html`<span class="mono">${i.ref}</span>` }, { label: 'When', cell: (i) => fmtDateTime(i.at) },
       { label: 'Check', cell: (i) => badge(i.kind, t(i.kind === 'checkout' ? 'Check-out' : 'Check-in')) }, { label: 'Odometer', cell: (i) => `${(+i.odometer).toLocaleString()} · ${t(i.fuel)}`, cls: 'num' }],
     { empty: 'No check cards yet', actions: (i) => html`<button class="icon-btn" data-h="card" data-id="${i.id}" aria-label="${t('Print check card')}" title="${t('Print check card')}">${icon('printer')}</button>` })}
-    <h3 class="sub">${icon('history')} ${t('Movement log')}</h3>
+    <h3 class="sub">${icon('history')} ${t('Movement log')} <a class="btn sm ghost" href="#/history?car=${id}">${icon('search')} ${t('Rental history')}</a></h3>
     ${table(ev, [{ label: 'Date', cell: (e) => html`${fmtDateTime(e.at)}${e.to ? html`<small class="muted block">→ ${fmtDateTime(e.to)}</small>` : ''}` },
       { label: 'Kind', cell: (e) => html`${t(e.kind === 'nrm' ? 'Staff use (NRM)' : e.kind)}` }, { label: 'Reference', cell: (e) => (e.href ? html`<a class="mono" href="${e.href}">${e.ref}</a>` : html`<span class="mono">${e.ref || ''}</span>`) },
       { label: 'Who', cell: (e) => html`${e.who || '—'}${e.note ? html`<small class="muted block">${e.note}</small>` : ''}` }, { label: 'Km', cell: (e) => (e.km != null ? e.km.toLocaleString() : ''), cls: 'num' },

@@ -1035,7 +1035,7 @@ export function render(root) {
   const count = (f) => S.data.rentals.filter(FILTERS[f]).length;
   root.innerHTML = html`
     <div class="page-head"><div><h1>${icon('key-round')} ${t('Rentals')}</h1><p class="muted">${rows.length} / ${S.data.rentals.length}</p></div>
-      <div class="head-actions"><button class="btn ghost" data-act="csv">${icon('download')} ${t('Export CSV')}</button>
+      <div class="head-actions"><a class="btn ghost" href="#/history">${icon('history')} ${t('Rental history')}</a><button class="btn ghost" data-act="csv">${icon('download')} ${t('Export CSV')}</button>
       ${S.can('rentals', 'write') ? html`<button class="btn primary" data-act="new">${icon('plus')} ${t('New rental')}</button>` : ''}</div></div>
     <div class="toolbar"><label class="search">${icon('search')}<input type="search" data-q placeholder="${t('Search…')}" value="${state.q}" aria-label="${t('Search…')}"></label>
       <div class="chips">${['open', 'booked', 'active', 'overdue', 'unpaid', 'returned', 'cancelled', 'all', 'flagged'].filter((f) => f !== 'flagged' || state.filter === f || count(f)).map((f) => html`<button class="chip ${state.filter === f ? 'on' : ''} ${['overdue', 'flagged', 'unpaid'].includes(f) && count(f) ? 'alert' : ''}" data-act="filter" data-id="${f}">${t(f === 'open' ? 'Open' : f === 'all' ? 'All' : f === 'overdue' ? 'Overdue' : f === 'flagged' ? 'Needs a look' : f === 'unpaid' ? 'Returned – unpaid' : f)} <i>${count(f)}</i></button>`)}</div>

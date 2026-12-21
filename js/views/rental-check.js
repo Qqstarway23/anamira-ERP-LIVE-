@@ -84,6 +84,7 @@ export function mountRentalCheck(root) {
     root.innerHTML = html`<div class="page-head"><div><h1>${icon('badge-check')} ${t('Rental numbers')}</h1>
         <p class="muted">${t('Every rental number on every car, from the ERP and from the old rental sheet, with the problems found.')}</p></div>
       <div class="head-actions"><button class="btn ghost" data-act="print">${icon('printer')} ${t('Print')}</button>
+        <a class="btn ghost" href="#/history">${icon('history')} ${t('Rental history')}</a>
         <a class="btn ghost" href="#/fleet">${icon('car')} ${t('Fleet')}</a></div></div>
       <p data-problems>${problems ? badge('unmatched', `${problems} ${t('problems found')}`) : badge('paid', t('No problems found'))}</p>
       ${sections}

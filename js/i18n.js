@@ -183,6 +183,13 @@ Object.assign(AR, { 'Operational cars': 'سيارات التشغيل', 'Operatio
 let lang = 'en';
 try { lang = localStorage.getItem('anamira.lang') || 'en'; } catch { /* storage blocked */ }
 export const getLang = () => lang;
+// v3.28 Rental history
+Object.assign(AR, { 'Rental history': 'سجل الإيجارات', 'ERP rentals': 'إيجارات النظام', 'Before the ERP (old sheet)': 'قبل النظام (الجدول القديم)',
+  'Before the ERP': 'قبل النظام', 'Old sheet': 'الجدول القديم', 'All customers': 'كل العملاء', 'Last month': 'الشهر الماضي', 'Today': 'اليوم',
+  'Clear filters': 'مسح الفلاتر', 'Name, phone, plate, car or rental no.': 'الاسم، الهاتف، اللوحة، السيارة أو رقم العقد', 'Found': 'النتائج',
+  'Every rental, from the ERP and from the old rental sheet. Search by name, car or dates.': 'كل الإيجارات من النظام ومن جدول الإيجارات القديم. ابحث بالاسم أو السيارة أو التاريخ.',
+  'One date only shows who had a car on that day (handy for a fine). Two dates show every rental that touches the period.': 'تاريخ واحد يُظهر من كانت معه السيارة في ذلك اليوم (مفيد للمخالفات). تاريخان يُظهران كل إيجار ضمن الفترة.',
+  'No rentals match. Clear a filter or try fewer words.': 'لا توجد إيجارات مطابقة. امسح فلتراً أو جرّب كلمات أقل.' });
 export const t = (s) => (lang === 'ar' && AR[s]) || s;
 export function setLang(l) {
   lang = l === 'ar' ? 'ar' : 'en';
