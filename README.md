@@ -29,6 +29,12 @@ Press **Try the demo** on the login page to look around with sample data. The de
 
 English and Arabic (RTL), light and dark themes, and it works on phones.
 
+## Admins get Clear balance and the Accounting tools (v3.33)
+
+* Every admin (not only the super admin) now has **Rentals → Clear balance** (v3.29) and the Accounting tools from v3.30: **Open** and **Duplicate** on the chart of accounts, fixed assets, currencies and posting accounts, **Duplicate** on every journal entry, **Delete** of a Reverse-button reversal, **Edit / Delete** of system entries through their document, entry actions on general ledger lines, and editing the name and details of a disposed asset.
+* Still super admin only: the activity log, Edit days, Edit price, edit / cancel / delete payments, delete invoices, Salik and fines, delete a customer account.
+* SQL: `migrations/20261221000002_admin_tools.sql` (replaces two functions, changes no row). Tests: `tests/27_clear_balance.sql` (now cleared by a plain admin) and `tests/28_admin_tools.sql` (an admin still cannot re-price or change days).
+
 ## Rental history: find any rental by name, car or dates (v3.28)
 
 * **Operations → Rental history** (new): one list of every rental, the ERP's agreements and the past rentals imported from the old rental sheet, newest first.

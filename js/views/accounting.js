@@ -47,7 +47,7 @@ RESOURCES.journals = {
 };
 
 // v3.16: a posted manual entry (not a reversal) can be edited by an admin or the super admin (public.edit_journal).
-const isAdmin = () => S.me?.role === 'admin' || S.isSuperAdmin;
+const isAdmin = () => S.isAdmin;
 const canEditPosted = (j) => j.source_type === 'manual' && j.status === 'posted' && !j.reversal_of && !j.deleted_at && isAdmin();
 // v3.20: Edit and Delete on every journal entry.
 //  · manual draft: edit, delete · waiting for approval: back to draft then edit (public.journal_to_draft), delete
@@ -68,14 +68,14 @@ const DOC_TABLE = { rental: 'rentals', invoice: 'invoices', payment: 'payments',
 // v3.30: for the super admin also a reversal the system made and an entry it already reversed (a correction pair):
 // Edit and Delete open the document they belong to.
 const isDocEntry = (j) => j.source_type !== 'manual' && !j.deleted_at && DOC_PAGE[j.source_type]
-  && (S.isSuperAdmin || (!j.reversal_of && j.status === 'posted'));
+  && (isAdmin() || (!j.reversal_of && j.status === 'posted'));
 // v3.30: the super admin can delete a reversal made with the Reverse button: it is deleted together with the entry it
 // reverses (public.delete_posted_journal on that entry), so both are hidden; they add up to zero, so no total changes.
 const revOrigin = (j) => (j.reversal_of ? S.data.journals.find((y) => y.id === j.reversal_of) : null);
-const canDelReversal = (j) => S.isSuperAdmin && j.source_type === 'manual' && !!j.reversal_of && j.status === 'posted' && !j.deleted_at
+const canDelReversal = (j) => isAdmin() && j.source_type === 'manual' && !!j.reversal_of && j.status === 'posted' && !j.deleted_at
   && revOrigin(j)?.source_type === 'manual' && revOrigin(j)?.status === 'reversed' && !revOrigin(j)?.deleted_at && !revOrigin(j)?.reversal_of;
 // Duplicate: every entry for the super admin (also a reversal or a deleted entry, e.g. to bring it back); others as before
-const canDupJ = (j) => S.can('journals', 'write') && (S.isSuperAdmin || (!j.deleted_at && !j.reversal_of));
+const canDupJ = (j) => S.can('journals', 'write') && (isAdmin() || (!j.deleted_at && !j.reversal_of));
 function docLink(j) {
   const page = DOC_PAGE[j.source_type];
   if (j.source_type === 'rental') return `#/rentals?open=${encodeURIComponent(j.source_id)}`;
@@ -244,7 +244,7 @@ export async function openJournal(id) {
       ${j.status === 'pending' && [j.created_by, j.submitted_by].includes(me) ? html`<span class="muted small">${t('Waiting for someone else to approve.')}</span>` : ''}
       ${manual && j.status === 'posted' && !j.reversal_of && S.can('journals', 'post') ? btn('jreverse', 'undo-2', 'Reverse', 'ghost danger') : ''}
       ${canDupJ(j) ? btn('jdup', 'copy', 'Duplicate') : ''}
-      ${!manual && (j.status === 'posted' || (S.isSuperAdmin && !j.deleted_at)) ? html`<span class="muted small">${icon('info')} ${t('Made by the system: Edit and Delete open its document; change, void or delete the document there and the entry follows.')}</span>` : ''}</div>`,
+      ${!manual && (j.status === 'posted' || (isAdmin() && !j.deleted_at)) ? html`<span class="muted small">${icon('info')} ${t('Made by the system: Edit and Delete open its document; change, void or delete the document there and the entry follows.')}</span>` : ''}</div>`,
   });
   wireActions(w, journalActions());
 }
@@ -389,7 +389,7 @@ const ledgerTab = (el, params) => {
       <label class="mini-select">${t('From')}<input type="date" data-k="from" value="${st.from}"></label><label class="mini-select">${t('To')}<input type="date" data-k="to" value="${st.to}"></label>
       <label class="mini-select" title="${t('An entry and the reversal that cancels it because it or its document was edited or deleted. They add up to zero.')}"><input type="checkbox" data-k="corr" ${st.corr ? 'checked' : ''}> ${t('Show corrections')}</label>
       ${rows?.length ? html`<button class="btn ghost" data-act="lprint">${icon('printer')} ${t('Print')}</button><button class="btn ghost" data-act="lcsv">${icon('download')} ${t('Export CSV')}</button>` : ''}</div>
-      ${rows == null ? empty('Pick an account, or a customer, supplier or employee', 'search') : table(rows, cols, { empty: 'No entries in this period', actions: S.isSuperAdmin ? ledgerActions : null })}`.toString();
+      ${rows == null ? empty('Pick an account, or a customer, supplier or employee', 'search') : table(rows, cols, { empty: 'No entries in this period', actions: isAdmin() ? ledgerActions : null })}`.toString();
   };
   // v3.30: the super admin gets Open, Edit, Delete and Duplicate of each line's entry, as in Journal entries
   const ledgerActions = (r) => { const j = r.journal_id && S.data.journals.find((x) => x.id === r.journal_id); if (!j) return '';

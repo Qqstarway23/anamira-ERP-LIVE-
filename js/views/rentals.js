@@ -939,7 +939,7 @@ function repriceRental(r) {
 // special price agreed by the agent. The price becomes exactly what was paid (public.super_clear_balance), so the
 // balance is 0 and the income entry, Reports and the customer statement follow the money really taken.
 // Payments are not touched. Refused with VAT, or when money is owed and Salik / fines invoices are open.
-const canClearBalance = (r) => S.isSuperAdmin && r.status === 'returned' && Math.abs(num(balanceOf(r).balance)) >= 0.01;
+const canClearBalance = (r) => S.isAdmin && r.status === 'returned' && Math.abs(num(balanceOf(r).balance)) >= 0.01;
 function clearBalance(r) {
   const b = balanceOf(r); const gap = round2(num(b.balance)); const newTotal = round2(num(r.total) - gap);
   const blocked = num(r.vat_rate) ? t('This agreement has VAT: use Edit price instead.')
@@ -993,7 +993,7 @@ function actionButtons(r, big = false) {
     ${!big && canClearFlags() && flagsFor('rentals').has(r.id) ? B('flagok', 'check', 'Done, mark OK') : ''}
     ${!big ? B('open', 'eye', 'Open') : ''}
     ${canReprice(r) ? B('reprice', 'pencil', big ? 'Edit price (super admin)' : 'Edit') : ''}
-    ${canClearBalance(r) ? B('clearbal', 'scale', big ? 'Clear balance (super admin)' : 'Clear balance') : ''}`;
+    ${canClearBalance(r) ? B('clearbal', 'scale', 'Clear balance') : ''}`;
 }
 
 // ── Printable contract ───────────────────────────────────────────────────────

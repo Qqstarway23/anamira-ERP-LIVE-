@@ -24,6 +24,8 @@ export const S = {
   data: { ...Object.fromEntries(TABLES.map((t) => [t, []])), removed_customers: [] },
   get role() { return this.me?.active ? this.me.role : null; },
   get isSuperAdmin() { return superAdmin(this.me); },
+  // v3.33: an active admin (the super admin is always one) gets the v3.29 Clear balance and v3.30 Accounting tools
+  get isAdmin() { return this.role === 'admin'; },
   can(table, action) {
     if (table === 'activity') return action === 'read' && this.isSuperAdmin;
     if (superAdminOnly(table, action)) return this.isSuperAdmin;
