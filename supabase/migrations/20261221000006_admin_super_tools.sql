@@ -1,6 +1,6 @@
--- Anamira ERP v3.37: an admin gets every super admin tool in Operations, Money, Accounting and Reports.
+-- Anamira ERP v3.39: an admin gets every super admin tool in Operations, Money, Accounting and Reports.
 --
---   * private.is_admin_tools(): the super admin, or any active admin.
+--   * private.is_admin_tools(): the super admin, or any active admin who is not view only (v3.38).
 --   * These now accept an admin as well as the super admin (same rules, same reasons asked, same history lines):
 --       Rentals:   Edit days, Correct return time (public.super_edit_rental), Edit price on returned agreements
 --                  (public.super_reprice_rental, private.rentals_before), Delete Salik or fines (public.delete_fines*,
@@ -16,7 +16,7 @@
 
 create or replace function private.is_admin_tools() returns boolean
 language sql stable security definer set search_path = '' as $$
-  select coalesce(private.is_super_admin() or private.has_role('admin'), false)
+  select coalesce((private.is_super_admin() or private.has_role('admin')) and not private.is_view_only(), false)
 $$;
 revoke all on function private.is_admin_tools() from public, anon;
 grant execute on function private.is_admin_tools() to authenticated;
@@ -45,7 +45,7 @@ begin
         execute def;
       end if;
     end loop;
-    if found = 0 then raise exception 'v3.37: function % is missing. Run the earlier Anamira SQL files first.', n; end if;
+    if found = 0 then raise exception 'v3.39: function % is missing. Run the earlier Anamira SQL files first.', n; end if;
   end loop;
 end $$;
 

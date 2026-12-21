@@ -1,4 +1,4 @@
-# Anamira Car Rental · ERP v3.16
+# Anamira Car Rental · ERP v3.38
 
 A simple, systematic ERP for a car rental business in the UAE. It runs as a static site on GitHub Pages, and the data lives in Supabase (Postgres, Auth and Realtime).
 
@@ -29,12 +29,20 @@ Press **Try the demo** on the login page to look around with sample data. The de
 
 English and Arabic (RTL), light and dark themes, and it works on phones.
 
-## Admins get every super admin tool in Operations, Money, Accounting and Reports (v3.37)
+## Admins get every super admin tool in Operations, Money, Accounting and Reports (v3.39)
 
 * Every admin (not only the super admin) can now: **Edit days**, **Correct return time** and **Edit price** on agreements; **Delete Salik or fines** of an agreement; **Edit / Revoke / Delete payment** (rental window and Money → Payments); **Delete invoice**; **Delete customer account** (Money → Accounts → Customers). Accounting and Reports had nothing left that was super admin only (v3.33).
 * Still super admin only: the activity log, who the super admin is (SQL Editor), and removing VAT from every agreement at once.
 * Buttons now say "(admin)" instead of "(super admin)". Same rules, same reasons asked, same history lines as before.
-* SQL: `migrations/20261221000004_admin_super_tools.sql` (adds `private.is_admin_tools()`, re-creates the functions with it, and the payments edit/delete policies; changes no row). Tests: `tests/30_admin_super_tools.sql`; tests 11, 12, 17, 23, 25, 26, 28 now expect a second admin to be allowed.
+* SQL: `migrations/20261221000006_admin_super_tools.sql` (adds `private.is_admin_tools()`, re-creates the functions with it, and the payments edit/delete policies; changes no row). Tests: `tests/30_admin_super_tools.sql`; tests 11, 12, 17, 23, 25, 26, 28 now expect a second admin to be allowed.
+
+## View-only admins (v3.38)
+
+* **Setup → Team → Edit** (or **Add person**): with role *Admin*, tick **View only**. That person sees every page, list, report, statement and printout an admin sees, but cannot add, change, delete, approve, post, import or upload anything. Their name shows a *View only* badge.
+* Enforced by the database: every table refuses inserts, updates and deletes while a view-only person is signed in, also when the change comes from a database function (Return & settle, Clear balance, posting, deleting an invoice…). Storage refuses their uploads. The app hides every add / edit / delete button for them and refuses any change before it is sent.
+* A view-only admin is never the super admin, never counts as "the last active admin", and cannot switch the flag off.
+* The demo has **View as → Admin (view only)**.
+* SQL: `migrations/20261221000005_view_only.sql` (adds two columns and the guards, changes no row). Run it again after adding a new table, so the new table is guarded too. Test: `tests/31_view_only.sql`.
 
 ## Salik and Darb made simple, for every user (v3.35)
 

@@ -48,7 +48,7 @@ do $$ declare cid uuid := (select id from t_ids where k='cust'); begin
   if pg_temp.tb() <> 0 then raise exception 'FAIL books unbalanced before'; end if;
 end $$;
 
--- 2. nobody but an admin or the super admin (v3.37): not a manager, an accountant, an agent or a team member
+-- 2. nobody but an admin or the super admin (v3.39): not a manager, an accountant, an agent or a team member
 do $$ declare e text; cid uuid := (select id from t_ids where k='cust'); c text := (select code from public.customers where id = cid); begin
   foreach e in array array['manager@x.test','acct@x.test','agent@x.test','staff@x.test'] loop
     perform pg_temp.as_user(e); set local role authenticated;

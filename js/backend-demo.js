@@ -331,8 +331,8 @@ export function createDemoBackend() {
   const need = (table, action) => { if (!canMe(table, action)) deny(); };
   const find = (table, id) => db[table].find((r) => r.id === id);
   // Team members' per-area levels come from their profile, like profiles.access in the database.
-  // v3.37: the super admin tools of Operations and Money are open to every admin (mirror private.is_admin_tools()).
-  const adminTools = () => role === 'admin' || superAdmin(find('profiles', meId()));
+  // v3.39: the super admin tools of Operations and Money are open to every admin (mirror private.is_admin_tools()).
+  const adminTools = () => !db.viewOnly && (role === 'admin' || superAdmin(find('profiles', meId())));
   function canMe(table, action) {
     if (superAdminOnly(table, action)) return adminTools();
     return can(role, table, action, db.profiles.find((p) => p.id === meId())?.access);
@@ -1201,13 +1201,13 @@ export function createDemoBackend() {
   return {
     mode: 'demo',
     get role() { return role; },
-    setRole(r) { role = r; db.viewAs = r; save(); },
+    setRole(r) { db.viewOnly = r === 'viewer'; role = db.viewOnly ? 'admin' : r; db.viewAs = role; save(); },
     reset() { db = seed(); upgradeOpCars(db); db.viewAs = role; startGL(true); save(); },
     async session() { return { user: { id: meId() } }; },
     onAuth() {},
     async updatePassword() { /* the demo has no password */ },
     async signOut() { try { localStorage.removeItem(KEY); } catch { /* ignore */ } },
-    async me() { return { ...find('profiles', meId()), role, active: true }; },
+    async me() { return { ...find('profiles', meId()), role, active: true, view_only: !!db.viewOnly }; },
     async settings() { return { ...db.settings }; },
     async saveSettings(patch) {
       need('settings', 'write');

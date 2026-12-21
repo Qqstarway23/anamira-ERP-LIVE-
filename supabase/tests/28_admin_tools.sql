@@ -1,5 +1,5 @@
 -- v3.33: admins got Clear balance (tested in 27). Check the door did not open wider: an admin still cannot change a
--- closed agreement's price directly, even with the Clear balance flag set by hand. (v3.37: Edit days and Edit price
+-- closed agreement's price directly, even with the Clear balance flag set by hand. (v3.39: Edit days and Edit price
 -- are open to admins; see 30.)
 -- Run from the supabase/ folder after 27.
 \set ON_ERROR_STOP 1

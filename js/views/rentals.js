@@ -13,7 +13,7 @@ import { deleteInvoice } from './money.js';
 
 // "Needs a look" (v3.22): an admin or the super admin marks a rental's number checks OK, so the red glow goes away.
 // Nothing on the agreement changes. The check comes back by itself if the agreement's numbers change later.
-const canClearFlags = () => S.role === 'admin';
+const canClearFlags = () => S.isAdmin;
 async function clearFlags(rentals) {
   const keys = [...new Set(rentals.flatMap((r) => (flagsFor('rentals').get(r.id) || []).map((i) => i.key)))];
   if (!keys.length) return false;
@@ -84,7 +84,7 @@ function tollLines(r, car, cust) {
 }
 
 // ── New / edit rental ────────────────────────────────────────────────────────
-const canSetActive = (row) => row?.status === 'booked' && S.role === 'admin' && S.can('rentals', 'write');
+const canSetActive = (row) => row?.status === 'booked' && S.isAdmin && S.can('rentals', 'write');
 function rentalForm(row, prefill = {}) {
   const isNew = !row;
   const now = new Date(); now.setMinutes(0, 0, 0); now.setHours(now.getHours() + 1);
@@ -611,8 +611,8 @@ function detail(r) {
 // v3.35 · Salik or Darb typed by hand on the agreement, for every user: only Kind, Location and Total (what the customer
 // pays). public.add_toll / edit_toll store the total as the price (no fee, no VAT, never repriced); an invoice that
 // already has the row follows an edit by exactly the difference.
-const canAddTolls = (r) => !!S.role && ['active', 'returned'].includes(r.status);
-const canEditToll = (f) => !!S.role && !!f.rental_id && PRICED_TOLLS.includes(f.kind);
+const canAddTolls = (r) => !!S.role && !S.viewOnly && ['active', 'returned'].includes(r.status);
+const canEditToll = (f) => !!S.role && !S.viewOnly && !!f.rental_id && PRICED_TOLLS.includes(f.kind);
 // What the customer pays for one row: charged rows with their fee and VAT, others at cost.
 const fineTotal = (f) => (f.status === 'charged' ? fineCharged(f, S.settings?.vat_rate) : num(f.amount));
 function addTolls(r, f = null) {

@@ -74,7 +74,7 @@ do $$ begin
 end $$;
 reset role;
 
--- 1. nobody but an admin or the super admin (v3.37; not a manager, accountant, agent, team member), and not anon
+-- 1. nobody but an admin or the super admin (v3.39; not a manager, accountant, agent, team member), and not anon
 do $$ declare e text; begin
   foreach e in array array['manager@x.test','acct@x.test','agent@x.test','staff@x.test'] loop
     perform pg_temp.as_user(e); set local role authenticated;

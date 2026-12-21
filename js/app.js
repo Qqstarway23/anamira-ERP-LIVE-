@@ -2,7 +2,7 @@
 import { html, icon, $, mount } from './util.js';
 import { t, getLang, setLang } from './i18n.js';
 import { toast, closeModal, badge, confirmBox, formModal } from './ui.js';
-import { S, loadAll, onData, startLive, reload } from './store.js';
+import { S, loadAll, onData, startLive, reload, viewOnlyGuard } from './store.js';
 import { createLiveBackend } from './backend-live.js';
 import { createDemoBackend } from './backend-demo.js';
 import { renderAuth, renderPending } from './views/auth.js';
@@ -143,7 +143,7 @@ function shell() {
         return items.length ? html`<p class="nav-group">${t(g)}</p>${items.map((r) => html`<a href="#/${r.id}" data-id="${r.id}">${icon(r.icon)}<span>${t(r.label)}</span></a>`)}` : '';
       })}</nav>
       <div class="side-foot">
-        <div class="me"><span class="avatar">${(S.me?.full_name || '?').slice(0, 1).toUpperCase()}</span><div><b>${S.me?.full_name}</b>${badge(S.role)}</div></div>
+        <div class="me"><span class="avatar">${(S.me?.full_name || '?').slice(0, 1).toUpperCase()}</span><div><b>${S.me?.full_name}</b>${badge(S.role)}${S.viewOnly ? html` ${badge('new', t('View only'))}` : ''}</div></div>
         <div class="side-tools">
           <button class="icon-btn" data-ui="theme" title="${t('Theme')}" aria-label="${t('Theme')}">${icon('moon')}</button>
           <button class="icon-btn" data-ui="lang" title="${t('Language')}" aria-label="${t('Language')}">${icon('languages')}</button>
@@ -154,7 +154,7 @@ function shell() {
     </aside>
     <div class="body">
       ${demo ? html`<div class="demo-bar">${icon('sparkles')} <b>${t('Demo mode')}</b><span class="muted">Sample data, stored only in this browser.</span>
-        <label>${t('View as')} <select data-ui="role">${ROLES.map((r) => html`<option value="${r}" ${r === S.role ? 'selected' : ''}>${t(r)}</option>`)}</select></label>
+        <label>${t('View as')} <select data-ui="role">${ROLES.map((r) => html`<option value="${r}" ${r === S.role && !S.viewOnly ? 'selected' : ''}>${t(r)}</option>`)}<option value="viewer" ${S.viewOnly ? 'selected' : ''}>${t('Admin (view only)')}</option></select></label>
         <button class="btn sm ghost" data-ui="reset">${icon('refresh-cw')} Reset</button><button class="btn sm ghost" data-ui="out">${t('Exit demo')}</button></div>` : ''}
       <header class="topbar"><button class="icon-btn" data-ui="menu" aria-label="Menu">${icon('menu')}</button><span class="brand-sm"><img class="logo" src="assets/logo.png" alt="" width="32" height="32">${S.settings?.company_name || 'Anamira'}</span></header>
       <main id="main" tabindex="-1"></main>
@@ -194,7 +194,7 @@ function askNewPassword(backend) {
 
 // ── Boot ─────────────────────────────────────────────────────────────────────
 async function start(backend) {
-  S.backend = backend;
+  S.backend = viewOnlyGuard(backend);
   const session = await backend.session();
   if (!session) {
     return renderAuth(app, {

@@ -1,4 +1,4 @@
--- v3.37: an admin (not the super admin) can use the super admin tools of Operations and Money: Edit days, Edit
+-- v3.39: an admin (not the super admin) can use the super admin tools of Operations and Money: Edit days, Edit
 -- payment, Delete payment, Delete customer account preview, Delete invoice preview. A manager still cannot, and the
 -- activity log stays the super admin's only. Run from the supabase/ folder after 01..29.
 \set ON_ERROR_STOP 1

@@ -202,3 +202,8 @@ setLang(lang);
 Object.assign(AR, { 'Add another car': 'إضافة سيارة أخرى', 'Split equally between': 'يقسم بالتساوي على', cars: 'سيارات', each: 'لكل سيارة',
   'each car gets its own expense': 'لكل سيارة مصروف خاص بها', 'shared by': 'مشترك بين', 'Pick the first rental car before adding more cars.': 'اختر سيارة الإيجار الأولى قبل إضافة سيارات أخرى.',
   'The same car is picked twice.': 'تم اختيار نفس السيارة مرتين.', records: 'سجلات', 'The next one was refused': 'تم رفض السجل التالي' });
+// v3.38: view-only admins
+Object.assign(AR, { 'View only': 'عرض فقط', 'Admin (view only)': 'مدير (عرض فقط)',
+  'View only (sees everything an admin sees, cannot add, change or delete anything)': 'عرض فقط (يرى كل ما يراه المدير، ولا يمكنه الإضافة أو التعديل أو الحذف)',
+  'Sees everything an admin sees, cannot add, change or delete anything': 'يرى كل ما يراه المدير، ولا يمكنه الإضافة أو التعديل أو الحذف',
+  'View only: your account can look at everything but cannot add, change or delete anything.': 'عرض فقط: يمكن لحسابك رؤية كل شيء لكن لا يمكنه الإضافة أو التعديل أو الحذف.' });
