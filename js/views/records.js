@@ -14,9 +14,11 @@ import { flagsFor, warnCell } from './checks.js';
 //       superTools {copy(values, row) → values for the copy, openExtra(row) → html, hideFields: [keys the columns already show]} (v3.30): the super admin gets
 //       Open (the record's details, with Edit, Duplicate and Delete in the window) and Duplicate (a new record filled in
 //       from this one) on every row, next to Edit and Delete.
+//       duplicate {copy(values, row) → values for the copy} (v3.32): Duplicate on every row for everyone who may add a new
+//       record here (Money pages). A copy is only a filled-in New form: nothing is saved until Save is pressed.
 // A ?q= in the address fills the search box (v3.20: Accounting → Edit / Delete of an entry made from a document).
 export function recordsView(name, opts = {}) {
-  const { headerExtra, rowActions, beforeTable, viewToggle, presets = {}, initial = {}, formExtra, onFormMount, afterSave, formFields, beforeSave, hideRow, superTools } = opts;
+  const { headerExtra, rowActions, beforeTable, viewToggle, presets = {}, initial = {}, formExtra, onFormMount, afterSave, formFields, beforeSave, hideRow, superTools, duplicate: dupOpt } = opts;
   const R = RESOURCES[name];
   const urlQ = new URLSearchParams(location.hash.split('?')[1] || '').get('q') || '';
   const state = { q: initial.q || urlQ, filter: initial.filter || '', extra: initial.extra || '', preset: initial.preset || '' };
@@ -58,14 +60,15 @@ export function recordsView(name, opts = {}) {
   // v3.30 super admin tools: Open and Duplicate
   const sup = () => !!superTools && S.isSuperAdmin;
   const canEditIt = (r) => S.can(name, R.permEdit || 'write') && (!R.canEditRow || R.canEditRow(r));
-  const canDup = () => sup() && S.can(name, 'write') && !R.noCreate;
+  const canDup = () => (sup() || !!dupOpt) && S.can(name, 'write') && !R.noCreate;
   const canDel = () => S.can(name, 'remove') && !R.noDelete;
   const find = (id) => S.data[name].find((r) => r.id === id);
   function duplicate(row) {
     const start = R.toForm ? R.toForm(row) : { ...row };
     const vals = {};
     for (const f of R.fields) if (start[f.key] !== undefined) vals[f.key] = start[f.key];
-    const copy = superTools?.copy ? superTools.copy(vals, row) : vals;
+    const fn = dupOpt?.copy || superTools?.copy;
+    const copy = fn ? fn(vals, row) : vals;
     openForm(null, copy, { title: `${t('Duplicate')} · ${t(R.title)}` });
   }
   async function remove(id) {
@@ -150,7 +153,7 @@ export function recordsView(name, opts = {}) {
           })}</div>` : ''}</div>` : ''}
         ${beforeTable?.(list) || ''}
         <div data-body>${(viewToggle && viewToggle.custom?.(list)) || table(list, cols, { rowAttr: (r) => (flags.has(r.id) ? raw('class="row-warn"') : ''),
-          actions: (canEdit || canRemove || rowActions || sup()) ? (r) => html`${sup() ? actBtn('ropen', r.id, 'eye', 'Open') : ''}${rowActions?.(r) || ''}${canEdit && (!R.canEditRow || R.canEditRow(r)) ? actBtn('edit', r.id, 'pencil', 'Edit') : ''}${canDup() ? actBtn('rdup', r.id, 'copy', 'Duplicate') : ''}${canRemove ? actBtn('del', r.id, 'trash-2', 'Delete', 'danger') : ''}` : null,
+          actions: (canEdit || canRemove || rowActions || sup() || canDup()) ? (r) => html`${sup() ? actBtn('ropen', r.id, 'eye', 'Open') : ''}${rowActions?.(r) || ''}${canEdit && (!R.canEditRow || R.canEditRow(r)) ? actBtn('edit', r.id, 'pencil', 'Edit') : ''}${canDup() ? actBtn('rdup', r.id, 'copy', 'Duplicate') : ''}${canRemove ? actBtn('del', r.id, 'trash-2', 'Delete', 'danger') : ''}` : null,
         })}</div>`.toString();
 
       const input = $('[data-q]', root);

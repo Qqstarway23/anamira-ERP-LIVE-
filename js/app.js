@@ -18,7 +18,7 @@ import { mountRentalHistory } from './views/rental-history.js';
 import { openPastRentalsImport } from './views/past-rentals-import.js';
 import { fleetPage, movementsPage, maintenancePage } from './views/fleet.js';
 import { mountCheckCard } from './views/checkcard.js';
-import { invoicesPage, billsPage, vouchersPage, paymentsPage, expensesPage } from './views/money.js';
+import { invoicesPage, billsPage, vouchersPage, paymentsPage, expensesPage, MONEY_DUP } from './views/money.js';
 import { mountAccounting } from './views/accounting.js';
 import { mountAccounts } from './views/accounts.js';
 import { mountSetup, mountPeople } from './views/setup.js';
@@ -41,6 +41,7 @@ applyTheme(store.get('anamira.theme'));
 // ── Pages built from the generic records view ────────────────────────────────
 function finesPage(root) {
   const v = recordsView('fines', {
+    duplicate: MONEY_DUP.fines,
     headerExtra: () => [S.can('fines', 'write') ? html`<button class="btn ghost" data-act="import">${icon('upload')} ${t('Import statement')}</button>
       <button class="btn ghost" data-act="pastimport">${icon('history')} ${t('Import past rentals')}</button>
       <button class="btn ghost" data-act="match">${icon('link-2')} ${t('Match to rentals')}</button>

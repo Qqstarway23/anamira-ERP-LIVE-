@@ -151,8 +151,24 @@ export function printReceipt(p) {
     <div class="sign"><div>Customer</div><div>For ${S.settings?.company_name}</div></div>`, { date: p.paid_at });
 }
 
+// v3.32 · Duplicate on every Money page (everyone who may add one): the copy opens as a New form, dated today, with the
+// numbers that must be unique (supplier invoice no., cheque / transfer no., fine reference) left empty, so nothing is
+// entered twice by mistake. The reference (PAY-, INV-, BILL-, PV-…) is new, given on Save as for any new record.
+const nowISO = () => new Date().toISOString();
+export const MONEY_DUP = {
+  payments: { copy: (v) => ({ ...v, paid_at: nowISO(), reference: '' }) },
+  invoices: { copy: (v) => ({ ...v, issued_on: todayISO(), due_on: '' }) },
+  fines: { copy: (v) => ({ ...v, occurred_at: nowISO(), reference: '', status: 'new' }) },
+  bills: { copy: (v) => ({ ...v, bill_date: todayISO(), due_date: '', bill_no: '' }) },
+  vouchers: { copy: (v) => ({ ...v, paid_on: todayISO(), cheque_no: '', status: 'post' }) },
+  // an old expense saved before accounts were picked gets the account its category posts to
+  expenses: { copy: (v, r) => ({ ...v, spent_on: todayISO(), invoice_no: '', ...(r.operational_car_id ? { car_mode: 'op' } : {}),
+    account_id: v.account_id || (S.data.gl_mappings || []).find((m) => m.key === `exp_${r.category}`)?.account_id || '' }) },
+};
+
 export function paymentsPage(root) {
   const v = recordsView('payments', {
+    duplicate: MONEY_DUP.payments,
     beforeTable: (list) => {
       const s = (k) => list.filter((p) => p.kind === k).reduce((a, p) => a + payBase(p), 0);
       const adv = S.data.payments.filter((p) => p.kind === 'advance' && p.status !== 'cancelled')
@@ -246,6 +262,7 @@ export function expensesPage(root) {
   const sf = billSupplierForm({ optional: true });
   const cf = expenseCarForm();
   const v = recordsView('expenses', {
+    duplicate: MONEY_DUP.expenses,
     formFields: (f, row) => { if (!row) sf.reset(); return sf.formFields(cf.formFields(f, row), row); },
     beforeSave: async (vals, row) => cf.beforeSave(await sf.beforeSave(vals, row), row),
     headerExtra: () => (S.can('operational_cars', 'write') ? html`<a class="btn ghost" href="#/setup?tab=operational_cars">${icon('car')} ${t('Operational cars')}</a>` : ''),
@@ -298,6 +315,7 @@ export function deleteInvoice(inv, after) {
 
 export function invoicesPage(root) {
   const v = recordsView('invoices', {
+    duplicate: MONEY_DUP.invoices,
     headerExtra: () => (S.can('invoices', 'write') ? html`<button class="btn ghost" data-act="invfines" title="${t('One invoice per agreement for charged fines and tolls that are not invoiced yet.')}">${icon('file-check')} ${t('Invoice charged fines')}</button>` : ''),
     beforeTable: (list) => {
       const open = list.filter((i) => i.status === 'open');
@@ -430,6 +448,7 @@ export function billsPage(root) {
   const bal = (id) => S.data.bill_balances.find((x) => x.bill_id === id);
   const sf = billSupplierForm();
   const v = recordsView('bills', {
+    duplicate: MONEY_DUP.bills,
     formFields: (f, row) => { if (!row) sf.reset(); return sf.formFields(f, row); },
     beforeSave: sf.beforeSave,
     presets: { unpaid: { label: 'Not fully paid', fn: (b) => b.status === 'open' && num(bal(b.id)?.outstanding) > 0 } },
@@ -479,6 +498,7 @@ export function printVoucher(vc) {
 
 export function vouchersPage(root) {
   const v = recordsView('vouchers', {
+    duplicate: MONEY_DUP.vouchers,
     presets: { mine: { label: 'Waiting for approval', alert: true, fn: (p) => p.status === 'pending' } },
     beforeTable: (list) => {
       const s = (d) => list.filter((p) => p.direction === d).reduce((a, p) => a + vchBase(p), 0);
