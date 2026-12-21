@@ -7,6 +7,8 @@ begin
   perform set_config('request.jwt.claim.role', case when e is null then 'anon' else 'authenticated' end, false);
 end $$;
 grant execute on function pg_temp.as_user(text) to anon, authenticated;
+-- 06 re-runs the v3.1 migration, which puts back the old invite function: install this version again first.
+\ir ../migrations/20261221000005_view_only.sql
 
 -- 1. an invite with the flag is applied when the email is confirmed
 insert into public.team_invites (email, full_name, role, view_only) values ('viewer@x.test', 'Viewer', 'admin', true);
@@ -93,4 +95,4 @@ do $$ begin
     if sqlerrm <> 'At least one active admin is required' then raise exception 'FAIL wrong error: %', sqlerrm; end if;
   end;
 end $$;
-\echo 30_view_only: all passed
+\echo 31_view_only: all passed
