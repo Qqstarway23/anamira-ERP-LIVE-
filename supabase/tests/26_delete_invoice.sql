@@ -74,14 +74,14 @@ do $$ begin
 end $$;
 reset role;
 
--- 1. nobody but the super admin (not another admin, manager, accountant, agent, team member), and not anon
+-- 1. nobody but an admin or the super admin (v3.39; not a manager, accountant, agent, team member), and not anon
 do $$ declare e text; begin
-  foreach e in array array['admin2@x.test','manager@x.test','acct@x.test','agent@x.test','staff@x.test'] loop
+  foreach e in array array['manager@x.test','acct@x.test','agent@x.test','staff@x.test'] loop
     perform pg_temp.as_user(e); set local role authenticated;
     begin perform public.delete_invoice_preview('e0000000-0000-4000-8000-0000000026a1'); raise exception 'FAIL % previews', e;
-    exception when raise_exception then if sqlerrm not like '%Only the super admin%' then raise; end if; end;
+    exception when raise_exception then if sqlerrm not like '%Only an admin%' then raise; end if; end;
     begin perform public.delete_invoice('e0000000-0000-4000-8000-0000000026a1', 'typed twice'); raise exception 'FAIL % deletes', e;
-    exception when raise_exception then if sqlerrm not like '%Only the super admin%' then raise; end if; end;
+    exception when raise_exception then if sqlerrm not like '%Only an admin%' then raise; end if; end;
     reset role;
   end loop;
 end $$;

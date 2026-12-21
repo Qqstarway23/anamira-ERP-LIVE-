@@ -77,11 +77,11 @@ Object.assign(AR, { 'Kilometers start': 'عداد الكيلومترات عند 
   "Kilometers start is lower than the car's odometer": 'عداد البداية أقل من عداد السيارة الحالي' });
 // v3.9: super admin corrections of payments and days
 Object.assign(AR, { 'Edit payment': 'تعديل الدفعة', 'Revoke payment': 'إلغاء الدفعة', 'Edit days': 'تعديل الأيام',
-  'Edit payment (super admin)': 'تعديل الدفعة (المشرف العام)', 'Revoke payment (super admin)': 'إلغاء الدفعة (المشرف العام)',
-  'Delete payment (super admin)': 'حذف الدفعة (المشرف العام)', 'Edit days (super admin)': 'تعديل الأيام (المشرف العام)',
-  'Days charged': 'الأيام المحتسبة', 'Days set by the super admin': 'الأيام حددها المشرف العام', 'Days from the dates': 'الأيام حسب التواريخ',
+  'Edit payment (admin)': 'تعديل الدفعة (المسؤول)', 'Revoke payment (admin)': 'إلغاء الدفعة (المسؤول)',
+  'Delete payment (admin)': 'حذف الدفعة (المسؤول)', 'Edit days (admin)': 'تعديل الأيام (المسؤول)',
+  'Days charged': 'الأيام المحتسبة', 'Days set by an admin': 'الأيام حددها المسؤول', 'Days from the dates': 'الأيام حسب التواريخ',
   'Save changes': 'حفظ التعديلات', 'Was': 'كان', 'Balance after this': 'الرصيد بعد التعديل', 'Reason': 'السبب', 'Returned': 'تاريخ الإرجاع',
-  'revoked': 'أُلغيت', 'Super admin only.': 'للمشرف العام فقط.', 'Handed over at': 'وقت التسليم', 'Return due': 'موعد الإرجاع',
+  'revoked': 'أُلغيت', 'Super admin only.': 'للمشرف العام فقط.', 'Admins only.': 'للمسؤولين فقط.', 'Handed over at': 'وقت التسليم', 'Return due': 'موعد الإرجاع',
   'The rental days are counted from this moment.': 'تُحتسب أيام الإيجار من هذه اللحظة.', 'Return due must be after the handover.': 'يجب أن يكون موعد الإرجاع بعد التسليم.' });
 Object.assign(AR, { 'Return & settle': 'استلام السيارة والتسوية', 'Settle up': 'تسوية الحساب', 'Save payment': 'حفظ الدفعة',
   'Payment received now': 'المبلغ المستلم الآن', 'Paid by': 'طريقة الدفع', 'Leave 0 if the customer pays later.': 'اتركه 0 إذا كان العميل سيدفع لاحقاً',
@@ -128,15 +128,15 @@ Object.assign(AR, { 'Fines amount': 'مبلغ المخالفات', 'This amount 
   'The fines are invoiced on this agreement and paid now, so they are added to its total. Recorded fines paid here are not invoiced again on return.': 'تُفوتر المخالفات على هذا العقد وتُدفع الآن، فتُضاف إلى إجماليه. المخالفات المسجلة المدفوعة هنا لا تُفوتر مرة أخرى عند الإرجاع.' });
 // v3.15: correct the return time
 // v3.23 Edit price of a returned agreement
-Object.assign(AR, { 'Clear balance': 'تصفية الرصيد', 'Clear balance (super admin)': 'تصفية الرصيد (المشرف العام)', 'Rental income': 'إيراد الإيجار', 'Edit price (super admin)': 'تعديل السعر (المشرف العام)', 'Edit price': 'تعديل السعر', 'Save new price': 'حفظ السعر الجديد',
+Object.assign(AR, { 'Clear balance': 'تصفية الرصيد', 'Clear balance (super admin)': 'تصفية الرصيد (المشرف العام)', 'Rental income': 'إيراد الإيجار', 'Edit price (admin)': 'تعديل السعر (المسؤول)', 'Edit price': 'تعديل السعر', 'Save new price': 'حفظ السعر الجديد',
   'End the earlier settlement': 'إلغاء التسوية السابقة', 'New total': 'الإجمالي الجديد', 'Paid after this': 'المدفوع بعد ذلك',
   'Deposit held after this': 'التأمين المحتجز بعد ذلك', 'payment(s) revoked': 'دفعة ملغاة', 'Kept': 'تبقى',
   'No payments to revoke on this agreement.': 'لا توجد دفعات لإلغائها في هذا العقد.', 'allocated to invoices': 'مخصصة لفواتير' });
-Object.assign(AR, { 'Correct return time (super admin)': 'تصحيح وقت الإرجاع (المشرف العام)', 'Correct return time': 'تصحيح وقت الإرجاع',
+Object.assign(AR, { 'Correct return time (admin)': 'تصحيح وقت الإرجاع (المسؤول)', 'Correct return time': 'تصحيح وقت الإرجاع',
   'Use planned end': 'استخدم نهاية العقد', 'Planned end': 'نهاية العقد', 'Return time corrected': 'تم تصحيح وقت الإرجاع',
   'Returned after the planned end': 'أُرجعت بعد نهاية العقد', 'day(s) charged': 'يوم/أيام محسوبة',
   'If the car came back earlier, put the real return time.': 'إذا أُرجعت السيارة قبل ذلك، أدخل وقت الإرجاع الفعلي.',
-  'Days typed by the super admin are replaced by the days counted from the dates.': 'الأيام التي أدخلها المشرف العام تُستبدل بالأيام المحسوبة من التواريخ.' });
+  'Days typed by an admin are replaced by the days counted from the dates.': 'الأيام التي أدخلها المسؤول تُستبدل بالأيام المحسوبة من التواريخ.' });
 
 // v3.16: expenses with supplier and invoice no., searchable pickers, DD-MM-YYYY dates, edit and duplicate journal entries, statement of account
 Object.assign(AR, { 'Main Account': 'الحساب الرئيسي', 'Invoice no.': 'رقم الفاتورة', 'Expense': 'المصروف', 'Expense account': 'حساب المصروف',

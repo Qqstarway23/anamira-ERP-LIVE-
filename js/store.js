@@ -32,7 +32,7 @@ export const S = {
   can(table, action) {
     if (table === 'activity') return action === 'read' && this.isSuperAdmin;
     if (this.viewOnly && action !== 'read') return false;
-    if (superAdminOnly(table, action)) return this.isSuperAdmin;
+    if (superAdminOnly(table, action)) return this.isAdmin; // v3.39: admins too
     return can(this.role, table, action, this.me?.access);
   },
   // Team members: the level (0 none, 1 view, 2 edit) the admin gave them for an area.

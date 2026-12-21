@@ -48,7 +48,7 @@ reset role;
 
 -- 2. nobody but the super admin can re-price, and only a returned agreement
 do $$ declare e text; begin
-  foreach e in array array['admin2@x.test','manager@x.test','acct@x.test','agent@x.test'] loop
+  foreach e in array array['manager@x.test','acct@x.test','agent@x.test'] loop
     perform pg_temp.as_user(e); set local role authenticated;
     begin perform public.super_reprice_rental(pg_temp.id('rental'), null, 100, 0, 0, array[pg_temp.id('cover_pay')], 'cheaper'); raise exception 'FAIL % re-prices', e;
     exception when raise_exception or insufficient_privilege then if sqlerrm like 'FAIL%' then raise; end if; end;

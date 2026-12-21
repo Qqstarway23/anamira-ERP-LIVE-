@@ -172,7 +172,7 @@ const MATRIX = {
   vehicles:      { write: ['admin', 'manager'], remove: ['admin'] },
   customers:     { write: ['admin', 'manager', 'agent', 'staff'], remove: ['admin', 'manager'] },
   rentals:       { write: ['admin', 'manager', 'agent', 'staff'], remove: ['admin'] },
-  // v3.9: changing, cancelling and deleting a payment is for the super admin only (see superAdminOnly below).
+  // v3.9: changing, cancelling and deleting a payment is for the super admin only (see superAdminOnly below); v3.39: admins too.
   payments:      { write: ['admin', 'manager', 'agent', 'accountant', 'staff'], edit: [], remove: [], cancel: [] },
   fines:         { write: ['admin', 'manager', 'accountant'], remove: ['admin', 'accountant'] },
   maintenance:   { write: ['admin', 'manager', 'agent', 'staff'], remove: ['admin', 'manager'] },
@@ -243,6 +243,7 @@ const STAFF_TABLES = {
 // Mirrors private.is_super_admin() in 20261201000002_audit_log.sql.
 export const superAdmin = (p) => !!(p && p.active && p.role === 'admin' && p.is_super_admin);
 // v3.9 (20261205000001_super_admin_edits.sql): actions only the super admin may take, whatever the role matrix says.
+// v3.39 (20261221000006_admin_super_tools.sql): any admin may take them too (private.is_admin_tools()).
 export const superAdminOnly = (table, action) => table === 'payments' && ['edit', 'remove', 'cancel'].includes(action);
 
 export function can(role, table, action, access) {

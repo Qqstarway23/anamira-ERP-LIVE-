@@ -182,7 +182,7 @@ export function paymentsPage(root) {
     rowActions: (p) => html`${actBtn('receipt', p.id, 'printer', 'Print receipt')}${actBtn('files', p.id, 'file-text', 'Documents')}
       ${p.status !== 'cancelled' && ['payment', 'advance'].includes(p.kind) && !p.rental_id && S.can('allocations', 'write') ? actBtn('alloc', p.id, 'link-2', 'Allocate to invoices') : ''}
       ${p.status !== 'cancelled' && S.can('payments', 'cancel') ? actBtn('cancel', p.id, 'ban', 'Cancel', 'danger') : ''}
-      ${S.isSuperAdmin ? actBtn('paydel', p.id, 'trash-2', 'Delete payment (super admin)', 'danger') : ''}`,
+      ${S.isAdmin ? actBtn('paydel', p.id, 'trash-2', 'Delete payment (admin)', 'danger') : ''}`,
   });
   const find = (id) => S.data.payments.find((p) => p.id === id);
   v.wire(root, {
@@ -210,7 +210,7 @@ export function expenseCarForm() {
   return {
     formFields: (fields, row) => {
       if (!row) created = null;
-      const admin = S.me?.role === 'admin' || S.isSuperAdmin;
+      const admin = S.isAdmin;
       // the hand-typed car needs the expenses.car_text column (v3.16 SQL, second version); without it the field is left out
       const hasText = (S.data.expenses || []).some((e) => 'car_text' in e);
       if (!hasOp()) return fields.filter((x) => x.key !== 'operational_car_id' && (x.key !== 'car_text' || (admin && hasText)));
@@ -265,7 +265,7 @@ export function expenseCarForm() {
 const XC = 'xcar_'; const MAX_CARS = 10;
 export function expenseMultiCar() {
   let shown = 0; let extra = [];
-  const can = () => S.me?.role === 'admin' || S.isSuperAdmin;
+  const can = () => S.isAdmin;
   const fleet = (v) => (v.car_mode || 'fleet') === 'fleet';
   return {
     formFields: (fields) => {
@@ -431,7 +431,7 @@ export function invoicesPage(root) {
     },
     pendfines: () => openPendingFines(),
     // the super admin's Delete opens the safe delete (reason, what it does, payments kept); others keep the plain delete
-    ...(S.isSuperAdmin ? { del: (id) => deleteInvoice(find(id)) } : {}),
+    ...(S.isAdmin ? { del: (id) => deleteInvoice(find(id)) } : {}),
   });
   const draw = () => v.render(root); draw(); return draw;
 }

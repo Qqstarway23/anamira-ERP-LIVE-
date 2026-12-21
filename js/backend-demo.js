@@ -331,8 +331,10 @@ export function createDemoBackend() {
   const need = (table, action) => { if (!canMe(table, action)) deny(); };
   const find = (table, id) => db[table].find((r) => r.id === id);
   // Team members' per-area levels come from their profile, like profiles.access in the database.
+  // v3.39: the super admin tools of Operations and Money are open to every admin (mirror private.is_admin_tools()).
+  const adminTools = () => !db.viewOnly && (role === 'admin' || superAdmin(find('profiles', meId())));
   function canMe(table, action) {
-    if (superAdminOnly(table, action)) return superAdmin(find('profiles', meId()));
+    if (superAdminOnly(table, action)) return adminTools();
     return can(role, table, action, db.profiles.find((p) => p.id === meId())?.access);
   }
   // Demos saved before v3.1 get the team member and the invite list.
@@ -511,11 +513,12 @@ export function createDemoBackend() {
 
   // ── v3.9: the super admin corrects payments and the days of an agreement (mirror 20261205000001_super_admin_edits.sql) ──
   const isSuper = () => superAdmin(find('profiles', meId()));
+  const isAdminTools = () => adminTools();
   const dxb = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).replace(',', '');
   const reasonOf = (r) => String(r || '').trim().slice(0, 300);
   const histEvent = (rentalId, details) => { if (rentalId) db.rental_events.unshift({ id: db.seq.event++, rental_id: rentalId, at: new Date().toISOString(), action: 'edited', details: details.slice(0, 2000), actor: meId(), actor_name: meName() }); };
   function superEditPayment({ p_id, p_kind, p_method, p_amount, p_paid_at, p_reference, p_note, p_reason }) {
-    if (!isSuper()) throw new Error('Only the super admin can change a payment');
+    if (!isAdminTools()) throw new Error('Only an admin can change a payment');
     const p = find('payments', p_id); if (!p) throw new Error('Payment not found');
     if (p.status === 'cancelled') throw new Error(`Payment ${p.ref} is cancelled and cannot be changed`);
     const why = reasonOf(p_reason); if (why.length < 3) throw new Error('Say why the payment is being changed');
@@ -542,7 +545,7 @@ export function createDemoBackend() {
     return { ref: p.ref, amount: p.amount_base, old_amount: before.amount_base, kind: p.kind, changes: chg };
   }
   function revokePayment(id, reason) {
-    if (!isSuper()) throw new Error('Only the super admin can revoke a payment');
+    if (!isAdminTools()) throw new Error('Only an admin can revoke a payment');
     const p = find('payments', id); if (!p) throw new Error('Payment not found');
     if (p.status === 'cancelled') throw new Error(`Payment ${p.ref} is already cancelled`);
     const why = reasonOf(reason); if (!why) throw new Error('Give the reason for revoking');
@@ -553,7 +556,7 @@ export function createDemoBackend() {
     return { ref: p.ref, amount: p.amount_base, kind: p.kind };
   }
   function superEditRental({ p_id, p_start, p_end, p_returned, p_days, p_daily_rate, p_reason }) {
-    if (!isSuper()) throw new Error('Only the super admin can change the days of an agreement');
+    if (!isAdminTools()) throw new Error('Only an admin can change the days of an agreement');
     const r = find('rentals', p_id); if (!r) throw new Error('Rental not found');
     if (r.status === 'cancelled') throw new Error(`Rental ${r.ref} is cancelled and cannot be changed`);
     const why = reasonOf(p_reason); if (why.length < 3) throw new Error('Say why the agreement is being changed');
@@ -578,7 +581,7 @@ export function createDemoBackend() {
 
   // v3.23 super_reprice_rental: revoke the settlement payments picked, then the new price, all in one tx.
   function superRepriceRental({ p_id, p_days, p_daily_rate, p_extras, p_discount, p_revoke, p_reason }) {
-    if (!isSuper()) throw new Error('Only the super admin can re-price an agreement');
+    if (!isAdminTools()) throw new Error('Only an admin can re-price an agreement');
     const r = find('rentals', p_id); if (!r) throw new Error('Rental not found');
     if (r.status !== 'returned') throw new Error(`Rental ${r.ref} is not returned: use Edit or Edit days instead`);
     const why = reasonOf(p_reason); if (why.length < 3) throw new Error('Say why the agreement is being re-priced');
@@ -683,7 +686,7 @@ export function createDemoBackend() {
     if (table === 'maintenance') maintenanceRules(next, prev);
     if (table === 'movements') movementRules(next, prev);
     // v3.7: only delete_customer sets the deleted columns; a deleted customer gets no new documents
-    if (table === 'customers' && !purging && ['deleted_at', 'deleted_by', 'delete_reason'].some((k) => (next[k] || null) !== (prev?.[k] || null))) throw new Error('Only the super admin can delete a customer account');
+    if (table === 'customers' && !purging && ['deleted_at', 'deleted_by', 'delete_reason'].some((k) => (next[k] || null) !== (prev?.[k] || null))) throw new Error('Only an admin can delete a customer account');
     if (['rentals', 'payments', 'invoices'].includes(table) && next.customer_id && next.customer_id !== prev?.customer_id && find('customers', next.customer_id)?.deleted_at) throw new Error('This customer account was deleted by the super admin');
     if (table === 'customers') { if (!prev && !next.code) next.code = nextRef('C-', 'customer'); uniq('customers', 'code', next.code, next.id, 'This code is already used.'); }
     if (table === 'suppliers') { if (!prev && !next.code) next.code = nextRef('S-', 'supplier'); uniq('suppliers', 'code', next.code, next.id, 'This code is already used.'); }
@@ -833,7 +836,7 @@ export function createDemoBackend() {
     return n;
   }
   // Mirrors of public.delete_customer_preview / public.delete_customer (v3.7), super admin only.
-  const needSuper = () => { if (!superAdmin(find('profiles', meId()))) throw new Error('Only the super admin can delete a customer account'); };
+  const needSuper = () => { if (!adminTools()) throw new Error('Only an admin can delete a customer account'); };
   function customerScope(id) {
     const c = find('customers', id); if (!c) throw new Error('Customer not found');
     const r = db.rentals.filter((x) => x.customer_id === id); const i = db.invoices.filter((x) => x.customer_id === id); const p = db.payments.filter((x) => x.customer_id === id);
@@ -924,9 +927,9 @@ export function createDemoBackend() {
   // newest first (payments stay; the difference is the customer's credit). tx() re-posts the entries.
   // v3.35: any signed-in user for Salik / Darb rows of an agreement (private.fines_delete_check); the super admin for the rest
   const finesSuper = (ids = []) => {
-    if (superAdmin(find('profiles', meId()))) return;
+    if (adminTools()) return;
     if (!role) throw new Error('Sign in first');
-    if (db.fines.some((f) => (ids || []).includes(f.id) && (!PRICED_TOLLS.includes(f.kind) || !f.rental_id))) throw new Error('Only Salik and Darb rows of an agreement can be changed here. Ask the super admin for the others.');
+    if (db.fines.some((f) => (ids || []).includes(f.id) && (!PRICED_TOLLS.includes(f.kind) || !f.rental_id))) throw new Error('Only Salik and Darb rows of an agreement can be changed here. Ask an admin for the others.');
   };
   const tollKind = (k) => { if (!PRICED_TOLLS.includes(k)) throw new Error('Kind must be Salik or Darb'); };
   const tollTotal = (x) => { if (!(+x > 0 && +x <= 100000)) throw new Error('Enter the total (more than 0)'); return round2(x); };
@@ -1041,7 +1044,7 @@ export function createDemoBackend() {
   // Mirrors of public.delete_invoice_preview / public.delete_invoice (v3.26), super admin only: the invoice goes with its
   // allocations (payments stay; on an agreement the money becomes credit), its fines rows are kept for a new invoice or
   // deleted too, and tx() re-posts the entries.
-  const invSuper = () => { if (!superAdmin(find('profiles', meId()))) throw new Error('Only the super admin can delete an invoice'); };
+  const invSuper = () => { if (!adminTools()) throw new Error('Only an admin can delete an invoice'); };
   function invoiceDeletePlan(id) {
     const i = find('invoices', id); if (!i) throw new Error('This invoice is not there any more. Reload and try again.');
     const r = i.rental_id ? find('rentals', i.rental_id) : null;
@@ -1383,7 +1386,7 @@ export function createDemoBackend() {
         else if (name === 'delete_invoice_preview') { invSuper(); return structuredClone(invoiceDeletePlan(args.p_id)); }
         else if (name === 'delete_invoice') { out = deleteInvoice(args); save(); listener('fines'); listener('invoices'); return structuredClone(out); }
         else if (name === 'delete_payment') {
-          if (!superAdmin(find('profiles', meId()))) throw new Error('Only the super admin can delete a payment');
+          if (!adminTools()) throw new Error('Only an admin can delete a payment');
           const p = find('payments', args.p_id); if (!p) throw new Error('Payment not found');
           const why = String(args.p_reason || '').trim().slice(0, 300); if (why.length < 3) throw new Error('Say why this payment is being deleted');
           p.note = `${p.note || ''} [Deleted by super admin: ${why}]`.trim();
