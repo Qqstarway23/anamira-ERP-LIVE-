@@ -57,9 +57,9 @@ do $$ begin
   if pg_temp.bal('ar', pg_temp.id('cust')) <> 1080 + 980 + 1000 + 1000 + 200 - 1110 - 1010 - 950 - 1000 then raise exception 'FAIL setup ledger'; end if;
 end $$;
 
--- 2. nobody but the super admin can clear a balance
+-- 2. nobody but an admin or the super admin can clear a balance (v3.33: admins may)
 do $$ declare e text; begin
-  foreach e in array array['admin2@x.test','manager@x.test','acct@x.test','agent@x.test'] loop
+  foreach e in array array['manager@x.test','acct@x.test','agent@x.test'] loop
     perform pg_temp.as_user(e); set local role authenticated;
     begin perform public.super_clear_balance(pg_temp.id('A'), 'special price'); raise exception 'FAIL % clears', e;
     exception when raise_exception or insufficient_privilege then if sqlerrm like 'FAIL%' then raise; end if; end;
@@ -72,7 +72,8 @@ do $$ declare e text; begin
 end $$;
 
 -- 3. A: customer paid 30 more → price up to 1,110 (as extras), balance 0, income 1,110, customer ledger clear
-select pg_temp.as_user('admin@x.test'); set role authenticated;
+--    (v3.33: done by a plain admin, not the super admin)
+select pg_temp.as_user('admin2@x.test'); set role authenticated;
 do $$ declare rid uuid := pg_temp.id('A'); res jsonb; np int; begin
   select count(*) into np from public.payments where rental_id = rid and status = 'posted';
   -- reason required
@@ -83,7 +84,7 @@ do $$ declare rid uuid := pg_temp.id('A'); res jsonb; np int; begin
   if (select (days, daily_rate, extras, discount, total) from public.rentals where id = rid) is distinct from (4, 270.00::numeric(12,2), 30.00::numeric(12,2), 0.00::numeric(12,2), 1110.00::numeric(12,2)) then
     raise exception 'FAIL A row %', (select (days, daily_rate, extras, discount, total) from public.rentals where id = rid); end if;
   if (select count(*) from public.payments where rental_id = rid and status = 'posted') <> np then raise exception 'FAIL payments touched'; end if;
-  if not exists (select 1 from public.rental_events where rental_id = rid and details like 'Balance -30.00 cleared by super admin%1080.00 → 1110.00%Reason: Special price agreed by Hussein') then raise exception 'FAIL history'; end if;
+  if not exists (select 1 from public.rental_events where rental_id = rid and details like 'Balance -30.00 cleared by admin:%1080.00 → 1110.00%Reason: Special price agreed by Hussein') then raise exception 'FAIL history'; end if;
   -- nothing left to clear
   begin perform public.super_clear_balance(rid, 'again'); raise exception 'FAIL cleared twice';
   exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if; end;

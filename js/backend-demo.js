@@ -611,7 +611,7 @@ export function createDemoBackend() {
 
   // v3.29 super_clear_balance: the price becomes exactly what the customer paid (balance 0); payments untouched.
   function superClearBalance({ p_id, p_reason }) {
-    if (!isSuper()) throw new Error('Only the super admin can clear the balance of an agreement');
+    if (!isSuper() && find('profiles', meId())?.role !== 'admin') throw new Error('Only an admin or the super admin can clear the balance of an agreement');
     const r = find('rentals', p_id); if (!r) throw new Error('Rental not found');
     if (r.status !== 'returned') throw new Error(`Rental ${r.ref} is not returned: clear the balance after the car is back`);
     const why = reasonOf(p_reason); if (why.length < 3) throw new Error('Say why the balance is being cleared');
@@ -631,7 +631,7 @@ export function createDemoBackend() {
     Object.assign(r, next);
     afterRental(r, before);
     const f = (n) => num(n).toFixed(2);
-    histEvent(r.id, `Balance ${f(gap)} cleared by super admin: price set to what the customer paid. Total ${f(before.total)} → ${f(r.total)} (extras ${f(before.extras)} → ${f(r.extras)}, discount ${f(before.discount)} → ${f(r.discount)}). Reason: ${why}`);
+    histEvent(r.id, `Balance ${f(gap)} cleared by ${isSuper() ? 'super admin' : 'admin'}: price set to what the customer paid. Total ${f(before.total)} → ${f(r.total)} (extras ${f(before.extras)} → ${f(r.extras)}, discount ${f(before.discount)} → ${f(r.discount)}). Reason: ${why}`);
     log('rentals', r, 'update', '', diff(before, r), before); save();
     return { ref: r.ref, cleared: gap, old_total: before.total, total: r.total, balance: balanceOf(r, db.payments, db.invoices).balance };
   }

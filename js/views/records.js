@@ -58,7 +58,7 @@ export function recordsView(name, opts = {}) {
   }
 
   // v3.30 super admin tools: Open and Duplicate
-  const sup = () => !!superTools && S.isSuperAdmin;
+  const sup = () => !!superTools && S.isAdmin;
   const canEditIt = (r) => S.can(name, R.permEdit || 'write') && (!R.canEditRow || R.canEditRow(r));
   const canDup = () => (sup() || !!dupOpt) && S.can(name, 'write') && !R.noCreate;
   const canDel = () => S.can(name, 'remove') && !R.noDelete;
