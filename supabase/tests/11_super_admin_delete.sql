@@ -48,14 +48,14 @@ do $$ declare cid uuid := (select id from t_ids where k='cust'); begin
   if pg_temp.tb() <> 0 then raise exception 'FAIL books unbalanced before'; end if;
 end $$;
 
--- 2. nobody but the super admin: not a second admin, a manager, an accountant, an agent or a team member
+-- 2. nobody but an admin or the super admin (v3.37): not a manager, an accountant, an agent or a team member
 do $$ declare e text; cid uuid := (select id from t_ids where k='cust'); c text := (select code from public.customers where id = cid); begin
-  foreach e in array array['admin2@x.test','manager@x.test','acct@x.test','agent@x.test','staff@x.test'] loop
+  foreach e in array array['manager@x.test','acct@x.test','agent@x.test','staff@x.test'] loop
     perform pg_temp.as_user(e); set local role authenticated;
     begin perform public.delete_customer_preview(cid); raise exception 'FAIL % previews', e;
-    exception when raise_exception then if sqlerrm not like '%Only the super admin%' then raise; end if; end;
+    exception when raise_exception then if sqlerrm not like '%Only an admin%' then raise; end if; end;
     begin perform public.delete_customer(cid, c, 'duplicate'); raise exception 'FAIL % deletes', e;
-    exception when raise_exception then if sqlerrm not like '%Only the super admin%' then raise; end if; end;
+    exception when raise_exception then if sqlerrm not like '%Only an admin%' then raise; end if; end;
     -- nor by writing the columns directly
     begin update public.customers set deleted_at = now() where id = cid;
       if exists (select 1 from public.customers where id = cid and deleted_at is not null) then raise exception 'FAIL % sets deleted_at', e; end if;
@@ -139,7 +139,7 @@ do $$ declare cid uuid := (select id from t_ids where k='cust'); begin
     values (cid, (select id from t_ids where k='car'), now() + interval '5 days', now() + interval '6 days', 100); raise exception 'FAIL rental on deleted';
   exception when raise_exception then if sqlerrm not like '%was deleted by the super admin%' then raise; end if; end;
   begin insert into public.customers (full_name, deleted_at) values ('Sneaky', now()); raise exception 'FAIL insert deleted';
-  exception when raise_exception then if sqlerrm not like '%Only the super admin%' then raise; end if; end;
+  exception when raise_exception then if sqlerrm not like '%Only an admin%' then raise; end if; end;
 end $$;
 reset role;
 
@@ -202,10 +202,10 @@ do $$ declare cid uuid; v uuid; rid uuid; begin
   insert into public.payments (rental_id, customer_id, kind, method, amount) values (rid, cid, 'payment', 'cash', 2000), (rid, cid, 'payment', 'cash', 2000), (rid, cid, 'payment', 'cash', 2000);
 end $$;
 do $$ declare e text; pid uuid := (select id from public.payments where rental_id = (select id from t_ids where k='r3') order by ref limit 1); begin
-  foreach e in array array['admin2@x.test','manager@x.test','acct@x.test','agent@x.test','staff@x.test'] loop
+  foreach e in array array['manager@x.test','acct@x.test','agent@x.test','staff@x.test'] loop
     perform pg_temp.as_user(e); set local role authenticated;
     begin perform public.delete_payment(pid, 'duplicate'); raise exception 'FAIL % deletes a payment', e;
-    exception when raise_exception then if sqlerrm not like '%Only the super admin%' then raise; end if; end;
+    exception when raise_exception then if sqlerrm not like '%Only an admin%' then raise; end if; end;
     reset role;
   end loop;
 end $$;

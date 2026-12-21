@@ -71,7 +71,7 @@ reset role;
 -- 1. v3.35: every user may preview and delete Salik / Darb rows of an agreement; anything else (here DF-X1, a row
 --    with no agreement) stays super admin only
 do $$ declare e text; begin
-  foreach e in array array['admin2@x.test','manager@x.test','acct@x.test','agent@x.test','staff@x.test'] loop
+  foreach e in array array['manager@x.test','acct@x.test','agent@x.test','staff@x.test'] loop
     perform pg_temp.as_user(e); set local role authenticated;
     if (public.delete_fines_preview(array[pg_temp.fid('DF-S2')])->>'count')::int <> 1 then raise exception 'FAIL % cannot preview a Salik row', e; end if;
     begin perform public.delete_fines_preview(array[pg_temp.fid('DF-X1')]); raise exception 'FAIL % previews', e;

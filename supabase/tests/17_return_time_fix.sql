@@ -68,10 +68,10 @@ end $$;
 -- 3. only the super admin can move the return time from the app
 do $$ declare e text; r public.rentals; begin
   select * into r from public.rentals where id = (select id from t17 where k='rental');
-  foreach e in array array['admin2@x.test','manager@x.test','acct@x.test','agent@x.test'] loop
+  foreach e in array array['manager@x.test','acct@x.test','agent@x.test'] loop
     perform pg_temp.as_user(e); set local role authenticated;
     begin perform public.super_edit_rental(r.id, r.start_at, r.end_at, r.end_at + interval '1 day', null, 250, 'typo'); raise exception 'FAIL % moves the return', e;
-    exception when raise_exception then if sqlerrm not like '%Only the super admin%' then raise; end if; end;
+    exception when raise_exception then if sqlerrm not like '%Only an admin%' then raise; end if; end;
     reset role;
   end loop;
 end $$;

@@ -50,18 +50,18 @@ end $$;
 reset role;
 do $$ begin if pg_temp.tb() <> 0 then raise exception 'FAIL books unbalanced before'; end if; end $$;
 
--- 2. nobody but the super admin: not a second admin, a manager, an accountant, an agent or a team member
+-- 2. nobody but an admin or the super admin (v3.37): not a manager, an accountant, an agent or a team member
 do $$ declare e text; pid uuid := (select id from t_ids where k='pay'); rid uuid := (select id from t_ids where k='rental'); begin
-  foreach e in array array['admin2@x.test','manager@x.test','acct@x.test','agent@x.test','staff@x.test'] loop
+  foreach e in array array['manager@x.test','acct@x.test','agent@x.test','staff@x.test'] loop
     perform pg_temp.as_user(e); set local role authenticated;
     begin perform public.super_edit_payment(pid, 'payment', 'cash', 1, now(), '', '', 'typo'); raise exception 'FAIL % edits payment', e;
-    exception when raise_exception then if sqlerrm not like '%Only the super admin%' then raise; end if; end;
+    exception when raise_exception then if sqlerrm not like '%Only an admin%' then raise; end if; end;
     begin perform public.revoke_payment(pid, 'typo'); raise exception 'FAIL % revokes payment', e;
-    exception when raise_exception then if sqlerrm not like '%Only the super admin%' then raise; end if; end;
+    exception when raise_exception then if sqlerrm not like '%Only an admin%' then raise; end if; end;
     begin perform public.cancel_payment(pid, 'typo'); raise exception 'FAIL % cancels payment', e;
-    exception when raise_exception then if sqlerrm not like '%Only the super admin%' then raise; end if; end;
+    exception when raise_exception then if sqlerrm not like '%Only an admin%' then raise; end if; end;
     begin perform public.super_edit_rental(rid, now() - interval '5 days', now(), now(), 1, 1, 'typo'); raise exception 'FAIL % edits days', e;
-    exception when raise_exception then if sqlerrm not like '%Only the super admin%' then raise; end if; end;
+    exception when raise_exception then if sqlerrm not like '%Only an admin%' then raise; end if; end;
     -- nor by writing the tables directly (RLS hides the row from the update / delete, or the column is not granted)
     begin update public.payments set amount = 1 where id = pid;
     exception when insufficient_privilege then null; end;

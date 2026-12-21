@@ -29,6 +29,13 @@ Press **Try the demo** on the login page to look around with sample data. The de
 
 English and Arabic (RTL), light and dark themes, and it works on phones.
 
+## Admins get every super admin tool in Operations, Money, Accounting and Reports (v3.37)
+
+* Every admin (not only the super admin) can now: **Edit days**, **Correct return time** and **Edit price** on agreements; **Delete Salik or fines** of an agreement; **Edit / Revoke / Delete payment** (rental window and Money → Payments); **Delete invoice**; **Delete customer account** (Money → Accounts → Customers). Accounting and Reports had nothing left that was super admin only (v3.33).
+* Still super admin only: the activity log, who the super admin is (SQL Editor), and removing VAT from every agreement at once.
+* Buttons now say "(admin)" instead of "(super admin)". Same rules, same reasons asked, same history lines as before.
+* SQL: `migrations/20261221000004_admin_super_tools.sql` (adds `private.is_admin_tools()`, re-creates the functions with it, and the payments edit/delete policies; changes no row). Tests: `tests/30_admin_super_tools.sql`; tests 11, 12, 17, 23, 25, 26, 28 now expect a second admin to be allowed.
+
 ## Salik and Darb made simple, for every user (v3.35)
 
 * Rentals → open an agreement → **Fines & Salik**. **Add Salik or Darb** asks only three things: **Kind** (Salik or Darb), **Location** and **Total** (what the customer pays). No number of crossings, date, toll or reference any more.

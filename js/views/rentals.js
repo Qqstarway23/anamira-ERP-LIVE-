@@ -544,9 +544,9 @@ function detail(r) {
         ${(() => { const tp = tollPricesOf(r, v, c); return html`<p class="muted">${icon('route')} ${t('salik')}: ${tollWords('salik', tp.salik)} · ${t('darb')}: ${tollWords('darb', tp.darb)}</p>`; })()}</section>
       <section><h3>${icon('calendar')} ${t('Days')}</h3><p>${fmtDateTime(r.start_at)} → ${fmtDateTime(r.end_at)}</p>
         ${r.returned_at ? html`<p class="muted">${t('returned')}: ${fmtDateTime(r.returned_at)}</p>` : ''}<p><b>${r.days}</b> × ${money(r.daily_rate)}</p>
-        ${r.days_charged ? html`<p class="muted small">${icon('lock')} ${t('Days set by the super admin')}</p>` : ''}
-        ${S.isSuperAdmin && r.status !== 'cancelled' ? html`<button class="btn sm ghost" data-daysedit>${icon('pencil')} ${t('Edit days (super admin)')}</button>` : ''}
-        ${S.isSuperAdmin && r.status === 'returned' ? html`<button class="btn sm ghost" data-returnfix>${icon('clock')} ${t('Correct return time (super admin)')}</button>` : ''}</section>
+        ${r.days_charged ? html`<p class="muted small">${icon('lock')} ${t('Days set by an admin')}</p>` : ''}
+        ${S.isAdmin && r.status !== 'cancelled' ? html`<button class="btn sm ghost" data-daysedit>${icon('pencil')} ${t('Edit days (admin)')}</button>` : ''}
+        ${S.isAdmin && r.status === 'returned' ? html`<button class="btn sm ghost" data-returnfix>${icon('clock')} ${t('Correct return time (admin)')}</button>` : ''}</section>
       <section class="money-box">${num(r.vat_rate) || num(r.vat) ? html`<div><span>${t('Before VAT')}</span><b>${money(r.subtotal)}</b></div><div><span>${t('VAT')} ${num(r.vat_rate)}% · ${t(r.price_includes_vat ? 'incl. VAT' : '+ VAT')}</span><b>${money(r.vat)}</b></div>` : html`<div><span>${t('VAT')}</span><b>${t('No VAT')}</b></div>`}
         ${num(r.extra_km_charge) ? html`<div><span>${t('Extra km')}</span><b>${money(r.extra_km_charge)}</b></div>` : ''}
         <div><span>${t('Total')}</span><b>${money(r.total)}</b></div>${(() => { const fx = finesOf(r, b); return html`${fx.fines ? html`<div><span>${t('Fines')} · ${FINES_DESC}</span><b>${money(fx.fines)}</b></div>` : ''}
@@ -565,25 +565,25 @@ function detail(r) {
     ${table(pays, [
       { label: 'Reference', cell: (p) => html`<span class="mono">${p.ref}</span>` }, { label: 'Date', cell: (p) => fmtDateTime(p.paid_at) },
       { label: 'Kind', cell: (p) => badge(p.kind) }, { label: 'Method', cell: (p) => t(p.method) }, { label: 'Amount', cell: (p) => html`<span class="${p.status === 'cancelled' ? 'strike' : ''}">${money(p.amount_base ?? p.amount)}</span>${p.status === 'cancelled' ? badge('cancelled') : ''}`, cls: 'num' }],
-      S.isSuperAdmin ? { actions: (p) => html`${p.status !== 'cancelled' ? html`<button class="icon-btn" data-payedit="${p.id}" title="${t('Edit payment (super admin)')}" aria-label="${t('Edit payment (super admin)')}">${icon('pencil')}</button>
-        <button class="icon-btn danger" data-payrevoke="${p.id}" title="${t('Revoke payment (super admin)')}" aria-label="${t('Revoke payment (super admin)')}">${icon('ban')}</button>` : ''}
-        <button class="icon-btn danger" data-paydel="${p.id}" title="${t('Delete payment (super admin)')}" aria-label="${t('Delete payment (super admin)')}">${icon('trash-2')}</button>` } : {})}
+      S.isAdmin ? { actions: (p) => html`${p.status !== 'cancelled' ? html`<button class="icon-btn" data-payedit="${p.id}" title="${t('Edit payment (admin)')}" aria-label="${t('Edit payment (admin)')}">${icon('pencil')}</button>
+        <button class="icon-btn danger" data-payrevoke="${p.id}" title="${t('Revoke payment (admin)')}" aria-label="${t('Revoke payment (admin)')}">${icon('ban')}</button>` : ''}
+        <button class="icon-btn danger" data-paydel="${p.id}" title="${t('Delete payment (admin)')}" aria-label="${t('Delete payment (admin)')}">${icon('trash-2')}</button>` } : {})}
     ${pays.some((p) => p.status === 'cancelled' && p.cancel_reason) ? html`<p class="muted small">${pays.filter((p) => p.status === 'cancelled' && p.cancel_reason).map((p) => html`<span class="block">${icon('ban')} ${p.ref} ${t('Cancelled')}: ${p.cancel_reason}</span>`)}</p>` : ''}
     ${fines.length || canAddTolls(r) ? html`<h3 class="sub">${icon('siren')} ${t('Fines & Salik')}
       ${canAddTolls(r) ? html`<button class="btn sm ghost" data-addtolls>${icon('plus')} ${t('Add Salik or Darb')}</button>` : ''}
-      ${S.isSuperAdmin && fines.length > 1 ? html`<button class="btn sm ghost" data-finesdel>${icon('trash-2')} ${t('Delete Salik or fines (super admin)')}</button>` : ''}</h3>` : ''}
+      ${S.isAdmin && fines.length > 1 ? html`<button class="btn sm ghost" data-finesdel>${icon('trash-2')} ${t('Delete Salik or fines (admin)')}</button>` : ''}</h3>` : ''}
     ${fines.length ? html`${table(fines, [
       { label: 'Kind', cell: (f) => t(f.kind) },
       { label: 'Location', cell: (f) => f.location || '—' },
       { label: 'Total', cell: (f) => html`${money(fineTotal(f))}${f.invoice_id ? html`<small class="muted block mono">${nameOf(S.data.invoices, f.invoice_id, (i) => i.ref)}</small>` : ''}`, cls: 'num' }],
       { actions: (f) => html`${canEditToll(f) ? html`<button class="icon-btn" data-tolledit="${f.id}" title="${t('Edit')}" aria-label="${t('Edit')}">${icon('pencil')}</button>` : ''}
-        ${canEditToll(f) || S.isSuperAdmin ? html`<button class="icon-btn danger" data-finedel="${f.id}" title="${t('Delete')}" aria-label="${t('Delete')}">${icon('trash-2')}</button>` : ''}` })}
+        ${canEditToll(f) || S.isAdmin ? html`<button class="icon-btn danger" data-finedel="${f.id}" title="${t('Delete')}" aria-label="${t('Delete')}">${icon('trash-2')}</button>` : ''}` })}
       <p class="muted small">${t('Total')}: <b>${money(fines.reduce((a, f) => a + fineTotal(f), 0))}</b></p>` : ''}
     ${invs.length ? html`<h3 class="sub">${icon('file-text')} ${t('Invoices')}</h3>${table(invs, [
       { label: 'Reference', cell: (i) => html`<span class="mono">${i.ref}</span>` }, { label: 'Date', cell: (i) => fmtDate(i.issued_on) },
       { label: 'Description', cell: (i) => html`${t(i.kind)} <small class="muted">${i.description}</small>` },
       { label: 'Total', cell: (i) => money(num(i.amount) + num(i.vat)), cls: 'num' }, { label: 'Status', cell: (i) => badge(i.status) }],
-      S.isSuperAdmin ? { actions: (i) => html`<button class="icon-btn danger" data-invdel="${i.id}" title="${t('Delete invoice (super admin)')}" aria-label="${t('Delete invoice (super admin)')}">${icon('trash-2')}</button>` } : {})}` : ''}
+      S.isAdmin ? { actions: (i) => html`<button class="icon-btn danger" data-invdel="${i.id}" title="${t('Delete invoice (admin)')}" aria-label="${t('Delete invoice (admin)')}">${icon('trash-2')}</button>` } : {})}` : ''}
     ${cards.length ? html`<h3 class="sub">${icon('clipboard-check')} ${t('Check cards')}</h3>${table(cards, [
       { label: 'Reference', cell: (i) => html`<a class="mono" href="#/checkcard">${i.ref}</a>` }, { label: 'When', cell: (i) => fmtDateTime(i.at) },
       { label: 'Check', cell: (i) => badge(i.kind, t(i.kind === 'checkout' ? 'Check-out' : 'Check-in')) },
@@ -643,7 +643,7 @@ function addTolls(r, f = null) {
 // comes down by exactly what they added (voided when none are left), a payment already taken stays as it is and the
 // difference becomes the customer's credit on the agreement, and the journal entries are reversed and posted again.
 function deleteFines(r, picked) {
-  const rows = S.data.fines.filter((f) => f.rental_id === r.id && (S.isSuperAdmin || canEditToll(f))).sort((a, b) => new Date(a.occurred_at) - new Date(b.occurred_at));
+  const rows = S.data.fines.filter((f) => f.rental_id === r.id && (S.isAdmin || canEditToll(f))).sort((a, b) => new Date(a.occurred_at) - new Date(b.occurred_at));
   if (!rows.length) return;
   const rate = S.settings?.vat_rate; const inv = (id) => nameOf(S.data.invoices, id, (i) => i.ref);
   const sel = new Set(picked);
@@ -740,7 +740,7 @@ function editPayment(r, id) {
     title: html`${icon('pencil')} ${t('Edit payment')} · ${p.ref}`, wide: false, submitText: t('Save changes'),
     fields, row: { kind: p.kind, method: p.method, amount: p.amount, paid_at: p.paid_at, reference: p.reference || '', note: p.note || '', reason: '' },
     extra: html`<div class="quote" data-quote></div>
-      <p class="muted small">${icon('info')} ${t('Super admin only. The payment keeps its number; its journal entry is reversed and posted again with the new figures, so the books stay balanced.')}</p>`,
+      <p class="muted small">${icon('info')} ${t('Admins only. The payment keeps its number; its journal entry is reversed and posted again with the new figures, so the books stay balanced.')}</p>`,
     onSubmit: async (v) => {
       const out = await S.backend.rpc('super_edit_payment', { p_id: id, p_kind: v.kind, p_method: v.method, p_amount: v.amount, p_paid_at: v.paid_at,
         p_reference: v.reference || '', p_note: v.note || '', p_reason: v.reason });
@@ -787,7 +787,7 @@ function editDays(r) {
     title: html`${icon('calendar')} ${t('Edit days')} · ${r.ref}`, wide: false, submitText: t('Save changes'),
     fields, row: { start_at: r.start_at, end_at: r.end_at, returned_at: r.returned_at, days_charged: r.days_charged ?? '', daily_rate: r.daily_rate, reason: '' },
     extra: html`<div class="quote" data-quote></div>
-      <p class="muted small">${icon('info')} ${t('Super admin only.')} ${returned ? t('The agreement is closed: its income entry is reversed and posted again with the new total.') : t('The new total is used when the car comes back.')}</p>`,
+      <p class="muted small">${icon('info')} ${t('Admins only.')} ${returned ? t('The agreement is closed: its income entry is reversed and posted again with the new total.') : t('The new total is used when the car comes back.')}</p>`,
     onSubmit: async (v) => {
       const out = await S.backend.rpc('super_edit_rental', { p_id: r.id, p_start: v.start_at, p_end: v.end_at, p_returned: returned ? v.returned_at : null,
         p_days: v.days_charged ?? null, p_daily_rate: v.daily_rate, p_reason: v.reason });
@@ -818,8 +818,8 @@ function correctReturn(r) {
     extra: html`<p class="muted small">${t('Planned end')}: <b>${fmtDateTime(r.end_at)}</b>
         <button type="button" class="btn sm ghost" data-useend>${icon('calendar')} ${t('Use planned end')}</button></p>
       <div class="quote" data-quote></div>
-      ${r.days_charged ? html`<p class="muted small">${icon('lock')} ${t('Days typed by the super admin are replaced by the days counted from the dates.')}</p>` : ''}
-      <p class="muted small">${icon('info')} ${t('Super admin only.')} ${t('The agreement is closed: its income entry is reversed and posted again with the new total.')}</p>`,
+      ${r.days_charged ? html`<p class="muted small">${icon('lock')} ${t('Days typed by an admin are replaced by the days counted from the dates.')}</p>` : ''}
+      <p class="muted small">${icon('info')} ${t('Admins only.')} ${t('The agreement is closed: its income entry is reversed and posted again with the new total.')}</p>`,
     onSubmit: async (v) => {
       const out = await S.backend.rpc('super_edit_rental', { p_id: r.id, p_start: r.start_at, p_end: r.end_at, p_returned: v.returned_at,
         p_days: null, p_daily_rate: r.daily_rate, p_reason: `${t('Return time corrected')}: ${v.reason}` });
@@ -842,7 +842,7 @@ function correctReturn(r) {
 // earlier settlement by revoking the payments picked, in one step (public.super_reprice_rental): the revoked payments
 // stay struck through, their entries and the old income entry are reversed, the new income entry is posted.
 // Then "Settle up" takes the payment at the new price as usual.
-const canReprice = (r) => S.isSuperAdmin && r.status === 'returned';
+const canReprice = (r) => S.isAdmin && r.status === 'returned';
 const SETTLE_KINDS = ['payment', 'refund', 'deposit_return'];
 // A payment "taken from the deposit" and its deposit return are one step of Return & settle: they go together.
 const partnerOf = (p, list) => list.find((q) => q.id !== p.id && q.paid_at === p.paid_at && near(q.amount_base ?? q.amount, p.amount_base ?? p.amount)
@@ -874,7 +874,7 @@ function repriceRental(r) {
         ${kept.length ? html`<p class="muted small">${icon('lock')} ${t('Kept')}: ${kept.map((p) => `${p.ref} ${t(p.kind).replace(/_/g, ' ')} ${money(p.amount_base ?? p.amount)}`).join(' · ')}</p>` : ''}
       </div>
       <div class="quote" data-quote></div>
-      <p class="muted small">${icon('info')} ${t('Super admin only.')} ${t('The return time, the car and the customer do not change. The income entry is reversed and posted again with the new total. Then use Settle up to take the payment at the new price.')}</p>`,
+      <p class="muted small">${icon('info')} ${t('Admins only.')} ${t('The return time, the car and the customer do not change. The income entry is reversed and posted again with the new total. Then use Settle up to take the payment at the new price.')}</p>`,
     onSubmit: async (v) => {
       const ids = [...w.querySelectorAll('[data-rv]:checked')].map((x) => x.dataset.rv);
       let out;
@@ -938,7 +938,7 @@ function clearBalance(r) {
       </div>
       ${blocked ? html`<p class="note">${icon('triangle-alert')} ${blocked}</p>` : ''}
       ${!blocked && gap > 0 ? html`<p class="note">${icon('triangle-alert')} ${t('Only when the agent agreed a lower price. If the customer still has to pay, use Settle up instead: clearing takes the money owed off the agreement and off the income.')}</p>` : ''}
-      <p class="muted small">${icon('info')} ${t('Super admin only.')} ${gap < 0
+      <p class="muted small">${icon('info')} ${t('Admins only.')} ${gap < 0
         ? t('The customer paid more than the system price, so the price goes up to what was paid.')
         : t('The customer paid less than the system price, so the difference becomes a discount.')}
       ${t('Payments do not change. The income entry is reversed and posted again with the new total, so Reports and the customer statement show the money really taken. The balance becomes 0.')}</p>`,
@@ -973,7 +973,7 @@ function actionButtons(r, big = false) {
     ${can && r.status === 'booked' ? B('cancel', 'ban', 'Cancel booking', 'danger') : ''}
     ${!big && canClearFlags() && flagsFor('rentals').has(r.id) ? B('flagok', 'check', 'Done, mark OK') : ''}
     ${!big ? B('open', 'eye', 'Open') : ''}
-    ${canReprice(r) ? B('reprice', 'pencil', big ? 'Edit price (super admin)' : 'Edit') : ''}
+    ${canReprice(r) ? B('reprice', 'pencil', big ? 'Edit price (admin)' : 'Edit') : ''}
     ${canClearBalance(r) ? B('clearbal', 'scale', 'Clear balance') : ''}`;
 }
 
