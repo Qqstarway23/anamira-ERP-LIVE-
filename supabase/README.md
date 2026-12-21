@@ -84,3 +84,9 @@ Deployed to the `anamira-car-rental` Supabase project by the Supabase GitHub int
 - Allocations of posted payments above the new total are reduced, newest first (deleted when they reach zero). Payments are never changed: the unallocated part is the customer's credit on the agreement (`rental_balances.balance` goes down by the invoice reduction).
 - Order: reason written on the rows (activity log), rows deleted (`gl_doc_after` reverses a staff fine's entry), allocations reduced, invoices updated or voided (`gl_doc_after` reverses and re-posts), one `rental_events` line per agreement. A closed period is refused by `check_period` and nothing is saved.
 
+
+## Clear balance (v3.29, `20261221000001_clear_balance.sql`)
+
+- `public.super_clear_balance(id, reason)`: super admin only, returned agreements only. Sets the agreement's price to exactly what was paid (balance 0) when the agent agreed a special price: customer paid more → discount down, then extras up; paid less → discount up. Payments are untouched.
+- Income history follows: `gl_post_rental` reverses the income entry and posts the new total (return date, or today if that month is closed); Reports, revenue by car and the customer statement read the new total.
+- Refused for agreements with VAT (use Edit price), and when money is owed while Salik / fines invoices are open. History + activity log keep old/new price and the reason. Test 27.

@@ -609,6 +609,33 @@ export function createDemoBackend() {
     return { ref: r.ref, days: r.days, total: r.total, old_total: before.total, revoked: refs, balance: b.balance, deposit_held: b.deposit_held };
   }
 
+  // v3.29 super_clear_balance: the price becomes exactly what the customer paid (balance 0); payments untouched.
+  function superClearBalance({ p_id, p_reason }) {
+    if (!isSuper()) throw new Error('Only the super admin can clear the balance of an agreement');
+    const r = find('rentals', p_id); if (!r) throw new Error('Rental not found');
+    if (r.status !== 'returned') throw new Error(`Rental ${r.ref} is not returned: clear the balance after the car is back`);
+    const why = reasonOf(p_reason); if (why.length < 3) throw new Error('Say why the balance is being cleared');
+    const b = balanceOf(r, db.payments, db.invoices); const gap = round2(num(b.balance));
+    if (Math.abs(gap) < 0.01) throw new Error(`Rental ${r.ref} has no balance to clear`);
+    if (num(r.vat_rate)) throw new Error(`Rental ${r.ref} has VAT: use Edit price instead`);
+    if (gap > 0 && num(b.invoiced) > 0) throw new Error(`Rental ${r.ref} still owes ${gap} and has open invoices of ${b.invoiced} (Salik / fines): settle or delete the invoices first, or use Edit price`);
+    const target = round2(num(r.total) - gap);
+    if (target < 0) throw new Error(`Rental ${r.ref} would end up below 0`);
+    let nd = num(r.discount) + gap; let ne = num(r.extras);
+    if (nd < 0) { ne -= nd; nd = 0; }
+    const before = { ...r };
+    const next = { ...r, extras: round2(ne), discount: round2(nd) };
+    rentalRules(next, r, { superEdit: true });
+    if (round2(next.total) !== target || next.days !== r.days) throw new Error(`Rental ${r.ref} could not be cleared: use Edit price`);
+    gl.before('rentals', next, r);
+    Object.assign(r, next);
+    afterRental(r, before);
+    const f = (n) => num(n).toFixed(2);
+    histEvent(r.id, `Balance ${f(gap)} cleared by super admin: price set to what the customer paid. Total ${f(before.total)} → ${f(r.total)} (extras ${f(before.extras)} → ${f(r.extras)}, discount ${f(before.discount)} → ${f(r.discount)}). Reason: ${why}`);
+    log('rentals', r, 'update', '', diff(before, r), before); save();
+    return { ref: r.ref, cleared: gap, old_total: before.total, total: r.total, balance: balanceOf(r, db.payments, db.invoices).balance };
+  }
+
   const DEFAULTS = {
     vehicles: { plate_code: '', emirate: 'Dubai', category: 'sedan', color: '', daily_rate: 0, weekly_rate: 0, monthly_rate: 0, status: 'available', odometer: 0, notes: '',
       branch_id: null, tariff_group_id: null, vin: '', engine_capacity: '', transmission: 'automatic', fuel_type: 'petrol', sipp_code: '', service_interval_km: null,
@@ -1310,6 +1337,7 @@ export function createDemoBackend() {
         else if (name === 'revoke_payment') { out = revokePayment(args.p_id, args.p_reason); listener('payments'); return out; }
         else if (name === 'super_edit_rental') { out = superEditRental(args); listener('rentals'); return out; }
         else if (name === 'super_reprice_rental') { out = superRepriceRental(args); listener('payments'); listener('rentals'); return out; }
+        else if (name === 'super_clear_balance') { out = superClearBalance(args); listener('rentals'); return out; }
         else if (name === 'reconcile_fines') {
           need('fines', 'write');
           if (!args.p_from || !args.p_to || args.p_to < args.p_from) throw new Error('Pick a valid period');
