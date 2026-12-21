@@ -29,6 +29,13 @@ Press **Try the demo** on the login page to look around with sample data. The de
 
 English and Arabic (RTL), light and dark themes, and it works on phones.
 
+## Every dropdown can be searched by typing (v3.34)
+
+* Every picker in the app (car, customer, account, supplier, employee, branch, status, report filters, the journal entry lines…) is now a box you can type in. Click it to see the whole list, or type part of the name, plate or number: every word you type must match, in any order. Use ↑ ↓ and Enter, or Tab, to pick.
+* Filters keep their "All" choice at the top of the list; clear the box to go back to it.
+* Works the same in forms, pop-ups, tables and toolbars, also for pickers that appear later. A developer can keep a plain dropdown with `data-nocombo` on the `<select>`.
+* No SQL.
+
 ## Admins get Clear balance and the Accounting tools (v3.33)
 
 * Every admin (not only the super admin) now has **Rentals → Clear balance** (v3.29) and the Accounting tools from v3.30: **Open** and **Duplicate** on the chart of accounts, fixed assets, currencies and posting accounts, **Duplicate** on every journal entry, **Delete** of a Reverse-button reversal, **Edit / Delete** of system entries through their document, entry actions on general ledger lines, and editing the name and details of a disposed asset.

@@ -98,71 +98,127 @@ export function wireDmy(root) {
   });
 }
 
-// A select you can type in: the select stays in the form (and keeps its value and change events); a text box
-// over it filters the options as you type (every word must match, in any order) and shows the full list on focus.
+// A select you can type in: the select stays in the page (it keeps its id, name, value and change events, so the
+// code around it does not change); a text box over it filters the options as you type (every word must match, in
+// any order). Click the box, or press ↓, for the whole list. v3.34: every select in the app gets one automatically
+// (see autoCombos below); add data-nocombo to a select to keep the plain browser dropdown.
+const selectValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+const selectIndex = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'selectedIndex');
+let comboSeq = 0;
 export function comboSelect(sel) {
-  if (sel.dataset.comboReady) return; sel.dataset.comboReady = '1';
+  if (sel.dataset.comboReady || sel.multiple || sel.size > 1 || sel.hasAttribute('data-nocombo')) return null;
+  sel.dataset.comboReady = '1';
+  const hadFocus = document.activeElement === sel;
   const wrap = document.createElement('div'); wrap.className = 'combo';
   const inp = document.createElement('input');
-  inp.type = 'text'; inp.className = 'combo-input'; inp.autocomplete = 'off'; inp.spellcheck = false;
+  inp.type = 'text'; inp.autocomplete = 'off'; inp.spellcheck = false;
   inp.setAttribute('role', 'combobox'); inp.setAttribute('aria-autocomplete', 'list'); inp.setAttribute('aria-expanded', 'false');
-  inp.placeholder = t('Type to search…');
-  inp.id = sel.id; sel.id = `${sel.id}-list`; sel.tabIndex = -1; sel.setAttribute('aria-hidden', 'true');
+  inp.id = `${sel.id || 'combo'}-q${++comboSeq}`;
+  // a <label for="…"> that pointed at the select now points at the box; a label around the select finds it by itself
+  if (sel.id) document.querySelectorAll(`label[for="${CSS.escape(sel.id)}"]`).forEach((l) => { l.htmlFor = inp.id; });
+  const aria = sel.getAttribute('aria-label'); if (aria) inp.setAttribute('aria-label', aria);
+  if (sel.title) inp.title = sel.title;
+  sel.tabIndex = -1; sel.setAttribute('aria-hidden', 'true');
   if (sel.required) { inp.required = true; sel.required = false; }
   const list = document.createElement('ul'); list.className = 'combo-list'; list.setAttribute('role', 'listbox'); list.id = `${inp.id}-opts`; list.hidden = true;
   inp.setAttribute('aria-controls', list.id);
   sel.before(wrap); wrap.append(inp, list, sel);
   let items = []; let at = -1;
-  const label = () => { const o = sel.selectedOptions[0]; return o && o.value !== '' ? o.textContent.trim() : ''; };
-  const show = () => { inp.value = label(); };
-  const close = () => { list.hidden = true; inp.setAttribute('aria-expanded', 'false'); at = -1; };
+  // the "nothing picked" option: a filter's "All customers" is shown and can be picked; a form's "—" is not
+  const blank = () => [...sel.options].find((o) => o.value === '');
+  const blankText = () => { const b = blank(); const s = b ? b.textContent.trim() : ''; return s && s !== '—' && s !== '-' ? s : ''; };
+  const label = () => { const o = sel.options[selectIndex.get.call(sel)]; return o && o.value !== '' ? o.textContent.trim() : ''; };
+  const show = () => {
+    inp.value = label();
+    inp.placeholder = blankText() || t('Type to search…');
+    inp.className = `combo-input ${sel.className}`.trim();
+  };
+  const place = () => {
+    // fixed, so a table or modal that scrolls does not cut the list off
+    const r = inp.getBoundingClientRect(); const below = window.innerHeight - r.bottom; const h = Math.min(list.scrollHeight || 240, 240);
+    list.style.left = `${Math.round(r.left)}px`; list.style.minWidth = `${Math.round(r.width)}px`;
+    list.style.maxWidth = `${Math.max(Math.round(r.width), Math.min(420, window.innerWidth - r.left - 8))}px`;
+    if (below < h + 8 && r.top > below) { list.style.top = ''; list.style.bottom = `${Math.round(window.innerHeight - r.top + 4)}px`; }
+    else { list.style.bottom = ''; list.style.top = `${Math.round(r.bottom + 4)}px`; }
+  };
+  const onScroll = (e) => { if (!list.contains(e.target)) place(); };
+  const close = () => {
+    list.hidden = true; inp.setAttribute('aria-expanded', 'false'); at = -1;
+    window.removeEventListener('scroll', onScroll, true); window.removeEventListener('resize', place);
+  };
   const draw = (q) => {
     const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
-    items = [...sel.options].filter((o) => o.value !== '' && !o.disabled && words.every((w) => o.textContent.toLowerCase().includes(w))).slice(0, 200);
+    items = [...sel.options].filter((o) => !o.disabled && !o.hidden && (o.value !== '' ? words.every((w) => o.textContent.toLowerCase().includes(w)) : !words.length && blankText()));
+    items = items.slice(0, 300);
     if (at >= items.length) at = items.length - 1;
-    list.innerHTML = items.length ? items.map((o, i) => `<li role="option" id="${esc(list.id)}-${i}" data-i="${i}" class="${i === at ? 'on' : ''}${o.value === sel.value ? ' sel' : ''}" aria-selected="${o.value === sel.value}">${esc(o.textContent.trim())}</li>`).join('')
+    const cur = sel.value;
+    list.innerHTML = items.length ? items.map((o, i) => `<li role="option" id="${esc(list.id)}-${i}" data-i="${i}" class="${i === at ? 'on' : ''}${o.value === cur ? ' sel' : ''}${o.value === '' ? ' all' : ''}" aria-selected="${o.value === cur}">${esc(o.textContent.trim())}</li>`).join('')
       : `<li class="none">${esc(t('No match'))}</li>`;
-    list.hidden = false; inp.setAttribute('aria-expanded', 'true');
+    if (list.hidden) { window.addEventListener('scroll', onScroll, true); window.addEventListener('resize', place); }
+    list.hidden = false; inp.setAttribute('aria-expanded', 'true'); place();
     if (at >= 0) { inp.setAttribute('aria-activedescendant', `${list.id}-${at}`); list.children[at]?.scrollIntoView({ block: 'nearest' }); } else inp.removeAttribute('aria-activedescendant');
   };
   const pick = (o) => {
     const v = o ? o.value : '';
     const changed = sel.value !== v; sel.value = v; show(); close();
-    if (changed) sel.dispatchEvent(new Event('change', { bubbles: true }));
+    if (changed) { sel.dispatchEvent(new Event('input', { bubbles: true })); sel.dispatchEvent(new Event('change', { bubbles: true })); }
   };
-  inp.addEventListener('focus', () => { inp.select(); at = -1; draw(''); });
-  inp.addEventListener('click', () => { if (list.hidden) draw(''); });
-  inp.addEventListener('input', () => { at = 0; draw(inp.value); });
+  const query = () => (inp.value === label() ? '' : inp.value);
+  inp.addEventListener('focus', () => inp.select());
+  inp.addEventListener('click', () => { if (list.hidden) draw(''); else close(); });
+  // the box's own typing events stay here: the page listens to the select, not to this box
+  inp.addEventListener('input', (e) => { e.stopPropagation(); at = 0; draw(inp.value); });
+  inp.addEventListener('change', (e) => e.stopPropagation());
   inp.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-      e.preventDefault(); if (list.hidden) draw(inp.value === label() ? '' : inp.value);
-      at = Math.max(0, Math.min(items.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1))); draw(inp.value === label() ? '' : inp.value);
+      e.preventDefault(); if (list.hidden) draw(query());
+      at = Math.max(0, Math.min(items.length - 1, at + (e.key === 'ArrowDown' ? 1 : -1))); draw(query());
     } else if (e.key === 'Enter' && !list.hidden) {
       e.preventDefault(); if (items[at] || items.length === 1) pick(items[at] || items[0]);
     } else if (e.key === 'Escape' && !list.hidden) { e.stopPropagation(); e.preventDefault(); show(); close(); }
-    else if (e.key === 'Tab' && !list.hidden && inp.value !== label() && inp.value.trim()) { if (items[at] || items.length === 1) pick(items[at] || items[0]); }
+    else if (e.key === 'Tab' && !list.hidden && query().trim()) { if (items[at] || items.length === 1) pick(items[at] || items[0]); }
   });
   // mousedown, not click: picking must happen before the box loses focus
   list.addEventListener('mousedown', (e) => { e.preventDefault(); const li = e.target.closest('li[data-i]'); if (li) pick(items[+li.dataset.i]); });
   inp.addEventListener('blur', () => {
     const typed = inp.value.trim();
-    if (!typed) { if (sel.value !== '') pick(null); else close(); return; }
+    if (!typed) { if (sel.value !== '' && blank()) pick(null); else { show(); close(); } return; }
     if (typed !== label()) {
       const words = typed.toLowerCase().split(/\s+/);
-      const hits = [...sel.options].filter((o) => o.value !== '' && !o.disabled && words.every((w) => o.textContent.toLowerCase().includes(w)));
+      const hits = [...sel.options].filter((o) => o.value !== '' && !o.disabled && !o.hidden && words.every((w) => o.textContent.toLowerCase().includes(w)));
       if (hits.length === 1) { pick(hits[0]); return; }
       show();
     }
     close();
   });
+  // the page can still set the select by code, rebuild its options, hide it or disable it: the box follows
+  Object.defineProperty(sel, 'value', { configurable: true, get() { return selectValue.get.call(this); }, set(v) { selectValue.set.call(this, v); show(); } });
+  Object.defineProperty(sel, 'selectedIndex', { configurable: true, get() { return selectIndex.get.call(this); }, set(v) { selectIndex.set.call(this, v); show(); } });
+  sel.focus = (opts) => inp.focus(opts);
   sel.addEventListener('change', show);
-  // when the form disables the select (a field hidden by show()), disable the box too
-  new MutationObserver(() => { inp.disabled = sel.disabled; }).observe(sel, { attributes: true, attributeFilter: ['disabled'] });
-  inp.disabled = sel.disabled;
-  show();
+  const sync = () => {
+    inp.disabled = sel.disabled; wrap.hidden = sel.hidden || sel.style.display === 'none';
+    if (document.activeElement !== inp) show();
+  };
+  new MutationObserver(sync).observe(sel, { attributes: true, attributeFilter: ['disabled', 'hidden', 'style', 'class'], childList: true, subtree: true, characterData: true });
+  sync(); show();
+  if (hadFocus) inp.focus();
   return inp;
 }
-export const wireCombos = (root) => root.querySelectorAll('select[data-combo]').forEach(comboSelect);
+export const wireCombos = (root) => root.querySelectorAll('select').forEach(comboSelect);
+// Every select that appears anywhere in the app, now or later, becomes one you can type in.
+function autoCombos() {
+  wireCombos(document);
+  new MutationObserver((muts) => {
+    for (const m of muts) for (const n of m.addedNodes) {
+      if (n.nodeType !== 1) continue;
+      if (n.tagName === 'SELECT') comboSelect(n); else if (n.querySelector) n.querySelectorAll('select').forEach(comboSelect);
+    }
+  }).observe(document.documentElement, { childList: true, subtree: true });
+}
+if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', autoCombos); else autoCombos();
+}
 
 // Field: { key, label, type, options, req, min, max, step, span, help, ref, refLabel, refFilter, def, show, blank, placeholder }
 export function field(f, value, ctx = {}) {
