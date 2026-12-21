@@ -922,7 +922,64 @@ export function createDemoBackend() {
   // Mirrors of public.delete_fines_preview / public.delete_fines (v3.25), super admin only: rows entered by mistake go,
   // their invoice comes down by what they added (void when none are left), allocations above the new total are reduced
   // newest first (payments stay; the difference is the customer's credit). tx() re-posts the entries.
-  const finesSuper = () => { if (!superAdmin(find('profiles', meId()))) throw new Error('Only the super admin can delete Salik and fines'); };
+  // v3.35: any signed-in user for Salik / Darb rows of an agreement (private.fines_delete_check); the super admin for the rest
+  const finesSuper = (ids = []) => {
+    if (superAdmin(find('profiles', meId()))) return;
+    if (!role) throw new Error('Sign in first');
+    if (db.fines.some((f) => (ids || []).includes(f.id) && (!PRICED_TOLLS.includes(f.kind) || !f.rental_id))) throw new Error('Only Salik and Darb rows of an agreement can be changed here. Ask the super admin for the others.');
+  };
+  const tollKind = (k) => { if (!PRICED_TOLLS.includes(k)) throw new Error('Kind must be Salik or Darb'); };
+  const tollTotal = (x) => { if (!(+x > 0 && +x <= 100000)) throw new Error('Enter the total (more than 0)'); return round2(x); };
+  // Mirror of public.add_toll (v3.35): one charged row, the total is the price (no fee, no VAT, never repriced).
+  function addToll({ p_rental, p_kind, p_location, p_total }) {
+    if (!role) throw new Error('Sign in first');
+    tollKind(p_kind); const total = tollTotal(p_total);
+    const r = find('rentals', p_rental); if (!r) throw new Error('This agreement is not there any more. Reload and try again.');
+    if (!['active', 'returned'].includes(r.status)) throw new Error('Salik and Darb can be added once the car is out (active or returned).');
+    const v = find('vehicles', r.vehicle_id); const now = Date.now();
+    const at = new Date(Math.max(Math.min(now, r.returned_at ? +new Date(r.returned_at) : now), +new Date(r.start_at))).toISOString();
+    const f = { ...DEFAULTS.fines, id: uuid(), kind: p_kind, source: p_kind === 'salik' ? 'Salik' : 'Darb (Abu Dhabi)', plate_code: v?.plate_code || '', plate_number: v?.plate_number || '',
+      occurred_at: at, location: String(p_location || '').trim().slice(0, 120), amount: total, admin_fee: 0, fee_vat: null, charge_rate: null, fee_typed: true,
+      status: 'charged', vehicle_id: r.vehicle_id, rental_id: r.id, customer_id: r.customer_id, description: `Added by hand on the agreement by ${meName()}`.slice(0, 300), created_at: new Date().toISOString() };
+    db.fines.unshift(f); log('fines', f, 'insert');
+    histEvent(r.id, `Fines & Salik: ${p_kind === 'salik' ? 'Salik' : 'Darb'} added by ${meName()} · ${f.location || 'no location'} · total ${total.toFixed(2)}`);
+    return f.id;
+  }
+  // Mirror of public.edit_toll (v3.35): kind, location and total; an invoice that has the row follows by the difference.
+  function editToll({ p_id, p_kind, p_location, p_total }) {
+    finesSuper([p_id]); tollKind(p_kind); const total = tollTotal(p_total);
+    const f = find('fines', p_id); if (!f) throw new Error('This row is not there any more. Reload and try again.');
+    const rate = db.settings.vat_rate; const i = f.invoice_id ? find('invoices', f.invoice_id) : null;
+    const rows = i ? db.fines.filter((x) => x.invoice_id === i.id) : [];
+    const fa = i ? finesInvoiceTotals(rows, rate) : null;
+    const before = { ...f }; const loc = String(p_location || '').trim().slice(0, 120);
+    Object.assign(f, { kind: p_kind, source: p_kind === 'salik' ? 'Salik' : 'Darb (Abu Dhabi)', location: loc, amount: total, admin_fee: 0, fee_vat: null, charge_rate: null, fee_typed: true });
+    log('fines', f, 'update', '', diff(before, f), before);
+    let note = '';
+    if (i && i.status !== 'void') {
+      if (db.fiscal_periods.some((p) => p.status === 'closed' && String(i.issued_on).slice(0, 7) === String(p.month).slice(0, 7))) throw new Error(`The accounting period of ${i.ref} is closed. Ask an admin to reopen it.`);
+      const fb = finesInvoiceTotals(rows, rate);
+      const na = Math.max(round2(+i.amount + fb.amount - fa.amount), 0); const nv = Math.max(round2(+i.vat + fb.vat - fa.vat), 0);
+      const nt = nv === 0 ? 0 : Math.min(Math.max(round2(+(i.taxable_amount ?? 0) + fb.taxable - fa.taxable), 0), na);
+      const paid = round2(db.allocations.filter((a) => a.invoice_id === i.id && find('payments', a.payment_id)?.status !== 'cancelled').reduce((s2, a) => s2 + +a.amount, 0));
+      let excess = round2(paid - (na + nv));
+      const al = db.allocations.filter((a) => a.invoice_id === i.id && find('payments', a.payment_id)?.status !== 'cancelled').sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+      for (const a of al) {
+        if (excess <= 0) break;
+        const cut = Math.min(+a.amount, excess);
+        if (cut >= +a.amount) db.allocations = db.allocations.filter((y) => y !== a);
+        else { a.amount = round2(+a.amount - cut); a.note = `${a.note || ''} · reduced: Salik edited`.slice(0, 200); }
+        excess = round2(excess - cut);
+      }
+      const ib = { ...i };
+      Object.assign(i, { amount: na, vat: nv, total: round2(na + nv), taxable_amount: nt, vat_treatment: 'manual', entered_amount: na });
+      log('invoices', i, 'update', '', diff(ib, i), ib);
+      note = ` · invoice ${i.ref} ${round2(+ib.amount + +ib.vat).toFixed(2)} → ${round2(na + nv).toFixed(2)}`;
+    }
+    const nm = (k) => (k === 'salik' ? 'Salik' : 'Darb');
+    histEvent(f.rental_id, `Fines & Salik: edited by ${meName()} · ${nm(before.kind)} ${before.location || '-'} ${round2(+before.amount + +before.admin_fee + +(before.fee_vat || 0)).toFixed(2)} → ${nm(p_kind)} ${loc || '-'} ${total.toFixed(2)}${note}`);
+    return { id: f.id, invoice: i?.ref ?? null };
+  }
   const dmy = (d) => new Date(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Dubai' });
   function finesDeletePlan(pIds) {
     const ids = [...new Set((pIds || []).filter(Boolean))];
@@ -955,11 +1012,11 @@ export function createDemoBackend() {
       credit: round2(invoices.reduce((s2, x) => s2 + x.credit, 0)) };
   }
   function deleteFines({ p_ids, p_reason }) {
-    finesSuper();
+    finesSuper(p_ids);
     const why = String(p_reason || '').trim().slice(0, 300); if (why.length < 3) throw new Error('Say why these rows are being deleted');
     const plan = finesDeletePlan(p_ids); const refs = [];
     for (const x of plan.invoices) if (x.period_closed) throw new Error(`The accounting period of ${x.ref} is closed. Ask an admin to reopen it.`);
-    for (const f of db.fines.filter((r) => plan.ids.includes(r.id))) { f.description = `${f.description || ''} [Deleted by super admin: ${why.slice(0, 250)}]`.trim().slice(-300); log('fines', f, 'delete'); }
+    for (const f of db.fines.filter((r) => plan.ids.includes(r.id))) { f.description = `${f.description || ''} [Deleted by ${meName()}: ${why.slice(0, 200)}]`.trim().slice(-300); log('fines', f, 'delete'); }
     db.fines = db.fines.filter((f) => !plan.ids.includes(f.id));
     for (const x of plan.invoices) {
       const i = find('invoices', x.id);
@@ -978,7 +1035,7 @@ export function createDemoBackend() {
       log('invoices', i, 'update', '', diff(before, i), before);
       refs.push(`${i.ref} ${before.total ?? round2(+before.amount + +before.vat)} → ${x.void ? 'void' : x.new_total}`);
     }
-    for (const rid of plan.rental_ids) histEvent(rid, `Fines & Salik: ${plan.count} row(s) deleted by super admin${refs.length ? ` · invoices ${refs.join(', ')}` : ''}. Reason: ${why}`);
+    for (const rid of plan.rental_ids) histEvent(rid, `Fines & Salik: ${plan.count} row(s) deleted by ${meName()}${refs.length ? ` · invoices ${refs.join(', ')}` : ''}. Reason: ${why}`);
     return { deleted: plan.count, invoices: refs, credit: plan.credit };
   }
   // Mirrors of public.delete_invoice_preview / public.delete_invoice (v3.26), super admin only: the invoice goes with its
@@ -1319,7 +1376,9 @@ export function createDemoBackend() {
         else if (name === 'take_fines_payment') { out = takeFinesPayment(args); save(); listener('payments'); return structuredClone(out); }
         else if (name === 'invoice_selected_fines') { out = invoiceSelected(args.p_ids); save(); listener('invoices'); return out; }
         else if (name === 'delete_customer_preview') { needSuper(); return customerScope(args.p_id); }
-        else if (name === 'delete_fines_preview') { finesSuper(); return structuredClone(finesDeletePlan(args.p_ids)); }
+        else if (name === 'delete_fines_preview') { finesSuper(args.p_ids); return structuredClone(finesDeletePlan(args.p_ids)); }
+        else if (name === 'add_toll') { out = addToll(args); save(); listener('fines'); return out; }
+        else if (name === 'edit_toll') { out = editToll(args); save(); listener('fines'); listener('invoices'); return structuredClone(out); }
         else if (name === 'delete_fines') { out = deleteFines(args); save(); listener('fines'); listener('invoices'); return structuredClone(out); }
         else if (name === 'delete_invoice_preview') { invSuper(); return structuredClone(invoiceDeletePlan(args.p_id)); }
         else if (name === 'delete_invoice') { out = deleteInvoice(args); save(); listener('fines'); listener('invoices'); return structuredClone(out); }

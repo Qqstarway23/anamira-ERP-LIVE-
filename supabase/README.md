@@ -78,6 +78,12 @@ Deployed to the `anamira-car-rental` Supabase project by the Supabase GitHub int
 - **`operational_cars`**: company cars that are not rented out (seeded: Hyundai Kona, KIA K8). Kept apart from `vehicles`, so the fleet, availability, rentals, dashboards and rental reports never see them. Read: admin, manager, accountant; add / change / delete: admin (the super admin is an admin). A car used by an expense cannot be deleted (untick Active instead).
 - **`expenses.operational_car_id`**: an expense has a fleet car or an operational car, never both (`expenses_opcar`); picking one clears the hand-typed `car_text`. The posting is unchanged (no car cost centre on the lines); `gl_post_expense` only adds the car to the entry description, so expenses without one are never re-posted.
 
+## Simple Salik / Darb for every user (v3.35, `20261221000003_simple_tolls.sql`)
+
+- **`add_toll(rental, kind, location, total)`** / **`edit_toll(id, kind, location, total)`**: any active user (`private.is_member()`), Salik or Darb on an active or returned agreement. The row is stored charged with `amount` = total, `admin_fee` 0, `fee_typed` (never repriced), dated now inside the rental period. An edit of an invoiced row moves the invoice by the difference of `private.fines_figures` before and after; allocations above a lower total are reduced newest first.
+- `delete_fines` / `delete_fines_preview` now check `private.fines_delete_check(ids)`: the super admin for anything, any active user when every row is Salik / Darb of an agreement.
+- Test: `tests/29_simple_tolls.sql`.
+
 ## Super admin deletes Salik / fines rows (v3.25, `20261218000001_super_admin_delete_fines.sql`)
 
 - **`delete_fines_preview(ids)`** / **`delete_fines(ids, reason)`**: super admin only (`private.is_super_admin()`), at most 500 rows, reason required. The plan (`private.fines_delete_plan`) works out, per fines invoice, the figures of all its rows and of the rows left with `private.fines_figures` (same rule as `private.fines_invoice`) and takes the difference off the invoice's amount, VAT and taxable amount, so a figure typed on it later stays. No rows left = invoice voided. The description's "N charge(s): …" part is rebuilt.

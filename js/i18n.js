@@ -111,7 +111,7 @@ Object.assign(AR, { 'darb': 'درب', 'mall_parking': 'مواقف المول', '
   'Salik price per crossing (company)': 'سعر سالك لكل عبور (الشركة)', 'Darb price per crossing (company)': 'سعر درب لكل عبور (الشركة)',
   'per crossing': 'لكل عبور', 'crossings': 'عبور', 'agreement price': 'سعر العقد', 'customer price': 'سعر العميل', 'car price': 'سعر السيارة', 'company price': 'سعر الشركة',
   'Company price': 'سعر الشركة', 'Real toll + admin fee': 'الرسم الفعلي + الرسوم الإدارية', 'real toll': 'الرسم الفعلي', 'admin fee': 'الرسوم الإدارية',
-  'Add Salik or Darb': 'إضافة سالك أو درب', 'Update Salik & Darb prices': 'تحديث أسعار سالك ودرب', 'tolls updated': 'رسوم تم تحديثها',
+  'Add Salik or Darb': 'إضافة سالك أو درب', 'Edit Salik or Darb': 'تعديل سالك أو درب', 'This row is on invoice': 'هذا السطر في الفاتورة', 'the invoice changes by the difference.': 'تتغير الفاتورة بالفرق.', 'Enter the total (more than 0)': 'أدخل الإجمالي (أكثر من 0)', 'Tick the rows to delete.': 'حدد الأسطر المراد حذفها.', 'Update Salik & Darb prices': 'تحديث أسعار سالك ودرب', 'tolls updated': 'رسوم تم تحديثها',
   'Salik & Darb not invoiced': 'سالك ودرب غير مفوترة', 'Salik & Darb by customer and car': 'سالك ودرب حسب العميل والسيارة', 'Charged incl. VAT': 'المحصل شامل الضريبة',
   'Total incl. VAT': 'الإجمالي شامل الضريبة', 'Total charged': 'إجمالي المحصل', 'Toll / fine': 'الرسم / المخالفة', 'Price per crossing': 'السعر لكل عبور',
   'Customer pays': 'يدفع العميل', 'invoiced on return': 'تُفوتر عند الإرجاع', 'Fines & parking': 'المخالفات والمواقف', 'not invoiced yet': 'لم تُفوتر بعد',

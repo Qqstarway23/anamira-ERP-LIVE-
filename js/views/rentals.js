@@ -3,7 +3,7 @@ import { html, icon, $, matches, money, fmtDateTime, fmtDate, plate, carName, to
 import { t } from '../i18n.js';
 import { table, actBtn, wireActions, formModal, openModal, closeModal, toast, badge, plateTag, readForm, confirmBox } from '../ui.js';
 import { lookups, carLabel, nameOf, RESOURCES } from '../schema.js';
-import { priceRental, overlaps, listPrice, pickTariff, FUEL, tollRate, tollPrice, finesInvoiceTotals, fineCharged, PRICED_TOLLS } from '../rules.js';
+import { priceRental, overlaps, listPrice, pickTariff, FUEL, tollRate, finesInvoiceTotals, fineCharged, PRICED_TOLLS } from '../rules.js';
 import { customerEntries, lastBalance } from '../ledger.js';
 import { S, reload } from '../store.js';
 import { printDoc, exportCsv } from './doc.js';
@@ -571,16 +571,14 @@ function detail(r) {
     ${pays.some((p) => p.status === 'cancelled' && p.cancel_reason) ? html`<p class="muted small">${pays.filter((p) => p.status === 'cancelled' && p.cancel_reason).map((p) => html`<span class="block">${icon('ban')} ${p.ref} ${t('Cancelled')}: ${p.cancel_reason}</span>`)}</p>` : ''}
     ${fines.length || canAddTolls(r) ? html`<h3 class="sub">${icon('siren')} ${t('Fines & Salik')}
       ${canAddTolls(r) ? html`<button class="btn sm ghost" data-addtolls>${icon('plus')} ${t('Add Salik or Darb')}</button>` : ''}
-      ${S.isSuperAdmin && fines.length ? html`<button class="btn sm ghost" data-finesdel>${icon('trash-2')} ${t('Delete Salik or fines (super admin)')}</button>` : ''}</h3>` : ''}
+      ${S.isSuperAdmin && fines.length > 1 ? html`<button class="btn sm ghost" data-finesdel>${icon('trash-2')} ${t('Delete Salik or fines (super admin)')}</button>` : ''}</h3>` : ''}
     ${fines.length ? html`${table(fines, [
-      { label: 'Occurred', cell: (f) => fmtDateTime(f.occurred_at) }, { label: 'Kind', cell: (f) => html`${t(f.kind)}${f.location ? html`<small class="muted block">${f.location}</small>` : ''}` },
-      { label: 'Toll / fine', cell: (f) => money(f.amount), cls: 'num' },
-      { label: 'Admin fee', cell: (f) => html`${money(f.admin_fee)}${f.charge_rate != null ? html`<small class="muted block">${money(f.charge_rate)} ${t('per crossing')}</small>` : ''}`, cls: 'num' },
-      { label: 'Charged incl. VAT', cell: (f) => (f.status === 'charged' ? money(fineCharged(f, S.settings?.vat_rate)) : '—'), cls: 'num' },
-      { label: 'Status', cell: (f) => html`${badge(f.status)}${f.invoice_id ? html`<small class="muted block mono">${nameOf(S.data.invoices, f.invoice_id, (i) => i.ref)}</small>` : ''}` }],
-      S.isSuperAdmin ? { actions: (f) => html`<button class="icon-btn danger" data-finedel="${f.id}" title="${t('Delete (super admin)')}" aria-label="${t('Delete (super admin)')}">${icon('trash-2')}</button>` } : {})}
-      ${(() => { const ch = fines.filter((f) => f.status === 'charged'); const by = (k) => ch.filter((f) => f.kind === k);
-        return ch.length ? html`<p class="muted small">${PRICED_TOLLS.map((k) => (by(k).length ? `${t(k)} ${by(k).length} ${t('crossings')}: ${money(finesInvoiceTotals(by(k), S.settings?.vat_rate).total)}` : '')).filter(Boolean).join(' · ')}${PRICED_TOLLS.some((k) => by(k).length) ? ' · ' : ''}${t('Total charged')}: <b>${money(finesInvoiceTotals(ch, S.settings?.vat_rate).total)}</b></p>` : ''; })()}` : ''}
+      { label: 'Kind', cell: (f) => t(f.kind) },
+      { label: 'Location', cell: (f) => f.location || '—' },
+      { label: 'Total', cell: (f) => html`${money(fineTotal(f))}${f.invoice_id ? html`<small class="muted block mono">${nameOf(S.data.invoices, f.invoice_id, (i) => i.ref)}</small>` : ''}`, cls: 'num' }],
+      { actions: (f) => html`${canEditToll(f) ? html`<button class="icon-btn" data-tolledit="${f.id}" title="${t('Edit')}" aria-label="${t('Edit')}">${icon('pencil')}</button>` : ''}
+        ${canEditToll(f) || S.isSuperAdmin ? html`<button class="icon-btn danger" data-finedel="${f.id}" title="${t('Delete')}" aria-label="${t('Delete')}">${icon('trash-2')}</button>` : ''}` })}
+      <p class="muted small">${t('Total')}: <b>${money(fines.reduce((a, f) => a + fineTotal(f), 0))}</b></p>` : ''}
     ${invs.length ? html`<h3 class="sub">${icon('file-text')} ${t('Invoices')}</h3>${table(invs, [
       { label: 'Reference', cell: (i) => html`<span class="mono">${i.ref}</span>` }, { label: 'Date', cell: (i) => fmtDate(i.issued_on) },
       { label: 'Description', cell: (i) => html`${t(i.kind)} <small class="muted">${i.description}</small>` },
@@ -603,66 +601,49 @@ function detail(r) {
     if (e.target.closest('[data-daysedit]')) editDays(r);
     if (e.target.closest('[data-returnfix]')) correctReturn(r);
     if (e.target.closest('[data-addtolls]')) addTolls(r);
+    const te = e.target.closest('[data-tolledit]'); if (te) addTolls(r, S.data.fines.find((x) => x.id === te.dataset.tolledit));
     const fd = e.target.closest('[data-finedel]'); if (fd) deleteFines(r, [fd.dataset.finedel]);
     if (e.target.closest('[data-finesdel]')) deleteFines(r, []);
     const iv = e.target.closest('[data-invdel]'); if (iv) deleteInvoice(S.data.invoices.find((x) => x.id === iv.dataset.invdel), () => detail(S.data.rentals.find((x) => x.id === r.id) || r));
   });
 }
 
-// Salik or Darb crossings typed by hand (for example read from the Salik app before the statement comes):
-// one row per crossing on this agreement's car, then matched and priced like an imported statement.
-const canAddTolls = (r) => S.can('fines', 'write') && ['active', 'returned'].includes(r.status);
-function addTolls(r) {
-  const car = S.data.vehicles.find((v) => v.id === r.vehicle_id);
-  const at = new Date(Math.min(Date.now(), new Date(r.returned_at || r.end_at).getTime()));
+// v3.35 · Salik or Darb typed by hand on the agreement, for every user: only Kind, Location and Total (what the customer
+// pays). public.add_toll / edit_toll store the total as the price (no fee, no VAT, never repriced); an invoice that
+// already has the row follows an edit by exactly the difference.
+const canAddTolls = (r) => !!S.role && ['active', 'returned'].includes(r.status);
+const canEditToll = (f) => !!S.role && !!f.rental_id && PRICED_TOLLS.includes(f.kind);
+// What the customer pays for one row: charged rows with their fee and VAT, others at cost.
+const fineTotal = (f) => (f.status === 'charged' ? fineCharged(f, S.settings?.vat_rate) : num(f.amount));
+function addTolls(r, f = null) {
   const fields = [
     { key: 'kind', label: 'Kind', type: 'select', req: true, options: [['salik', t('salik')], ['darb', t('darb')]] },
-    { key: 'occurred_at', label: 'Date and time of the crossing', type: 'datetime', req: true },
-    { key: 'amount', label: 'Toll per crossing (what Salik or Darb charged)', type: 'money', req: true, min: 0 },
-    { key: 'count', label: 'Number of crossings', type: 'int', req: true, min: 1, max: 50, def: 1, help: 'Each crossing is added on its own, one minute apart.' },
-    { key: 'location', label: 'Location', max: 120 }, { key: 'reference', label: 'Reference', max: 50, help: 'Optional. Several crossings get -1, -2… added.' },
+    { key: 'location', label: 'Location', max: 120 },
+    { key: 'total', label: 'Total', type: 'money', req: true, min: 0.01, span: 2 },
   ];
-  const w = formModal({
-    title: `${t('Add Salik or Darb')} · ${r.ref}`, wide: false, fields, data: S.data,
-    row: { kind: 'salik', occurred_at: at.toISOString(), amount: 4, count: 1 },
-    extra: html`<div class="quote" data-quote></div>`,
-    submitText: t('Add'),
+  formModal({
+    title: `${t(f ? 'Edit Salik or Darb' : 'Add Salik or Darb')} · ${r.ref}`, wide: false, fields, data: S.data,
+    row: f ? { kind: f.kind, location: f.location || '', total: fineTotal(f) } : { kind: 'salik', location: '', total: '' },
+    extra: f?.invoice_id ? html`<p class="muted small">${icon('info')} ${t('This row is on invoice')} ${nameOf(S.data.invoices, f.invoice_id, (i) => i.ref)}: ${t('the invoice changes by the difference.')}</p>` : '',
+    submitText: t(f ? 'Save' : 'Add'),
     onSubmit: async (v) => {
-      const n = Math.max(1, Math.min(50, Math.trunc(num(v.count) || 1)));
-      const t0 = new Date(v.occurred_at).getTime();
-      if (t0 < new Date(r.start_at).getTime() || t0 > new Date(r.returned_at || Math.max(new Date(r.end_at).getTime(), Date.now())).getTime()) {
-        throw new Error(t('The crossing must be inside the rental period of this agreement.'));
-      }
-      for (let i = 0; i < n; i++) {
-        await S.backend.insert('fines', { kind: v.kind, source: v.kind === 'salik' ? 'Salik' : 'Darb (Abu Dhabi)', plate_code: car?.plate_code || '', plate_number: car?.plate_number || '',
-          occurred_at: new Date(t0 + i * 60000).toISOString(), amount: num(v.amount), location: v.location || '', description: t('Added by hand on the agreement'),
-          reference: v.reference ? (n > 1 ? `${v.reference}-${i + 1}` : v.reference) : '' });
-      }
-      await S.backend.rpc('match_fines');
-      toast(t('Saved')); await reload('fines', 'invoices', 'rental_balances');
+      if (!(num(v.total) > 0)) throw new Error(t('Enter the total (more than 0)'));
+      const args = { p_kind: v.kind, p_location: v.location || '', p_total: num(v.total) };
+      if (f) await S.backend.rpc('edit_toll', { p_id: f.id, ...args });
+      else await S.backend.rpc('add_toll', { p_rental: r.id, ...args });
+      toast(t('Saved')); await reload('fines', 'invoices', 'allocations', 'rental_balances', 'rental_events');
       // the form closes when this returns: open the agreement again right after
       setTimeout(() => { const fresh = S.data.rentals.find((x) => x.id === r.id); if (fresh) detail(fresh); }, 0);
     },
   });
-  const form = $('form', w);
-  const refresh = () => {
-    const v = readForm(form, fields); const c = S.data.customers.find((x) => x.id === r.customer_id);
-    const tr = tollRate(v.kind, { rental: r, customer: c, vehicle: car, settings: S.settings });
-    const one = tollPriceOne(v.kind, num(v.amount), r, c, car);
-    const n = Math.max(1, Math.min(50, Math.trunc(num(v.count) || 1)));
-    $('[data-quote]', w).innerHTML = html`<div class="wide"><span>${t('Price')}</span><b>${tollWords(v.kind, tr)}</b></div>
-      <div class="big"><span>${t('Customer pays')} (${n} × ${money(fineCharged(one, S.settings?.vat_rate))})</span><b>${money(finesInvoiceTotals(Array(n).fill(one), S.settings?.vat_rate).total)}</b></div>`.toString();
-  };
-  form.addEventListener('input', refresh); form.addEventListener('change', refresh); refresh();
 }
-const tollPriceOne = (kind, amount, r, c, car) => ({ kind, amount, ...tollPrice({ kind, amount }, { rental: r, customer: c, vehicle: car, settings: S.settings }) });
 
 // v3.25 · Super admin only (public.delete_fines checks it again): delete Salik, Darb or fines rows entered by mistake,
 // for example the same crossing added several times. The database does it all or nothing: an invoice that had those rows
 // comes down by exactly what they added (voided when none are left), a payment already taken stays as it is and the
 // difference becomes the customer's credit on the agreement, and the journal entries are reversed and posted again.
 function deleteFines(r, picked) {
-  const rows = S.data.fines.filter((f) => f.rental_id === r.id).sort((a, b) => new Date(a.occurred_at) - new Date(b.occurred_at));
+  const rows = S.data.fines.filter((f) => f.rental_id === r.id && (S.isSuperAdmin || canEditToll(f))).sort((a, b) => new Date(a.occurred_at) - new Date(b.occurred_at));
   if (!rows.length) return;
   const rate = S.settings?.vat_rate; const inv = (id) => nameOf(S.data.invoices, id, (i) => i.ref);
   const sel = new Set(picked);
@@ -671,7 +652,7 @@ function deleteFines(r, picked) {
     fields: [{ key: 'reason', label: 'Reason', type: 'textarea', req: true, max: 300, span: 2 }],
     row: { reason: '' },
     extra: html`<div class="delete-scope">
-      <p class="muted small">${icon('info')} ${t('Tick the rows to delete. Only the super admin can do this.')}</p>
+      <p class="muted small">${icon('info')} ${t('Tick the rows to delete.')}</p>
       <p><button type="button" class="btn sm ghost" data-tickall>${t('Tick all')}</button> <button type="button" class="btn sm ghost" data-ticknone>${t('Untick all')}</button>
         <span class="muted small" data-tickcount></span></p>
       <div class="fine-picks">${rows.map((f) => html`<label><input type="checkbox" data-pick="${f.id}" ${sel.has(f.id) ? 'checked' : ''}>
