@@ -977,10 +977,30 @@ function actionButtons(r, big = false) {
     ${canClearBalance(r) ? B('clearbal', 'scale', 'Clear balance') : ''}`;
 }
 
+// v3.41 · Every Salik, Darb and fine charged to the agreement, for its printout: the recorded rows, invoiced or not yet,
+// then fines invoices typed by hand at Take payment (they have no rows). `pending` = the part not invoiced yet, which
+// the balance in the database does not hold; VAT is worked out once, as the invoice will do.
+const FINE_WORDS = { salik: 'Salik · سالك', darb: 'Darb · درب', mall_parking: 'Mall parking · مواقف المول', parking: 'Parking · مواقف', traffic: 'Traffic fine · مخالفة مرورية' };
+function contractFines(r) {
+  const open = finesOpen(r); const openIds = new Set(open.map((f) => f.id));
+  const invs = S.data.invoices.filter((i) => i.rental_id === r.id && i.kind === 'fines' && i.status !== 'void');
+  const invIds = new Set(invs.map((i) => i.id));
+  const recorded = S.data.fines.filter((f) => openIds.has(f.id) || (f.invoice_id && invIds.has(f.invoice_id)))
+    .sort((a, b) => new Date(a.occurred_at) - new Date(b.occurred_at));
+  const withRows = new Set(recorded.map((f) => f.invoice_id));
+  const rows = [
+    ...recorded.map((f) => ({ kind: FINE_WORDS[f.kind] || f.kind, location: f.location || f.description || '—', total: fineCharged(f, S.settings?.vat_rate) })),
+    ...invs.filter((i) => !withRows.has(i.id)).map((i) => ({ kind: 'Fines · المخالفات', location: i.description || '—', total: i.total != null ? num(i.total) : round2(num(i.amount) + num(i.vat)) })),
+  ];
+  return { rows, pending: finesInvoiceTotals(open, num(S.settings?.vat_rate)).total };
+}
+
 // ── Printable contract ───────────────────────────────────────────────────────
 function printContract(r) {
   const x = lookups(S.data); const c = x.customers[r.customer_id]; const v = x.vehicles[r.vehicle_id]; const s = S.settings || {};
   const b = x.balances[r.id] || {};
+  const fx = finesOf(r, b); const cf = contractFines(r);
+  const finesTotal = round2(fx.fines + cf.pending); const allTotal = round2(fx.all + cf.pending); const balance = round2(num(b.balance) + cf.pending);
   printDoc('Rental Agreement · عقد إيجار', r.ref, html`
     <div class="cols">
       <section><h3>Hirer · المستأجر</h3><p><b>${c?.full_name}</b></p><p>${c?.phone}</p><p>ID ${c?.id_number} (${fmtDate(c?.id_expiry)})</p>
@@ -998,13 +1018,17 @@ function printContract(r) {
       ${num(r.extra_km_charge) ? html`<tr><th>Extra km</th><td colspan="3">${money(r.extra_km_charge)}</td></tr>` : ''}
       ${!num(r.vat_rate) && !num(r.vat) ? html`<tr><th>VAT</th><td colspan="3">No VAT</td></tr>` : html`<tr><th>Amount before VAT</th><td>${money(r.subtotal)}</td><th>VAT ${num(r.vat_rate)}%${r.price_includes_vat ? ' (included)' : ''}</th><td>${money(r.vat)}</td></tr>`}
       <tr><th>Total</th><td colspan="3"><b>${money(r.total)}</b></td></tr>
-      ${(() => { const fx = finesOf(r, b); return html`${fx.fines ? html`<tr><th>Fines · المخالفات (${FINES_DESC})</th><td colspan="3">${money(fx.fines)}</td></tr>` : ''}
+      ${finesTotal ? html`<tr><th>Salik &amp; fines · سالك والمخالفات</th><td colspan="3">${money(finesTotal)}</td></tr>` : ''}
         ${fx.other ? html`<tr><th>Other invoices</th><td colspan="3">${money(fx.other)}</td></tr>` : ''}
-        ${fx.fines || fx.other ? html`<tr><th>Total with fines · الإجمالي مع المخالفات</th><td colspan="3"><b>${money(fx.all)}</b></td></tr>` : ''}`; })()}
-      <tr><th>Paid</th><td>${money(b.paid)}</td><th>Balance</th><td><b>${money(b.balance)}</b></td></tr>
+        ${finesTotal || fx.other ? html`<tr><th>Total with fines · الإجمالي مع المخالفات</th><td colspan="3"><b>${money(allTotal)}</b></td></tr>` : ''}
+      <tr><th>Paid</th><td>${money(b.paid)}</td><th>Balance</th><td><b>${money(balance)}</b></td></tr>
       <tr><th>Deposit</th><td colspan="3">${money(r.deposit)}</td></tr>
       ${(() => { const tp = tollPricesOf(r, v, c); const w = (k) => (tp[k].rate != null ? `${money(tp[k].rate)} per crossing${(r.price_includes_vat ?? v?.price_includes_vat) === false ? ' + VAT on the fee' : ' incl. VAT'}` : `toll + ${money(s.salik_fee)} admin fee + VAT`);
         return html`<tr><th>Salik · سالك</th><td>${w('salik')}</td><th>Darb · درب</th><td>${w('darb')}</td></tr>`; })()}</table>
+    ${cf.rows.length ? html`<h3>Salik, Darb &amp; fines · سالك ودرب والمخالفات</h3>
+      <table class="fines"><thead><tr><th>Kind</th><th>Location / details</th><th>Total</th></tr></thead>
+        <tbody>${cf.rows.map((f) => html`<tr><td>${f.kind}</td><td>${f.location}</td><td>${money(f.total)}</td></tr>`)}
+        <tr><td colspan="2"><b>Total</b></td><td><b>${money(finesTotal)}</b></td></tr></tbody></table>` : ''}
     <ol class="terms"><li>The hirer is responsible for all traffic fines, Salik and Darb tolls and parking charges during the rental, plus an admin fee. Salik and Darb are charged at the price per crossing above (never less than the toll itself; free crossings are not charged). They are invoiced when the car is returned or when the authority reports them.</li>
       <li>The car must be returned with the same fuel level. Late returns are charged per started day after a 1-hour grace period.</li>
       <li>Only the named hirer may drive the car. Smoking is not permitted.</li><li>The deposit is returned after fines are checked.</li></ol>

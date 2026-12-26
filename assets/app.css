@@ -471,3 +471,4 @@ tr.row-warn > td:first-child { box-shadow: inset 3px 0 0 var(--red); }
 .revoke-box { margin-top: 1rem; }
 .checklist.one { grid-template-columns: 1fr; }
 .checklist.one label { flex-wrap: wrap; gap: .35rem; font-weight: 400; }
+@media print { .contract table.fines th, .contract table.fines td { width: auto; } .contract table.fines tr > :last-child { width: 24%; text-align: right; } .contract table.fines tr { break-inside: avoid; } }
