@@ -7,6 +7,7 @@ import { priceRental, overlaps, listPrice, pickTariff, FUEL, tollRate, finesInvo
 import { customerEntries, lastBalance } from '../ledger.js';
 import { S, reload } from '../store.js';
 import { printDoc, exportCsv } from './doc.js';
+import { finesOfCar, legsOfCar, whoOf } from './fines-tolls.js';
 import { flagsFor, warnCell } from './checks.js';
 import { markOk, notifyChecks } from '../checks.js';
 import { deleteInvoice } from './money.js';
@@ -455,11 +456,11 @@ function cancelBooking(r) {
 // typed for charges not recorded. They then show as fines on the agreement, its printout and its total.
 export const FINES_DESC = 'salik-darb-parking';
 // Fines of the agreement still to invoice (charged to it, not invoiced yet), as the return would invoice them.
-const finesOpen = (r) => S.data.fines.filter((f) => f.rental_id === r.id && f.status === 'charged' && !f.invoice_id && f.customer_id)
+const finesOpen = (r, fines = S.data.fines) => fines.filter((f) => f.rental_id === r.id && f.status === 'charged' && !f.invoice_id && f.customer_id)
   .sort((a, b) => new Date(a.occurred_at) - new Date(b.occurred_at));
 // Fines invoices of the agreement (open), and the rest of what was invoiced on it.
-export function finesOf(r, b = balanceOf(r)) {
-  const fines = round2(S.data.invoices.filter((i) => i.rental_id === r.id && i.kind === 'fines' && i.status !== 'void').reduce((a, i) => a + (i.total != null ? num(i.total) : num(i.amount) + num(i.vat)), 0));
+export function finesOf(r, b = balanceOf(r), invoices = S.data.invoices) {
+  const fines = round2(invoices.filter((i) => i.rental_id === r.id && i.kind === 'fines' && i.status !== 'void').reduce((a, i) => a + (i.total != null ? num(i.total) : num(i.amount) + num(i.vat)), 0));
   return { fines, other: Math.max(0, round2(num(b.invoiced) - fines)), all: round2(num(r.total) + num(b.invoiced)) };
 }
 
@@ -981,25 +982,47 @@ function actionButtons(r, big = false) {
 // then fines invoices typed by hand at Take payment (they have no rows). `pending` = the part not invoiced yet, which
 // the balance in the database does not hold; VAT is worked out once, as the invoice will do.
 const FINE_WORDS = { salik: 'Salik · سالك', darb: 'Darb · درب', mall_parking: 'Mall parking · مواقف المول', parking: 'Parking · مواقف', traffic: 'Traffic fine · مخالفة مرورية' };
-function contractFines(r) {
-  const open = finesOpen(r); const openIds = new Set(open.map((f) => f.id));
-  const invs = S.data.invoices.filter((i) => i.rental_id === r.id && i.kind === 'fines' && i.status !== 'void');
+function contractFines(r, d) {
+  const open = finesOpen(r, d.fines.map((f) => (f.rental_id === r.id && !f.customer_id ? { ...f, customer_id: r.customer_id } : f)));
+  const openIds = new Set(open.map((f) => f.id));
+  const invs = d.invoices.filter((i) => i.rental_id === r.id && i.kind === 'fines' && i.status !== 'void');
   const invIds = new Set(invs.map((i) => i.id));
-  const recorded = S.data.fines.filter((f) => openIds.has(f.id) || (f.invoice_id && invIds.has(f.invoice_id)))
+  // Paid outside an invoice, disputed, or linked but not charged yet: shown with a word, outside the total.
+  const NOTE = { paid: 'paid · مدفوع', disputed: 'disputed · معترض عليه', new: 'not charged yet · لم تُحمّل بعد', unmatched: 'not charged yet · لم تُحمّل بعد' };
+  const counted = (f) => openIds.has(f.id) || (f.invoice_id && invIds.has(f.invoice_id));
+  const recorded = d.fines.filter((f) => counted(f) || (f.rental_id === r.id && NOTE[f.status]))
     .sort((a, b) => new Date(a.occurred_at) - new Date(b.occurred_at));
   const withRows = new Set(recorded.map((f) => f.invoice_id));
   const rows = [
-    ...recorded.map((f) => ({ kind: FINE_WORDS[f.kind] || f.kind, location: f.location || f.description || '—', total: fineCharged(f, S.settings?.vat_rate) })),
+    ...recorded.map((f) => ({ kind: FINE_WORDS[f.kind] || f.kind, location: f.location || f.description || '—', note: counted(f) ? '' : NOTE[f.status], total: fineCharged(f, S.settings?.vat_rate) })),
     ...invs.filter((i) => !withRows.has(i.id)).map((i) => ({ kind: 'Fines · المخالفات', location: i.description || '—', total: i.total != null ? num(i.total) : round2(num(i.amount) + num(i.vat)) })),
   ];
   return { rows, pending: finesInvoiceTotals(open, num(S.settings?.vat_rate)).total };
 }
+// Read this agreement's own fines, invoices and balance again just before printing: always up to date, and complete for
+// old agreements too (the lists in memory hold only the newest rows). Offline: what is in memory.
+async function contractData(r) {
+  const get = (t) => S.backend.listBy(t, 'rental_id', r.id).catch(() => S.data[t].filter((x) => x.rental_id === r.id));
+  const [fines, invoices, bal] = await Promise.all([get('fines'), get('invoices'), get('rental_balances')]);
+  return { fines, invoices, balance: bal[0] || balanceOf(r) };
+}
+// Charges of this car inside the rental's dates that nobody has linked to an agreement yet (the "Match to rentals" step).
+const unlinkedFines = (r) => S.data.vehicles.filter((v) => v.id === r.vehicle_id || S.data.vehicle_replacements.some((p) => p.rental_id === r.id && p.old_vehicle_id === v.id))
+  .flatMap((v) => { const legs = legsOfCar(v); return finesOfCar(v).filter((f) => !f.rental_id && ['new', 'unmatched'].includes(f.status) && whoOf(f, legs).rental === r.id); });
+async function printAgreement(id) {
+  const find = () => S.data.rentals.find((x) => x.id === id);
+  const n = unlinkedFines(find()).length;
+  if (n && S.can('fines', 'write') && await confirmBox(`${n} ${t('Salik or fines of this car in these dates are not linked to an agreement yet. Match all new fines to their rentals now, so they are charged and printed?')}`)) {
+    try { await S.backend.rpc('match_fines'); await reload('fines'); } catch (e) { toast(e.message, 'err'); }
+  }
+  printContract(find(), await contractData(find()));
+}
 
 // ── Printable contract ───────────────────────────────────────────────────────
-function printContract(r) {
+function printContract(r, d) {
   const x = lookups(S.data); const c = x.customers[r.customer_id]; const v = x.vehicles[r.vehicle_id]; const s = S.settings || {};
-  const b = x.balances[r.id] || {};
-  const fx = finesOf(r, b); const cf = contractFines(r);
+  const b = d.balance;
+  const fx = finesOf(r, b, d.invoices); const cf = contractFines(r, d);
   const finesTotal = round2(fx.fines + cf.pending); const allTotal = round2(fx.all + cf.pending); const balance = round2(num(b.balance) + cf.pending);
   printDoc('Rental Agreement · عقد إيجار', r.ref, html`
     <div class="cols">
@@ -1027,8 +1050,8 @@ function printContract(r) {
         return html`<tr><th>Salik · سالك</th><td>${w('salik')}</td><th>Darb · درب</th><td>${w('darb')}</td></tr>`; })()}</table>
     ${cf.rows.length ? html`<h3>Salik, Darb &amp; fines · سالك ودرب والمخالفات</h3>
       <table class="fines"><thead><tr><th>Kind</th><th>Location / details</th><th>Total</th></tr></thead>
-        <tbody>${cf.rows.map((f) => html`<tr><td>${f.kind}</td><td>${f.location}</td><td>${money(f.total)}</td></tr>`)}
-        <tr><td colspan="2"><b>Total</b></td><td><b>${money(finesTotal)}</b></td></tr></tbody></table>` : ''}
+        <tbody>${cf.rows.map((f) => html`<tr><td>${f.kind}</td><td>${f.location}${f.note ? ` (${f.note})` : ''}</td><td>${money(f.total)}</td></tr>`)}
+        <tr><td colspan="2"><b>${cf.rows.some((f) => f.note) ? 'Total charged' : 'Total'}</b></td><td><b>${money(finesTotal)}</b></td></tr></tbody></table>` : ''}
     <ol class="terms"><li>The hirer is responsible for all traffic fines, Salik and Darb tolls and parking charges during the rental, plus an admin fee. Salik and Darb are charged at the price per crossing above (never less than the toll itself; free crossings are not charged). They are invoiced when the car is returned or when the authority reports them.</li>
       <li>The car must be returned with the same fuel level. Late returns are charged per started day after a 1-hour grace period.</li>
       <li>Only the named hirer may drive the car. Smoking is not permitted.</li><li>The deposit is returned after fines are checked.</li></ol>
@@ -1048,7 +1071,7 @@ function wire(root, inModal = false) {
     handover: (id) => { after(); handOver(find(id)); },
     return: (id) => { after(); returnCar(find(id)); },
     pay: (id) => { after(); takePayment(find(id)); },
-    print: (id) => printContract(find(id)),
+    print: (id) => printAgreement(id),
     cancel: (id) => { after(); cancelBooking(find(id)); },
     endchange: (id) => { after(); changeEnd(find(id)); },
     replace: (id) => { after(); replaceVehicle(find(id)); },
