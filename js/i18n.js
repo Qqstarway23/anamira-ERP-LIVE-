@@ -209,3 +209,5 @@ Object.assign(AR, { 'View only': 'عرض فقط', 'Admin (view only)': 'مدير
   'View only: your account can look at everything but cannot add, change or delete anything.': 'عرض فقط: يمكن لحسابك رؤية كل شيء لكن لا يمكنه الإضافة أو التعديل أو الحذف.' });
 // v3.40: who entered an expense and which account paid it
 Object.assign(AR, { 'Paid from': 'دُفع من', 'Entered by': 'أدخله', 'Another user': 'مستخدم آخر' });
+// v3.42: charges of the car that are not linked to its agreement yet, asked before printing a contract
+Object.assign(AR, { 'Salik or fines of this car in these dates are not linked to an agreement yet. Match all new fines to their rentals now, so they are charged and printed?': 'سالك أو مخالفات لهذه السيارة في هذه التواريخ غير مرتبطة بعقد بعد. هل تريد مطابقة كل المخالفات الجديدة مع إيجاراتها الآن لتُحمّل وتُطبع؟' });
