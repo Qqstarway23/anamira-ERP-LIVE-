@@ -1,4 +1,4 @@
-# Anamira Car Rental · ERP v3.47
+# Anamira Car Rental · ERP v3.48
 
 A simple, systematic ERP for a car rental business in the UAE. It runs as a static site on GitHub Pages, and the data lives in Supabase (Postgres, Auth and Realtime).
 
@@ -28,6 +28,13 @@ Press **Try the demo** on the login page to look around with sample data. The de
 | Team, Activity | Approve users, set role, branch and department, see the access matrix; a log of every change with the before → after values |
 
 English and Arabic (RTL), light and dark themes, and it works on phones.
+
+## A supplier can have its own payable account (v3.48)
+
+* **Suppliers → Edit → Payable account**, for example *2101 · Etisalat*. The supplier's bills and payments are then booked there instead of the usual supplier payables account (2100), so the General ledger of that account shows them. Empty = as before.
+* Setting or changing it also moves the bills and payments already entered: each entry is reversed and posted again on its own date with the same amounts (hidden as a correction pair). Refused as a whole when one is in a closed month.
+* Admin, manager and accountant only; it must be an active liability account.
+* SQL: `migrations/20261230000005_supplier_payable_account.sql` (one column; changes no entry by itself). Test: `tests/34_supplier_payable_account.sql`.
 
 ## Expenses paid from an owner's current account, or from a new account (v3.47)
 

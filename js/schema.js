@@ -85,6 +85,7 @@ const fxFields = [
   { key: 'currency', label: 'Currency', type: 'select', req: true, def: () => 'AED', options: (d) => currencyOpts(d) },
   { key: 'fx_rate', label: 'Exchange rate', type: 'number', step: '0.000001', min: 0, help: 'Leave 1 to use the rate in the currency list.', def: 1, show: (v) => v.currency && v.currency !== 'AED' },
 ];
+const hasPayable = () => S.data.suppliers.some((s) => 'payable_account_id' in s);
 const cashField = (label) => ({ key: 'cash_account_id', label, type: 'ref', ref: 'accounts', refLabel: acctLabel, refFilter: isCashAcct, help: 'Leave empty to use the account set for the method.' });
 const fxNote = (r) => (r.currency && r.currency !== 'AED' ? html`<small class="muted block">${r.currency} ${money(r.amount, false)} @ ${r.fx_rate}</small>` : '');
 export const VOUCHER_PURPOSES = ['bill', 'advance', 'salary', 'recovery', 'reimbursement', 'refund', 'expense', 'rent', 'loan', 'asset', 'income', 'deposit', 'other'];
@@ -416,9 +417,12 @@ export const RESOURCES = {
       { key: 'contact_person', label: 'Contact person', max: 120 }, { key: 'phone', label: 'Phone', type: 'tel', max: 30 },
       { key: 'email', label: 'Email', type: 'email', max: 120 }, { key: 'trn', label: 'TRN', max: 20 },
       { key: 'address', label: 'Address', max: 200 }, { key: 'active', label: 'Active', type: 'checkbox', def: true },
+      // v3.48: shown once the database has the column (20261230000005_supplier_payable_account.sql)
+      { key: 'payable_account_id', label: 'Payable account', type: 'ref', ref: 'accounts', refLabel: acctLabel, refFilter: (x) => postable(x) && x.type === 'liability' && x.subtype !== 'vat_output', show: hasPayable,
+        help: 'Leave empty to use the usual supplier payables account. A change moves the bills and payments already entered too.' },
       { key: 'notes', label: 'Notes', type: 'textarea', span: true },
     ],
-    fromForm: (v) => { const out = { ...v }; if (!out.code) delete out.code; return out; },
+    fromForm: (v) => { const out = { ...v }; if (!out.code) delete out.code; if (!hasPayable()) delete out.payable_account_id; return out; },
     columns: [
       { label: 'Code', cell: (r) => html`<span class="mono">${r.code}</span>`, key: 'code' },
       { label: 'Name', cell: (r) => html`<b>${r.name}</b><small class="muted block">${t(r.category)}${r.contact_person ? ' · ' + r.contact_person : ''}</small>`, key: 'name' },

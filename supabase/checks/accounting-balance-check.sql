@@ -35,13 +35,13 @@ want as (
 v_ap as (
   select v.* from public.vouchers v
    where v.status = 'posted' and v.party_type = 'supplier'
-     and (v.account_id = (select account_id from ap)
+     and (v.account_id = coalesce((select (to_jsonb(s)->>'payable_account_id')::uuid from public.suppliers s where s.id = v.supplier_id), (select account_id from ap))
           or (v.account_id is null and (v.direction = 'receipt' or v.purpose in ('bill','advance','refund','other'))))),
 sup as (
   select s.id, s.code, s.name,
          coalesce((select sum(b.total) from public.bills b where b.supplier_id = s.id and b.status = 'open' and b.total > 0), 0)
        - coalesce((select sum(case when v.direction = 'payment' then v.amount_base else -v.amount_base end) from v_ap v where v.supplier_id = s.id), 0) as expected,
-         coalesce((select sum(l.credit - l.debit) from pl l where l.supplier_id = s.id and l.account_id = (select account_id from ap)), 0) as books
+         coalesce((select sum(l.credit - l.debit) from pl l where l.supplier_id = s.id and l.account_id = coalesce((to_jsonb(s)->>'payable_account_id')::uuid, (select account_id from ap))), 0) as books
     from public.suppliers s),
 cus as (
   select c.id, c.code, c.full_name,

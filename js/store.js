@@ -12,7 +12,7 @@ const DEPENDS = {
   payments: ['rental_balances', 'invoice_balances', 'allocations', 'journals'], invoices: ['rental_balances', 'invoice_balances', 'fines', 'journals'],
   fines: ['invoices', 'invoice_balances', 'rental_balances', 'journals'],
   maintenance: ['vehicles', 'damages'], movements: ['vehicles', 'inspections', 'damages'], inspections: ['damages'],
-  bills: ['bill_balances', 'journals'], vouchers: ['bill_balances', 'allocations', 'journals'], expenses: ['journals'],
+  suppliers: ['journals'], bills: ['bill_balances', 'journals'], vouchers: ['bill_balances', 'allocations', 'journals'], expenses: ['journals'],
   allocations: ['bill_balances', 'invoice_balances', 'journals'], assets: ['asset_balances', 'journals'], journals: ['asset_balances'],
   accounts: ['gl_mappings'],
 };

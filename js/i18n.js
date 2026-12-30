@@ -226,3 +226,6 @@ Object.assign(AR, { 'All paid': 'مدفوع بالكامل', 'With sub-accounts'
   'There are entries before the "From" date.': 'توجد قيود قبل تاريخ "من".',
   'Not in the ledger yet, still a draft or waiting for approval': 'ليست في دفتر الأستاذ بعد، ما زالت مسودة أو بانتظار الموافقة',
   'This lists every line that names the supplier, also the cost side of a bill. For what is owed to them, open the': 'تعرض هذه القائمة كل سطر يذكر المورد، بما في ذلك جانب التكلفة في الفاتورة. لمعرفة المستحق له افتح' });
+// v3.48: a supplier's own payable account
+Object.assign(AR, { 'Payable account': 'حساب الذمم الدائنة',
+  'Leave empty to use the usual supplier payables account. A change moves the bills and payments already entered too.': 'اتركه فارغًا لاستخدام حساب ذمم الموردين المعتاد. أي تغيير ينقل أيضًا الفواتير والدفعات المدخلة سابقًا.' });

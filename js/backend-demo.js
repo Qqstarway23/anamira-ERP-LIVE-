@@ -214,6 +214,7 @@ function upgradeAccounting(db, fresh) {
     cash_account_id: v.cash_account_id ?? null, account_id: v.account_id ?? null, submitted_by: v.submitted_by ?? v.created_by ?? null, submitted_at: v.submitted_at ?? v.created_at ?? null,
     approved_by: null, approved_at: null, cancel_reason: '', cancelled_at: null, cancelled_by: null }));
   db.bills.forEach((b) => { b.account_id ??= null; });
+  db.suppliers.forEach((s) => { s.payable_account_id ??= null; });
   db.expenses.forEach((e) => { e.account_id ??= null; e.cash_account_id ??= null; e.supplier_id ??= null; e.invoice_no ??= ''; e.car_text ??= ''; });
   // Old supplier payments for bills: link each to the oldest open bill of that supplier, up to what is still owed.
   const owed = new Map(db.bills.filter((b) => b.status === 'open').map((b) => [b.id, round2(+b.amount + +b.vat)]));
@@ -358,9 +359,12 @@ export function createDemoBackend() {
   const restore = (snap) => { const keep = { photos: db.photos, docs: db.docs }; for (const k of Object.keys(db)) delete db[k]; Object.assign(db, JSON.parse(snap), keep); };
   function tx(fn) {
     const snap = JSON.stringify({ ...db, photos: undefined, docs: undefined }); const before = sig();
+    const apOf = () => new Map(db.suppliers.map((s) => [s.id, s.payable_account_id || null])); const ap0 = apOf();
     try {
       const out = fn(); const after = sig();
       for (const t of GL_DOCS) for (const id of new Set([...before[t].keys(), ...after[t].keys()])) if (before[t].get(id) !== after[t].get(id)) gl.syncDoc(t, id);
+      // v3.48: a supplier's new payable account moves their bills and payments (suppliers_payable_after in the database)
+      for (const [sid, a] of apOf()) if (ap0.has(sid) && ap0.get(sid) !== a) for (const t of ['bills', 'vouchers']) db[t].filter((x) => x.supplier_id === sid).forEach((x) => gl.syncDoc(t, x.id));
       save(); return out;
     } catch (e) { restore(snap); throw e; }
   }
@@ -653,7 +657,7 @@ export function createDemoBackend() {
     operational_cars: { year: null, plate: '', color: '', notes: '', active: true },
     branches: { address: '', phone: '', active: true }, departments: { active: true }, masters: { parent: '', sort: 0, active: true },
     employees: { designation: '', department_id: null, branch_id: null, phone: '', email: '', emirates_id: '', passport_number: '', license_number: '', license_expiry: null, joined_on: null, active: true, notes: '' },
-    suppliers: { category: 'other', contact_person: '', phone: '', email: '', trn: '', address: '', active: true, notes: '' },
+    suppliers: { category: 'other', contact_person: '', phone: '', email: '', trn: '', address: '', active: true, notes: '', payable_account_id: null },
     tariff_groups: { description: '', active: true },
     tariff_cards: { customer_id: null, valid_to: null, weekly_rate: 0, monthly_rate: 0, km_per_day: 0, extra_km_rate: 0, active: true, notes: '' },
     movements: { kind: 'nrm', from_branch_id: null, to_branch_id: null, purpose: '', status: 'open', expected_in_at: null, fuel_out: 'full', in_at: null, odometer_in: null, fuel_in: null, notes: '' },
@@ -690,6 +694,10 @@ export function createDemoBackend() {
     if (['rentals', 'payments', 'invoices'].includes(table) && next.customer_id && next.customer_id !== prev?.customer_id && find('customers', next.customer_id)?.deleted_at) throw new Error('This customer account was deleted by the super admin');
     if (table === 'customers') { if (!prev && !next.code) next.code = nextRef('C-', 'customer'); uniq('customers', 'code', next.code, next.id, 'This code is already used.'); }
     if (table === 'suppliers') { if (!prev && !next.code) next.code = nextRef('S-', 'supplier'); uniq('suppliers', 'code', next.code, next.id, 'This code is already used.'); }
+    if (table === 'suppliers' && next.payable_account_id && next.payable_account_id !== prev?.payable_account_id) {
+      const a = find('accounts', next.payable_account_id);
+      if (!a || a.type !== 'liability' || a.subtype === 'vat_output' || !a.postable || a.active === false) throw new Error('The payable account must be an active liability account that can be posted to');
+    }
     if (table === 'employees') { if (!prev && !next.code) next.code = nextRef('E-', 'employee'); uniq('employees', 'code', next.code, next.id, 'This code is already used.'); }
     if (table === 'branches') uniq('branches', 'code', next.code, next.id, 'This code is already used.');
     if (table === 'operational_cars') {   // private.operational_cars_before + operational_cars_uq
@@ -1340,7 +1348,7 @@ export function createDemoBackend() {
           tariff_groups: () => db.tariff_cards.some((c) => c.tariff_group_id === id),
           operational_cars: () => db.expenses.some((e) => e.operational_car_id === id),
           accounts: () => db.journal_lines.some((l) => l.account_id === id) || db.gl_mappings.some((m) => m.account_id === id) || db.accounts.some((a) => a.parent_id === id)
-            || ['payments', 'vouchers', 'expenses'].some((t) => db[t].some((x) => x.cash_account_id === id)) || ['bills', 'expenses', 'vouchers'].some((t) => db[t].some((x) => x.account_id === id)) || db.assets.some((a) => a.asset_account_id === id),
+            || ['payments', 'vouchers', 'expenses'].some((t) => db[t].some((x) => x.cash_account_id === id)) || ['bills', 'expenses', 'vouchers'].some((t) => db[t].some((x) => x.account_id === id)) || db.suppliers.some((x) => x.payable_account_id === id) || db.assets.some((a) => a.asset_account_id === id),
           currencies: () => id === (db.settings.currency || 'AED') || db.payments.some((p) => p.currency === id) || db.vouchers.some((v) => v.currency === id),
           assets: () => db.journal_lines.some((l) => l.asset_id === id),
           maintenance: () => false,
