@@ -41,14 +41,16 @@ export function printInvoice(inv) {
 
 
 // ── Supporting documents (PDF or image) on any money document ──
-export async function openFiles(entity, id, title) {
+// also: [[entity, id], …] more records whose files are listed too (v3.43: a journal entry and the document it was made from);
+// a new file is attached to the first one.
+export async function openFiles(entity, id, title, also = []) {
   const canAdd = S.can('attachments', 'write'); const canDel = S.can('attachments', 'remove');
   const w = openModal({ title: `${t('Documents')} · ${title}`, body: html`<div data-files><p class="muted">${t('Loading…')}</p></div>
     ${canAdd ? html`<label class="btn ghost file-btn">${icon('upload')} ${t('Attach a file')}<input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" hidden data-up></label>
       <p class="muted small">${t('PDF, JPG, PNG or WEBP, up to 10 MB.')}</p>` : ''}` });
   const box = w.querySelector('[data-files]');
   const draw = async () => {
-    const rows = (await S.backend.listBy('attachments', 'entity_id', id)).filter((a) => a.entity === entity);
+    const rows = (await Promise.all([[entity, id], ...also].map(async ([en, eid]) => (await S.backend.listBy('attachments', 'entity_id', eid)).filter((a) => a.entity === en)))).flat();
     box.innerHTML = (rows.length ? table(rows, [
       { label: 'File', cell: (a) => html`<b>${a.file_name || a.path.split('/').pop()}</b>` },
       { label: 'Added', cell: (a) => fmtDateTime(a.created_at) },
@@ -68,7 +70,7 @@ export async function openFiles(entity, id, title) {
           window.open(url, '_blank', 'noopener');
         }
         if (b.dataset.act === 'rm' && await confirmBox(`${t('Delete')} ${att.file_name}?`, { okText: t('Yes, delete'), danger: true })) {
-          await S.backend.removeDoc(att); toast(t('Deleted')); openFiles(entity, id, title);
+          await S.backend.removeDoc(att); toast(t('Deleted')); openFiles(entity, id, title, also);
         }
       } catch (ex) { toast(ex.message, 'err'); }
     };

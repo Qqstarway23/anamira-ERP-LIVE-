@@ -65,6 +65,8 @@ const DOC_PAGE = { rental: 'rentals', invoice: 'invoices', payment: 'payments', 
   allocation: 'payments', fine: 'fines', depreciation: 'accounting?tab=assets', disposal: 'accounting?tab=assets' };
 const DOC_TABLE = { rental: 'rentals', invoice: 'invoices', payment: 'payments', bill: 'bills', expense: 'expenses', voucher: 'vouchers',
   allocation: 'allocations', fine: 'fines', depreciation: 'assets', disposal: 'assets' };
+// the documents that can hold files (attachments.entity)
+const FILE_TABLE = { invoice: 'invoices', payment: 'payments', bill: 'bills', expense: 'expenses', voucher: 'vouchers', disposal: 'assets' };
 // v3.30: for the super admin also a reversal the system made and an entry it already reversed (a correction pair):
 // Edit and Delete open the document they belong to.
 const isDocEntry = (j) => j.source_type !== 'manual' && !j.deleted_at && DOC_PAGE[j.source_type]
@@ -254,7 +256,12 @@ function journalActions() {
   return {
     jprint: async (id) => { const j = find(id); printDoc(`Journal voucher · قيد يومية`, j.ref, html`${j.status !== 'posted' ? html`<p class="void-stamp">${j.status.toUpperCase()}</p>` : ''}${journalBody(j, await journalLines(id))}
       <div class="sign three"><div>Prepared by<br><small>${who(j.created_by)}</small></div><div>Approved by<br><small>${who(j.approved_by)}</small></div><div>Posted by<br><small>${who(j.posted_by)}</small></div></div>`, { date: j.entry_date }); },
-    jfiles: (id) => openFiles('journals', id, find(id).ref),
+    // v3.43: an entry made from a document shows (and adds to) the files of that document, plus any attached to the entry
+    jfiles: (id) => {
+      const j = find(id); const src = FILE_TABLE[j.source_type];
+      if (src && S.data[src].some((r) => r.id === j.source_id)) openFiles(src, j.source_id, `${j.ref} · ${j.source_ref || t(SOURCE[j.source_type])}`, [['journals', id]]);
+      else openFiles('journals', id, j.ref);
+    },
     jedit: (id) => { closeModal(); openJournalEditor(find(id)); },
     jeditp: (id) => { closeModal(); openJournalEditor(find(id), 'posted'); },
     jdup: (id) => { closeModal(); openJournalEditor(find(id), 'copy'); },
@@ -315,7 +322,7 @@ const journalsTab = (el) => {
       ${isAdmin() ? t('As an admin you can edit or delete a posted manual entry: an edit reverses it and posts the changed entry with a new number; a delete reverses it on its own date and hides both.') : ''}
       ${t('Edit and Delete on an entry made from a document open that document.')}
       ${t('An entry and the reversal that cancels it because it or its document was edited or deleted add up to zero: they are hidden here, in the General ledger and in their exports. Show corrections lists them.')}</p>`,
-    rowActions: (j) => html`${actBtn('jview', j.id, 'eye', 'Open')}${editDeleteButtons(j)}${canDupJ(j) ? actBtn('jdup', j.id, 'copy', 'Duplicate') : ''}`,
+    rowActions: (j) => html`${actBtn('jview', j.id, 'eye', 'Open')}${actBtn('jfiles', j.id, 'file-text', 'Documents')}${editDeleteButtons(j)}${canDupJ(j) ? actBtn('jdup', j.id, 'copy', 'Duplicate') : ''}`,
   });
   v.wire(el, { jnew: () => openJournalEditor(), jview: (id) => openJournal(id), ...journalActions() });
   v.render(el); return () => v.render(el);
@@ -393,7 +400,7 @@ const ledgerTab = (el, params) => {
   };
   // v3.30: the super admin gets Open, Edit, Delete and Duplicate of each line's entry, as in Journal entries
   const ledgerActions = (r) => { const j = r.journal_id && S.data.journals.find((x) => x.id === r.journal_id); if (!j) return '';
-    return html`${actBtn('jview', j.id, 'eye', 'Open')}${editDeleteButtons(j)}${canDupJ(j) ? actBtn('jdup', j.id, 'copy', 'Duplicate') : ''}`; };
+    return html`${actBtn('jview', j.id, 'eye', 'Open')}${actBtn('jfiles', j.id, 'file-text', 'Documents')}${editDeleteButtons(j)}${canDupJ(j) ? actBtn('jdup', j.id, 'copy', 'Duplicate') : ''}`; };
   el.addEventListener('change', (e) => { const k = e.target.dataset.k; if (k) { st[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value; run(); } });
   const corrNote = () => (st.corr ? 'corrections shown' : 'corrections hidden');
   wireActions(el, {

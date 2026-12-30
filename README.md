@@ -32,6 +32,7 @@ English and Arabic (RTL), light and dark themes, and it works on phones.
 ## Admins edit posted vouchers (v3.43)
 
 * Money → Vouchers → **Edit**: an admin can now change the party, purpose, amount, date, method and accounts of a voucher that is already posted. It keeps its number, and its journal entry is reversed and posted again with the new values. Before, only the note and cheque number could change, even for the super admin.
+* Accounting → Journal entries and General ledger: every entry has **Documents** next to Open, Edit, Duplicate and Delete. For an entry made from a bill, voucher, expense, payment or invoice it shows the files attached to that document.
 * Managers and accountants still change only the note and cheque number. A cancelled voucher stays as it is. The amount cannot go below what is allocated to bills.
 * SQL: `migrations/20261230000003_admin_edit_vouchers.sql` (changes no row). Test: `tests/32_admin_edit_vouchers.sql`.
 
