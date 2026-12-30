@@ -98,7 +98,7 @@ export async function openDeleteCustomer(id) {
   });
 }
 
-// paidUp: also list the suppliers whose bills are all paid (balance 0) (v3.43)
+// paidUp: also list the suppliers whose bills are all paid (balance 0) (v3.44)
 export function agingRows(kind, asOf, paidUp = false) {
   const K = KINDS[kind];
   return K.rows().map((p) => {

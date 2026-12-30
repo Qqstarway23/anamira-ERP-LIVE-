@@ -48,7 +48,7 @@ export function voucherHitsParty(v, d) {
 }
 
 // Supplier: credit = bills (we owe them); debit = payment vouchers. Balance shown as amount payable.
-// v3.43: an expense with this supplier was paid when it was entered, so it stands on both sides and leaves the balance
+// v3.44: an expense with this supplier was paid when it was entered, so it stands on both sides and leaves the balance
 // alone (paid: true, left out of the age analysis). Before, a supplier paid only through Expenses had an empty statement.
 export function supplierEntries(supplierId, d, asOf) {
   const out = [];
@@ -115,7 +115,7 @@ export function supplierAging(supplierId, d, asOf) {
   return ageItems(e.filter((x) => x.credit > 0).map((x) => ({ date: x.date, amount: x.credit })), e.reduce((a, x) => a + num(x.debit), 0), asOf);
 }
 
-// v3.43 General ledger of a main account: the ledgers of the account and of its sub-accounts (one gl_ledger result each)
+// v3.44 General ledger of a main account: the ledgers of the account and of its sub-accounts (one gl_ledger result each)
 // as one list by date, with one opening balance and one running balance.
 export function mergeLedgers(list) {
   if (list.length < 2) return list[0] || [];

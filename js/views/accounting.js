@@ -361,7 +361,7 @@ const chartTab = (el) => {
 const ledgerTab = (el, params) => {
   const st = { account: params?.get('account') || '', party: '', from: fyStart(), to: todayISO(), branch: '', corr: false, subs: true };
   let rows = null; let later = []; let earlier = false; let runNo = 0;
-  // v3.43: a main account shows its own entries and those of its sub-accounts (like the statements), unless unticked.
+  // v3.44: a main account shows its own entries and those of its sub-accounts (like the statements), unless unticked.
   const hasSubs = (id) => S.data.accounts.some((a) => a.parent_id === id);
   const accts = () => S.data.accounts.filter((a) => !a.is_category && ((a.postable && a.active !== false) || hasSubs(a.id) || a.id === st.account)).sort((a, b) => a.code.localeCompare(b.code));
   const picked = () => (!st.account ? [null] : st.subs ? withSubs(st.account, S.data.accounts) : [st.account]);
@@ -390,7 +390,7 @@ const ledgerTab = (el, params) => {
     }
     if (no !== runNo) return;   // another account or date was picked meanwhile
     rows = got; draw();
-    // v3.43: say so when there are entries outside the dates, instead of only "No entries in this period"
+    // v3.44: say so when there are entries outside the dates, instead of only "No entries in this period"
     try {
       const real = (l) => l.filter((r) => !r.is_opening);
       const after = st.to ? real(await fetchAll({ ...args, p_from: nextDay(st.to), p_to: null })) : [];
