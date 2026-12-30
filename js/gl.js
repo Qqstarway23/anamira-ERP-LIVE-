@@ -232,7 +232,7 @@ export function createGL(db, ctx) {
         const br = find('vehicles', b.vehicle_id)?.branch_id;
         ln = [jl(b.account_id || gl(`bill_${b.category}`), b.amount, 0, b.description || b.category, { b: br, v: b.vehicle_id, s: b.supplier_id }),
           jl(gl('vat_input'), b.vat, 0, 'VAT', { v: b.vehicle_id, s: b.supplier_id, t: b.amount }),
-          jl(gl('ap'), 0, total(b), `Bill ${b.ref}${b.bill_no ? ` / ${b.bill_no}` : ''}`, { s: b.supplier_id })];
+          jl(supplierAp(b.supplier_id), 0, total(b), `Bill ${b.ref}${b.bill_no ? ` / ${b.bill_no}` : ''}`, { s: b.supplier_id })];
       }
       sync('bill', id, b?.bill_date, b?.ref, `Supplier bill ${b?.ref || ''}`, ln);
     },
@@ -268,14 +268,16 @@ export function createGL(db, ctx) {
       sync('fine', id, day(f?.occurred_at || new Date().toISOString()), f?.reference || f?.kind, `Fine charged to employee · ${f?.kind || ''} ${f?.reference || ''}`, ln);
     },
   };
+  // v3.48: the supplier's own payable account, else the usual one (private.supplier_ap)
+  const supplierAp = (id) => find('suppliers', id)?.payable_account_id || gl('ap');
   function voucherCounter(v) {
     if (v.account_id) return v.account_id;
     if (v.direction === 'payment') {
-      if (v.party_type === 'supplier' && ['bill', 'advance', 'refund', 'other'].includes(v.purpose)) return gl('ap');
+      if (v.party_type === 'supplier' && ['bill', 'advance', 'refund', 'other'].includes(v.purpose)) return supplierAp(v.supplier_id);
       if (v.party_type === 'employee' && v.purpose === 'advance') return gl('emp_receivable');
       return gl({ salary: 'vp_salary', rent: 'exp_rent', loan: 'loans', asset: 'asset_purchase', reimbursement: 'vp_reimbursement', deposit: 'deposits_held', expense: 'vp_expense' }[v.purpose] || 'vp_other');
     }
-    if (v.party_type === 'supplier') return gl('ap');
+    if (v.party_type === 'supplier') return supplierAp(v.supplier_id);
     if (v.party_type === 'employee' && ['recovery', 'advance', 'refund', 'other'].includes(v.purpose)) return gl('emp_receivable');
     return gl({ loan: 'loans', deposit: 'deposits_held', asset: 'asset_disposal' }[v.purpose] || 'vr_other');
   }

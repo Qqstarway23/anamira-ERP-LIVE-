@@ -42,7 +42,7 @@ const mapped = (d, key) => (d.gl_mappings || []).find((m) => m.key === key)?.acc
 export function voucherHitsParty(v, d) {
   const key = v.party_type === 'supplier' ? 'ap' : v.party_type === 'employee' ? 'emp_receivable' : null;
   if (!key) return false;
-  if (v.account_id) { const a = mapped(d, key); return !!a && v.account_id === a; }
+  if (v.account_id) { const a = (v.party_type === 'supplier' && (d.suppliers || []).find((s) => s.id === v.supplier_id)?.payable_account_id) || mapped(d, key); return !!a && v.account_id === a; }
   if (v.party_type === 'supplier') return v.direction !== 'payment' || ['bill', 'advance', 'refund', 'other'].includes(v.purpose);
   return v.direction === 'payment' ? v.purpose === 'advance' : ['recovery', 'advance', 'refund', 'other'].includes(v.purpose);
 }

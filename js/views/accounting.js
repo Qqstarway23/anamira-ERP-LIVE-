@@ -381,7 +381,7 @@ const ledgerTab = (el, params) => {
     const mapped = (k) => S.data.gl_mappings.find((m) => m.key === k)?.account_id;
     return S.data.vouchers.filter((v) => ['draft', 'pending'].includes(v.status)
       && (!st.party || (pt === 'supplier' && v.supplier_id === pid) || (pt === 'employee' && v.employee_id === pid))
-      && (!st.account || ids.includes(v.cash_account_id || mapped(`cash_${v.method}`)) || ids.includes(v.account_id || (v.party_type === 'supplier' ? mapped('ap') : ''))));
+      && (!st.account || ids.includes(v.cash_account_id || mapped(`cash_${v.method}`)) || ids.includes(v.account_id || (v.party_type === 'supplier' ? S.data.suppliers.find((s) => s.id === v.supplier_id)?.payable_account_id || mapped('ap') : ''))));
   };
   const run = async () => {
     const no = ++runNo;
