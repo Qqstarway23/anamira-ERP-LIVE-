@@ -29,6 +29,11 @@ Press **Try the demo** on the login page to look around with sample data. The de
 
 English and Arabic (RTL), light and dark themes, and it works on phones.
 
+## New "Paid from" account on an expense (v3.45)
+
+* Money → Expenses → New or Edit: **Paid from** can be **Account in the list** or **New account (type the name)**, for example Okto Current Account. Saving adds it to the chart of accounts under 1020 Bank account (or 1010 Cash on hand) with the next free code, and the expense is posted against it. From then on it is in every "Paid from" list.
+* Only admins and accountants, who may already add accounts; managers pick from the list. A name that is already used is refused. No SQL.
+
 ## Admins get every super admin tool in Operations, Money, Accounting and Reports (v3.39)
 
 * Every admin (not only the super admin) can now: **Edit days**, **Correct return time** and **Edit price** on agreements; **Delete Salik or fines** of an agreement; **Edit / Revoke / Delete payment** (rental window and Money → Payments); **Delete invoice**; **Delete customer account** (Money → Accounts → Customers). Accounting and Reports had nothing left that was super admin only (v3.33).
