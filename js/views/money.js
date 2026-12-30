@@ -2,7 +2,7 @@
 import { html, icon, money, fmtDate, fmtDateTime, plate, num, round2, payBase, vchBase, todayISO } from '../util.js';
 import { t } from '../i18n.js';
 import { actBtn, confirmBox, toast, openModal, closeModal, formModal, table, empty, badge } from '../ui.js';
-import { lookups, nameOf, RESOURCES, acctLabel, isCashAcct, nextSubCode } from '../schema.js';
+import { lookups, nameOf, RESOURCES, acctLabel, isExpensePaidFrom, nextSubCode } from '../schema.js';
 import { fineCharged, PRICED_TOLLS } from '../rules.js';
 import { recordsView } from './records.js';
 import { printDoc, amountInWords } from './doc.js';
@@ -331,10 +331,12 @@ export function expenseMultiCar() {
   };
 }
 
-// v3.47: "Paid from" on an expense can also add a cash or bank account that is not in the list yet: type its name (for
-// example Okto Current Account). It is saved in the chart of accounts under 1020 Bank account or 1010 Cash on hand and is
-// in the list from then on. Only for people who may add accounts (admin, accountant); the database checks it too.
-const NA = 'na_'; const CASH_MAIN = { bank: '1020', cash: '1010' };
+// v3.47: "Paid from" on an expense can also add an account that is not in the list yet: type its name. It is saved in
+// the chart of accounts under 1020 Bank account, 1010 Cash on hand or 3000 Equity (an owner's current account) and is in
+// the list from then on. Only for people who may add accounts (admin, accountant); the database checks it too.
+const NA = 'na_'; const PAID_MAIN = { bank: ['asset', '1020'], cash: ['asset', '1010'], equity: ['equity', '3000'] };
+// "Okto Current Account" and "Current Account Okto" are the same account
+const nameKey = (s) => String(s || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).sort().join(' ');
 export function expensePaidFromForm() {
   let created = null; // after a failed save the same account is updated, not created twice
   return {
@@ -346,23 +348,23 @@ export function expensePaidFromForm() {
         { key: 'from_mode', label: 'Paid from', type: 'select', req: true, def: 'existing',
           options: [['existing', t('Account in the list')], ['new', t('New account (type the name)')]] },
         { ...f, label: 'Paid from account', show: (v) => !isNew(v) },
-        { key: `${NA}name`, label: 'New account name', req: true, max: 120, placeholder: 'e.g. Okto Current Account', show: isNew },
+        { key: `${NA}name`, label: 'New account name', req: true, max: 120, placeholder: 'e.g. Emirates NBD', show: isNew },
         { key: `${NA}subtype`, label: 'Account type', type: 'select', req: true, def: 'bank', show: isNew,
-          options: [['bank', t('Bank or current account')], ['cash', t('Cash or petty cash')]] },
+          options: [['bank', t('Bank account')], ['cash', t('Cash or petty cash')], ['equity', t("Owner's current account")]] },
       ]));
     },
     beforeSave: async (vals) => {
       const out = { ...vals };
       if (out.from_mode === 'new') {
-        const name = String(out[`${NA}name`] || '').trim(); const subtype = out[`${NA}subtype`] === 'cash' ? 'cash' : 'bank';
+        const name = String(out[`${NA}name`] || '').trim(); const subtype = PAID_MAIN[out[`${NA}subtype`]] ? out[`${NA}subtype`] : 'bank'; const [type, top] = PAID_MAIN[subtype];
         if (!name) throw new Error(t('Type the name of the new account.'));
         const others = S.data.accounts.filter((a) => a.id !== created?.id);
-        const dup = others.find((a) => a.name.trim().toLowerCase() === name.toLowerCase());
-        if (dup) throw new Error(`${t('An account with this name already exists')}: ${acctLabel(dup)}. ${isCashAcct(dup) ? t('Pick it under Account in the list.') : t('Use another name, or change it in the chart of accounts.')}`);
-        const main = others.find((a) => a.code === CASH_MAIN[subtype] && a.active !== false && a.subtype === subtype);
-        const code = nextSubCode(main || { code: CASH_MAIN[subtype] }, others);
+        const dup = others.find((a) => nameKey(a.name) === nameKey(name));
+        if (dup) throw new Error(`${t('An account with this name already exists')}: ${acctLabel(dup)}. ${isExpensePaidFrom(dup) ? t('Pick it under Account in the list.') : t('Use another name, or change it in the chart of accounts.')}`);
+        const main = others.find((a) => a.code === top && a.active !== false && a.type === type && (type === 'equity' || a.subtype === subtype));
+        const code = nextSubCode(main || { code: top }, others);
         if (!code) throw new Error(t('No free account code: add the account in the chart of accounts.'));
-        const acc = { code, name, type: 'asset', subtype, parent_id: main?.id ?? null, postable: true, active: true };
+        const acc = { code, name, type, subtype, parent_id: main?.id ?? null, postable: true, active: true };
         created = created ? await S.backend.update('accounts', created.id, acc) : await S.backend.insert('accounts', acc);
         await reload('accounts');
         out.cash_account_id = created.id;

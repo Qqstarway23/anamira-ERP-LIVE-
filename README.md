@@ -29,10 +29,11 @@ Press **Try the demo** on the login page to look around with sample data. The de
 
 English and Arabic (RTL), light and dark themes, and it works on phones.
 
-## New "Paid from" account on an expense (v3.47)
+## Expenses paid from an owner's current account, or from a new account (v3.47)
 
-* Money → Expenses → New or Edit: **Paid from** can be **Account in the list** or **New account (type the name)**, for example Okto Current Account. Saving adds it to the chart of accounts under 1020 Bank account (or 1010 Cash on hand) with the next free code, and the expense is posted against it. From then on it is in every "Paid from" list.
-* Only admins and accountants, who may already add accounts; managers pick from the list. A name that is already used is refused. No SQL.
+* Money → Expenses → **Paid from** also lists owner's equity accounts, for example 3020 Current Account Okto. The expense is debited and the owner's account credited: the company owes the owner more, and no cash or bank balance moves. Payments and vouchers still need a cash or bank account.
+* Admins and accountants can also pick **New account (type the name)**: bank, cash or owner's current account. It is added to the chart of accounts under 1020, 1010 or 3000 with the next free code. A name already used, also with its words in another order, is refused. Managers pick from the list.
+* SQL first: `migrations/20261230000004_expense_paid_by_owner.sql` (changes no row). Test: `tests/33_expense_paid_by_owner.sql`.
 
 ## Admins edit posted vouchers (v3.46)
 

@@ -72,6 +72,8 @@ export const SUBTYPES = {
 };
 // A sub-type that fits the classification, else 'other' (fits every classification).
 export const fitSubtype = (type, subtype) => ((SUBTYPES[type] || []).includes(subtype) ? subtype : 'other');
+// v3.47 (private.is_expense_paid_from): an expense is paid from cash, a bank, or an owner's current account (equity)
+const isPaidFrom = (a) => !!a && (['cash', 'bank'].includes(a.subtype) || (a.type === 'equity' && a.subtype === 'equity' && a.postable));
 export const CATEGORY_CODES = ['1000', '2000', '3000', '4000', '5000'];
 export const cashFlowSection = (subtype) => (['cash', 'bank'].includes(subtype) ? 'cash'
   : ['fixed_asset', 'accumulated_depreciation'].includes(subtype) ? 'investing'
@@ -240,7 +242,7 @@ export function createGL(db, ctx) {
         const d = { b: find('vehicles', e.vehicle_id)?.branch_id, v: e.vehicle_id };
         // v3.16: the expense and VAT lines carry the supplier (none on expenses saved before)
         ln = [jl(e.account_id || gl(`exp_${e.category}`), e.amount, 0, e.description || e.category, { ...d, s: e.supplier_id }), jl(gl('vat_input'), e.vat, 0, 'VAT', { ...d, s: e.supplier_id, t: e.amount }),
-          jl(cashAcct(e.cash_account_id, e.method), 0, total(e), e.method, d)];
+          jl(isPaidFrom(acc(e.cash_account_id)) ? e.cash_account_id : cashAcct(e.cash_account_id, e.method), 0, total(e), e.method, d)];
       }
       const sup = e?.supplier_id ? find('suppliers', e.supplier_id)?.name : '';
       // v3.21: an operational car is named in the description only (it is not a fleet car, so no car cost centre)
@@ -388,7 +390,7 @@ export function createGL(db, ctx) {
       if (next.car_text.length > 80) err('The car typed by hand can have at most 80 characters');
       if (next.car_text && next.car_text !== (prev?.car_text || '') && !ctx.hasRole('admin')) err('Only an admin or the super admin can type in a car by hand. Pick the car from the list.');
       if (next.invoice_no.length > 60) err('The invoice number can have at most 60 characters');
-      if (next.cash_account_id && !['cash', 'bank'].includes(acc(next.cash_account_id)?.subtype)) err('The paid-from account must be a cash or bank account');
+      if (next.cash_account_id && !isPaidFrom(acc(next.cash_account_id))) err("The paid-from account must be a cash, bank or owner's current account");
     }
     if (table === 'allocations') {
       if (prev) { for (const k of ['payment_id', 'invoice_id', 'voucher_id', 'bill_id']) next[k] = prev[k]; }
