@@ -211,3 +211,9 @@ Object.assign(AR, { 'View only': 'عرض فقط', 'Admin (view only)': 'مدير
 Object.assign(AR, { 'Paid from': 'دُفع من', 'Entered by': 'أدخله', 'Another user': 'مستخدم آخر' });
 // v3.42: charges of the car that are not linked to its agreement yet, asked before printing a contract
 Object.assign(AR, { 'Salik or fines of this car in these dates are not linked to an agreement yet. Match all new fines to their rentals now, so they are charged and printed?': 'سالك أو مخالفات لهذه السيارة في هذه التواريخ غير مرتبطة بعقد بعد. هل تريد مطابقة كل المخالفات الجديدة مع إيجاراتها الآن لتُحمّل وتُطبع؟' });
+// v3.44: supplier bills, payments and expenses in the ledger
+Object.assign(AR, { 'All paid': 'مدفوع بالكامل', 'With sub-accounts': 'مع الحسابات الفرعية', 'Show them': 'إظهارها', 'Open vouchers': 'فتح السندات',
+  'Dated after the "To" date, so not in this list': 'تاريخها بعد تاريخ "إلى"، لذلك لا تظهر في هذه القائمة',
+  'There are entries before the "From" date.': 'توجد قيود قبل تاريخ "من".',
+  'Not in the ledger yet, still a draft or waiting for approval': 'ليست في دفتر الأستاذ بعد، ما زالت مسودة أو بانتظار الموافقة',
+  'This lists every line that names the supplier, also the cost side of a bill. For what is owed to them, open the': 'تعرض هذه القائمة كل سطر يذكر المورد، بما في ذلك جانب التكلفة في الفاتورة. لمعرفة المستحق له افتح' });

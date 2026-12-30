@@ -1,4 +1,4 @@
-# Anamira Car Rental · ERP v3.38
+# Anamira Car Rental · ERP v3.44
 
 A simple, systematic ERP for a car rental business in the UAE. It runs as a static site on GitHub Pages, and the data lives in Supabase (Postgres, Auth and Realtime).
 
@@ -28,6 +28,13 @@ Press **Try the demo** on the login page to look around with sample data. The de
 | Team, Activity | Approve users, set role, branch and department, see the access matrix; a log of every change with the before → after values |
 
 English and Arabic (RTL), light and dark themes, and it works on phones.
+
+## Supplier bills, payments and expenses are easy to find in the ledger (v3.44)
+
+* **Money → Accounts → Suppliers** also lists suppliers whose bills are all paid ("All paid"). Before, a bill entered together with its payment left a balance of 0 and the supplier disappeared from the list.
+* A supplier's **statement of account** also shows what was paid to them through **Expenses** (for example Etisalat). It stands on both sides, because it was paid at once, so the balance owed does not change.
+* **Accounting → General ledger**: picking a main account shows its sub-accounts' entries too (untick **With sub-accounts** for its own entries only), and headings that only hold sub-accounts can be picked. The list says when entries are dated outside the chosen dates, and when a voucher is still a draft or waiting for approval and therefore not in the ledger.
+* No SQL and no change to any entry. Read-only check of where each supplier bill, voucher and expense landed: `supabase/checks/supplier-ledger-check.sql`.
 
 ## Admins get every super admin tool in Operations, Money, Accounting and Reports (v3.39)
 
