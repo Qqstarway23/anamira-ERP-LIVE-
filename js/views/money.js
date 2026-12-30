@@ -574,6 +574,8 @@ export function printVoucher(vc) {
 export function vouchersPage(root) {
   const v = recordsView('vouchers', {
     duplicate: MONEY_DUP.vouchers,
+    // v3.43: an admin may edit a posted voucher (private.vouchers_before)
+    formExtra: (p) => (p && p.status !== 'draft' && S.isAdmin ? html`<p class="muted small">${icon('info')} ${t('This voucher keeps its number. If it is posted, the ledger is corrected when you save.')}</p>` : ''),
     presets: { mine: { label: 'Waiting for approval', alert: true, fn: (p) => p.status === 'pending' } },
     beforeTable: (list) => {
       const s = (d) => list.filter((p) => p.direction === d).reduce((a, p) => a + vchBase(p), 0);

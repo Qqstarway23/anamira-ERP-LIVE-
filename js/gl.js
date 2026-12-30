@@ -344,7 +344,7 @@ export function createGL(db, ctx) {
     if (table === 'vouchers') {
       if (prev?.status === 'cancelled') err(`Voucher ${prev.ref} is cancelled and cannot be changed`);
       const keys = ['direction', 'party_type', 'supplier_id', 'employee_id', 'party_name', 'purpose', 'method', 'amount', 'paid_on', 'cash_account_id', 'account_id', 'currency', 'fx_rate'];
-      if (prev && prev.status !== 'draft' && keys.some((k) => String(prev[k] ?? '') !== String(next[k] ?? ''))) err(`Voucher ${prev.ref} is ${prev.status}: only its note and cheque number can change. Cancel it and make a new one.`);
+      if (prev && prev.status !== 'draft' && !ctx.hasRole('admin') && keys.some((k) => String(prev[k] ?? '') !== String(next[k] ?? ''))) err(`Voucher ${prev.ref} is ${prev.status}: only its note and cheque number can change. Cancel it and make a new one.`);
       if (prev) { for (const k of ['status', 'submitted_by', 'submitted_at', 'approved_by', 'approved_at', 'cancel_reason', 'cancelled_at', 'cancelled_by']) next[k] = prev[k]; }
       next.currency ||= base(); Object.assign(next, fx(next.currency, next.fx_rate, next.amount));
       if (next.account_id && ['cash', 'bank'].includes(acc(next.account_id)?.subtype)) err('The account on the voucher is the other side of the cash: pick it in "Paid from / received into"');
