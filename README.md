@@ -1,4 +1,4 @@
-# Anamira Car Rental · ERP v3.38
+# Anamira Car Rental · ERP v3.45
 
 A simple, systematic ERP for a car rental business in the UAE. It runs as a static site on GitHub Pages, and the data lives in Supabase (Postgres, Auth and Realtime).
 
@@ -33,6 +33,13 @@ English and Arabic (RTL), light and dark themes, and it works on phones.
 
 * Money → Expenses → New or Edit: **Paid from** can be **Account in the list** or **New account (type the name)**, for example Okto Current Account. Saving adds it to the chart of accounts under 1020 Bank account (or 1010 Cash on hand) with the next free code, and the expense is posted against it. From then on it is in every "Paid from" list.
 * Only admins and accountants, who may already add accounts; managers pick from the list. A name that is already used is refused. No SQL.
+
+## Supplier bills, payments and expenses are easy to find in the ledger (v3.44)
+
+* **Money → Accounts → Suppliers** also lists suppliers whose bills are all paid ("All paid"). Before, a bill entered together with its payment left a balance of 0 and the supplier disappeared from the list.
+* A supplier's **statement of account** also shows what was paid to them through **Expenses** (for example Etisalat). It stands on both sides, because it was paid at once, so the balance owed does not change.
+* **Accounting → General ledger**: picking a main account shows its sub-accounts' entries too (untick **With sub-accounts** for its own entries only), and headings that only hold sub-accounts can be picked. The list says when entries are dated outside the chosen dates, and when a voucher is still a draft or waiting for approval and therefore not in the ledger.
+* No SQL and no change to any entry. Read-only check of where each supplier bill, voucher and expense landed: `supabase/checks/supplier-ledger-check.sql`.
 
 ## Admins get every super admin tool in Operations, Money, Accounting and Reports (v3.39)
 
