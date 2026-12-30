@@ -1,4 +1,4 @@
-# Anamira Car Rental · ERP v3.38
+# Anamira Car Rental · ERP v3.44
 
 A simple, systematic ERP for a car rental business in the UAE. It runs as a static site on GitHub Pages, and the data lives in Supabase (Postgres, Auth and Realtime).
 
@@ -29,12 +29,19 @@ Press **Try the demo** on the login page to look around with sample data. The de
 
 English and Arabic (RTL), light and dark themes, and it works on phones.
 
-## Admins edit posted vouchers (v3.43)
+## Admins edit posted vouchers (v3.46)
 
 * Money → Vouchers → **Edit**: an admin can now change the party, purpose, amount, date, method and accounts of a voucher that is already posted. It keeps its number, and its journal entry is reversed and posted again with the new values. Before, only the note and cheque number could change, even for the super admin.
 * Accounting → Journal entries and General ledger: every entry has **Documents** next to Open, Edit, Duplicate and Delete. For an entry made from a bill, voucher, expense, payment or invoice it shows the files attached to that document.
 * Managers and accountants still change only the note and cheque number. A cancelled voucher stays as it is. The amount cannot go below what is allocated to bills.
 * SQL: `migrations/20261230000003_admin_edit_vouchers.sql` (changes no row). Test: `tests/32_admin_edit_vouchers.sql`.
+
+## Supplier bills, payments and expenses are easy to find in the ledger (v3.44)
+
+* **Money → Accounts → Suppliers** also lists suppliers whose bills are all paid ("All paid"). Before, a bill entered together with its payment left a balance of 0 and the supplier disappeared from the list.
+* A supplier's **statement of account** also shows what was paid to them through **Expenses** (for example Etisalat). It stands on both sides, because it was paid at once, so the balance owed does not change.
+* **Accounting → General ledger**: picking a main account shows its sub-accounts' entries too (untick **With sub-accounts** for its own entries only), and headings that only hold sub-accounts can be picked. The list says when entries are dated outside the chosen dates, and when a voucher is still a draft or waiting for approval and therefore not in the ledger.
+* No SQL and no change to any entry. Read-only check of where each supplier bill, voucher and expense landed: `supabase/checks/supplier-ledger-check.sql`.
 
 ## Admins get every super admin tool in Operations, Money, Accounting and Reports (v3.39)
 

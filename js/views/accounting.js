@@ -11,6 +11,7 @@ import { openFiles, askReason } from './money.js';
 import { S, reload } from '../store.js';
 import { checksTab, checksCount } from './checks.js';
 import { correctionIds } from '../corrections.js';
+import { mergeLedgers, withSubs } from '../ledger.js';
 
 // v3.24: correction pairs (js/corrections.js), worked out once per load of the journal entries
 let corrCache = { src: null, ids: new Set() };
@@ -365,38 +366,78 @@ const chartTab = (el) => {
 
 // ── General ledger ──────────────────────────────────────────────────────────
 const ledgerTab = (el, params) => {
-  const st = { account: params?.get('account') || '', party: '', from: fyStart(), to: todayISO(), branch: '', corr: false };
-  let rows = null;
+  const st = { account: params?.get('account') || '', party: '', from: fyStart(), to: todayISO(), branch: '', corr: false, subs: true };
+  let rows = null; let later = []; let earlier = false; let runNo = 0;
+  // v3.44: a main account shows its own entries and those of its sub-accounts (like the statements), unless unticked.
+  const hasSubs = (id) => S.data.accounts.some((a) => a.parent_id === id);
+  const accts = () => S.data.accounts.filter((a) => !a.is_category && ((a.postable && a.active !== false) || hasSubs(a.id) || a.id === st.account)).sort((a, b) => a.code.localeCompare(b.code));
+  const picked = () => (!st.account ? [null] : st.subs ? withSubs(st.account, S.data.accounts) : [st.account]);
+  const multi = () => picked().length > 1;
+  const nextDay = (d) => new Date(Date.parse(`${d}T00:00:00Z`) + 86400000).toISOString().slice(0, 10);
+  const fetchAll = async (args) => mergeLedgers(await Promise.all(picked().map((a) => S.backend.rpc('gl_ledger', { ...args, p_account: a }))));
+  // Vouchers of this supplier / employee / account that are not in the ledger because nobody posted or approved them yet
+  const waiting = () => {
+    const ids = picked(); const [pt, pid] = st.party ? st.party.split(':') : [];
+    const mapped = (k) => S.data.gl_mappings.find((m) => m.key === k)?.account_id;
+    return S.data.vouchers.filter((v) => ['draft', 'pending'].includes(v.status)
+      && (!st.party || (pt === 'supplier' && v.supplier_id === pid) || (pt === 'employee' && v.employee_id === pid))
+      && (!st.account || ids.includes(v.cash_account_id || mapped(`cash_${v.method}`)) || ids.includes(v.account_id || (v.party_type === 'supplier' ? mapped('ap') : ''))));
+  };
   const run = async () => {
+    const no = ++runNo;
+    later = []; earlier = false;
     if (!st.account && !st.party) { rows = null; draw(); return; }
     const [pt, pid] = st.party ? st.party.split(':') : [null, null];
-    const args = { p_account: st.account || null, p_from: st.from || null, p_to: st.to || null, p_branch: st.branch || null, p_party_type: pt, p_party: pid };
+    const args = { p_from: st.from || null, p_to: st.to || null, p_branch: st.branch || null, p_party_type: pt, p_party: pid };
     // v3.24: correction pairs are left out unless Show corrections is ticked (the database before the v3.24 SQL shows them all)
-    try { rows = await S.backend.rpc('gl_ledger', st.corr ? { ...args, p_corrections: true } : args); }
+    let got;
+    try { got = await fetchAll(st.corr ? { ...args, p_corrections: true } : args); }
     catch (e) {
-      if (st.corr) { try { rows = await S.backend.rpc('gl_ledger', args); } catch (e2) { fail(e2); rows = []; } } else { fail(e); rows = []; }
+      if (st.corr) { try { got = await fetchAll(args); } catch (e2) { fail(e2); got = []; } } else { fail(e); got = []; }
     }
-    draw();
+    if (no !== runNo) return;   // another account or date was picked meanwhile
+    rows = got; draw();
+    // v3.44: say so when there are entries outside the dates, instead of only "No entries in this period"
+    try {
+      const real = (l) => l.filter((r) => !r.is_opening);
+      const after = st.to ? real(await fetchAll({ ...args, p_from: nextDay(st.to), p_to: null })) : [];
+      const before = st.from && !real(got).length ? real(await fetchAll({ ...args, p_from: null, p_to: null })).some((r) => r.entry_date < st.from) : false;
+      if (no !== runNo) return;
+      later = after; earlier = before;
+      if (after.length || before) draw();
+    } catch (e) { console.warn('ledger dates', e); }
   };
   const title = () => [acctLabel(acctById(st.account)), partyOptions().find(([k]) => k === st.party)?.[1]].filter(Boolean).join(' · ');
-  const cols = [
+  const cols = () => [
     { label: 'Date', cell: (r) => (r.is_opening ? '' : fmtDate(r.entry_date)), csv: (r) => r.entry_date },
     { label: 'Entry', cell: (r) => (r.journal_id ? html`<a href="#" data-act="jview" data-id="${r.journal_id}" class="mono">${r.ref}</a>` : ''), csv: (r) => r.ref },
     { label: 'Description', cell: (r) => html`${r.is_opening ? html`<b>${t('Opening balance')}</b>` : r.description}${r.memo ? html`<small class="muted block">${r.memo}</small>` : ''}`, csv: (r) => (r.is_opening ? 'Opening balance' : `${r.description}${r.memo ? ` · ${r.memo}` : ''}`) },
-    ...(st.account ? [] : [{ label: 'Account', cell: (r) => acctLabel(acctById(r.account_id)), csv: (r) => acctLabel(acctById(r.account_id)) }]),
+    ...(st.account && !multi() ? [] : [{ label: 'Account', cell: (r) => (r.account_id ? acctLabel(acctById(r.account_id)) : ''), csv: (r) => (r.account_id ? acctLabel(acctById(r.account_id)) : '') }]),
     { label: 'Debit', cell: (r) => (num(r.debit) ? money(r.debit, false) : ''), cls: 'num', csv: (r) => r.debit },
     { label: 'Credit', cell: (r) => (num(r.credit) ? money(r.credit, false) : ''), cls: 'num', csv: (r) => r.credit },
     { label: 'Balance', cell: (r) => html`<b>${money(r.balance, false)}</b>`, cls: 'num', csv: (r) => r.balance },
   ];
+  const notes = () => {
+    if (rows == null) return '';
+    const w = waiting(); const uniq = [...new Map(later.map((r) => [r.journal_id, r])).values()];
+    const [pt, pid] = st.party ? st.party.split(':') : [];
+    return html`
+      ${uniq.length ? html`<p class="small neg">${icon('triangle-alert')} ${t('Dated after the "To" date, so not in this list')} (${uniq.length}): ${uniq.slice(0, 5).map((r) => `${r.ref} (${fmtDate(r.entry_date)})`).join(', ')}${uniq.length > 5 ? ' …' : ''}. <button type="button" class="btn sm ghost" data-act="lafter">${t('Show them')}</button></p>` : ''}
+      ${earlier ? html`<p class="small">${icon('info')} ${t('There are entries before the "From" date.')} <button type="button" class="btn sm ghost" data-act="lbefore">${t('Show them')}</button></p>` : ''}
+      ${w.length ? html`<p class="small neg">${icon('triangle-alert')} ${t('Not in the ledger yet, still a draft or waiting for approval')}: ${w.slice(0, 5).map((v) => `${v.ref} · ${money(v.amount_base ?? v.amount)} (${t(v.status)})`).join(', ')}${w.length > 5 ? ' …' : ''}. <a href="#/vouchers">${t('Open vouchers')}</a></p>` : ''}
+      ${pt === 'supplier' && !st.account ? html`<p class="muted small">${icon('info')} ${t('This lists every line that names the supplier, also the cost side of a bill. For what is owed to them, open the')} <a href="#/accounts?tab=suppliers&open=${pid}">${t('Statement of account')}</a>.</p>` : ''}`;
+  };
   const draw = () => {
     el.innerHTML = html`<div class="toolbar wrap">
-      <label class="mini-select">${t('Account')}<select data-k="account"><option value="">—</option>${postableAccts().map((a) => html`<option value="${a.id}" ${st.account === a.id ? 'selected' : ''}>${acctLabel(a)}</option>`)}</select></label>
+      <label class="mini-select">${t('Account')}<select data-k="account"><option value="">—</option>${accts().map((a) => html`<option value="${a.id}" ${st.account === a.id ? 'selected' : ''}>${acctLabel(a)}</option>`)}</select></label>
+      ${st.account && hasSubs(st.account) ? html`<label class="mini-select"><input type="checkbox" data-k="subs" ${st.subs ? 'checked' : ''}> ${t('With sub-accounts')}</label>` : ''}
       <label class="mini-select">${t('Customer / supplier / employee')}<select data-k="party"><option value="">—</option>${partyOptions().map(([k, l]) => html`<option value="${k}" ${st.party === k ? 'selected' : ''}>${l}</option>`)}</select></label>
       <label class="mini-select">${t('Branch')}<select data-k="branch"><option value="">${t('All')}</option>${S.data.branches.map((b) => html`<option value="${b.id}" ${st.branch === b.id ? 'selected' : ''}>${b.code}</option>`)}</select></label>
       <label class="mini-select">${t('From')}<input type="date" data-k="from" value="${st.from}"></label><label class="mini-select">${t('To')}<input type="date" data-k="to" value="${st.to}"></label>
       <label class="mini-select" title="${t('An entry and the reversal that cancels it because it or its document was edited or deleted. They add up to zero.')}"><input type="checkbox" data-k="corr" ${st.corr ? 'checked' : ''}> ${t('Show corrections')}</label>
       ${rows?.length ? html`<button class="btn ghost" data-act="lprint">${icon('printer')} ${t('Print')}</button><button class="btn ghost" data-act="lcsv">${icon('download')} ${t('Export CSV')}</button>` : ''}</div>
-      ${rows == null ? empty('Pick an account, or a customer, supplier or employee', 'search') : table(rows, cols, { empty: 'No entries in this period', actions: isAdmin() ? ledgerActions : null })}`.toString();
+      ${rows == null ? empty('Pick an account, or a customer, supplier or employee', 'search') : table(rows, cols(), { empty: 'No entries in this period', actions: isAdmin() ? ledgerActions : null })}
+      ${notes()}`.toString();
   };
   // v3.30: the super admin gets Open, Edit, Delete and Duplicate of each line's entry, as in Journal entries
   const ledgerActions = (r) => { const j = r.journal_id && S.data.journals.find((x) => x.id === r.journal_id); if (!j) return '';
@@ -406,8 +447,10 @@ const ledgerTab = (el, params) => {
   wireActions(el, {
     ...journalActions(),
     jview: (id) => openJournal(id),
-    lprint: () => printDoc('General ledger · دفتر الأستاذ', '', html`<p><b>${title()}</b> · ${fmtDate(st.from)} – ${fmtDate(st.to)} · ${t(corrNote())}</p>${table(rows, cols.map((c) => ({ ...c, cell: (r) => (c.label === 'Entry' ? r.ref : c.cell(r)) })))}`, { landscape: true }),
-    lcsv: () => exportCsv(`ledger-${todayISO()}.csv`, `General ledger · ${title()}`, rows, cols.map((c) => ({ label: t(c.label), csv: c.csv })), { period: `${fmtDate(st.from)} – ${fmtDate(st.to)} · ${corrNote()}` }),
+    lafter: () => { st.to = later.reduce((m, r) => (r.entry_date > m ? r.entry_date : m), st.to); run(); },
+    lbefore: () => { st.from = ''; run(); },
+    lprint: () => printDoc('General ledger · دفتر الأستاذ', '', html`<p><b>${title()}</b> · ${fmtDate(st.from)} – ${fmtDate(st.to)} · ${t(corrNote())}</p>${table(rows, cols().map((c) => ({ ...c, cell: (r) => (c.label === 'Entry' ? r.ref : c.cell(r)) })))}`, { landscape: true }),
+    lcsv: () => exportCsv(`ledger-${todayISO()}.csv`, `General ledger · ${title()}`, rows, cols().map((c) => ({ label: t(c.label), csv: c.csv })), { period: `${fmtDate(st.from)} – ${fmtDate(st.to)} · ${corrNote()}` }),
   });
   // after a change to the entries (an edit or a delete from here), run the ledger again
   let seen = S.data.journals;
