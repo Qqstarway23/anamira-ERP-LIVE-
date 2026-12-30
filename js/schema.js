@@ -572,8 +572,8 @@ export const RESOURCES = {
     filters: { key: 'status', values: ['draft', 'pending', 'posted', 'cancelled'] },
     extraFilters: { key: 'direction', label: 'Voucher', values: ['payment', 'receipt'] },
     canEditRow: (r) => r.status !== 'cancelled',
-    // After it is posted or sent for approval only the note and cheque number can change.
-    editFields: (r) => (r.status === 'draft' ? RESOURCES.vouchers.fields.filter((f) => f.key !== 'status') : RESOURCES.vouchers.fields.filter((f) => ['cheque_no', 'note'].includes(f.key))),
+    // After it is posted or sent for approval only the note and cheque number can change; v3.43: an admin can change it all.
+    editFields: (r) => (r.status === 'draft' || S.isAdmin ? RESOURCES.vouchers.fields.filter((f) => f.key !== 'status') : RESOURCES.vouchers.fields.filter((f) => ['cheque_no', 'note'].includes(f.key))),
     fromForm: (v, row) => { const o = { ...v }; if (row || o.status !== 'draft') delete o.status; return o; },
     fields: [
       { key: 'direction', label: 'Voucher', type: 'select', req: true, def: 'payment', options: [['payment', 'Payment voucher (money out)'], ['receipt', 'Receipt voucher (money in)']] },

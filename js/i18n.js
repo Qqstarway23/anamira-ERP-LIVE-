@@ -209,7 +209,7 @@ Object.assign(AR, { 'View only': 'عرض فقط', 'Admin (view only)': 'مدير
   'View only: your account can look at everything but cannot add, change or delete anything.': 'عرض فقط: يمكن لحسابك رؤية كل شيء لكن لا يمكنه الإضافة أو التعديل أو الحذف.' });
 // v3.40: who entered an expense and which account paid it
 Object.assign(AR, { 'Paid from': 'دُفع من', 'Entered by': 'أدخله', 'Another user': 'مستخدم آخر' });
-// v3.45: a new cash or bank account typed in "Paid from" on an expense
+// v3.47: a new cash or bank account typed in "Paid from" on an expense
 Object.assign(AR, { 'Account in the list': 'حساب من القائمة', 'New account (type the name)': 'حساب جديد (اكتب الاسم)', 'Paid from account': 'حساب الدفع',
   'New account name': 'اسم الحساب الجديد', 'Account type': 'نوع الحساب', 'Bank or current account': 'حساب بنكي أو جارٍ', 'Cash or petty cash': 'نقد أو عهدة نقدية',
   'Type the name of the new account.': 'اكتب اسم الحساب الجديد.', 'An account with this name already exists': 'يوجد حساب بهذا الاسم بالفعل',
@@ -217,6 +217,8 @@ Object.assign(AR, { 'Account in the list': 'حساب من القائمة', 'New 
   'No free account code: add the account in the chart of accounts.': 'لا يوجد رمز حساب متاح: أضف الحساب في دليل الحسابات.' });
 // v3.42: charges of the car that are not linked to its agreement yet, asked before printing a contract
 Object.assign(AR, { 'Salik or fines of this car in these dates are not linked to an agreement yet. Match all new fines to their rentals now, so they are charged and printed?': 'سالك أو مخالفات لهذه السيارة في هذه التواريخ غير مرتبطة بعقد بعد. هل تريد مطابقة كل المخالفات الجديدة مع إيجاراتها الآن لتُحمّل وتُطبع؟' });
+// v3.43: an admin edits a posted voucher
+Object.assign(AR, { 'This voucher keeps its number. If it is posted, the ledger is corrected when you save.': 'يحتفظ السند برقمه. وإذا كان مرحّلاً، يُصحَّح دفتر الأستاذ عند الحفظ.' });
 // v3.44: supplier bills, payments and expenses in the ledger
 Object.assign(AR, { 'All paid': 'مدفوع بالكامل', 'With sub-accounts': 'مع الحسابات الفرعية', 'Show them': 'إظهارها', 'Open vouchers': 'فتح السندات',
   'Dated after the "To" date, so not in this list': 'تاريخها بعد تاريخ "إلى"، لذلك لا تظهر في هذه القائمة',

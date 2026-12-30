@@ -1,4 +1,4 @@
-# Anamira Car Rental · ERP v3.45
+# Anamira Car Rental · ERP v3.47
 
 A simple, systematic ERP for a car rental business in the UAE. It runs as a static site on GitHub Pages, and the data lives in Supabase (Postgres, Auth and Realtime).
 
@@ -29,10 +29,17 @@ Press **Try the demo** on the login page to look around with sample data. The de
 
 English and Arabic (RTL), light and dark themes, and it works on phones.
 
-## New "Paid from" account on an expense (v3.45)
+## New "Paid from" account on an expense (v3.47)
 
 * Money → Expenses → New or Edit: **Paid from** can be **Account in the list** or **New account (type the name)**, for example Okto Current Account. Saving adds it to the chart of accounts under 1020 Bank account (or 1010 Cash on hand) with the next free code, and the expense is posted against it. From then on it is in every "Paid from" list.
 * Only admins and accountants, who may already add accounts; managers pick from the list. A name that is already used is refused. No SQL.
+
+## Admins edit posted vouchers (v3.46)
+
+* Money → Vouchers → **Edit**: an admin can now change the party, purpose, amount, date, method and accounts of a voucher that is already posted. It keeps its number, and its journal entry is reversed and posted again with the new values. Before, only the note and cheque number could change, even for the super admin.
+* Accounting → Journal entries and General ledger: every entry has **Documents** next to Open, Edit, Duplicate and Delete. For an entry made from a bill, voucher, expense, payment or invoice it shows the files attached to that document.
+* Managers and accountants still change only the note and cheque number. A cancelled voucher stays as it is. The amount cannot go below what is allocated to bills.
+* SQL: `migrations/20261230000003_admin_edit_vouchers.sql` (changes no row). Test: `tests/32_admin_edit_vouchers.sql`.
 
 ## Supplier bills, payments and expenses are easy to find in the ledger (v3.44)
 
