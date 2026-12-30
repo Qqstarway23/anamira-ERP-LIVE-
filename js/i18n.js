@@ -209,6 +209,13 @@ Object.assign(AR, { 'View only': 'عرض فقط', 'Admin (view only)': 'مدير
   'View only: your account can look at everything but cannot add, change or delete anything.': 'عرض فقط: يمكن لحسابك رؤية كل شيء لكن لا يمكنه الإضافة أو التعديل أو الحذف.' });
 // v3.40: who entered an expense and which account paid it
 Object.assign(AR, { 'Paid from': 'دُفع من', 'Entered by': 'أدخله', 'Another user': 'مستخدم آخر' });
+// v3.47: a new account typed in "Paid from" on an expense
+Object.assign(AR, { 'Account in the list': 'حساب من القائمة', 'New account (type the name)': 'حساب جديد (اكتب الاسم)', 'Paid from account': 'حساب الدفع',
+  'New account name': 'اسم الحساب الجديد', 'Account type': 'نوع الحساب', 'Bank account': 'حساب بنكي', "Owner's current account": 'الحساب الجاري للمالك', 'Cash or petty cash': 'نقد أو عهدة نقدية',
+  "Cash, bank or an owner's current account (for example Current Account Okto). Leave empty to use the account set for the method.": 'نقد أو بنك أو الحساب الجاري للمالك (مثل Current Account Okto). اتركه فارغًا لاستخدام حساب طريقة الدفع.',
+  'Type the name of the new account.': 'اكتب اسم الحساب الجديد.', 'An account with this name already exists': 'يوجد حساب بهذا الاسم بالفعل',
+  'Pick it under Account in the list.': 'اختره من "حساب من القائمة".', 'Use another name, or change it in the chart of accounts.': 'استخدم اسمًا آخر أو عدّله في دليل الحسابات.',
+  'No free account code: add the account in the chart of accounts.': 'لا يوجد رمز حساب متاح: أضف الحساب في دليل الحسابات.' });
 // v3.42: charges of the car that are not linked to its agreement yet, asked before printing a contract
 Object.assign(AR, { 'Salik or fines of this car in these dates are not linked to an agreement yet. Match all new fines to their rentals now, so they are charged and printed?': 'سالك أو مخالفات لهذه السيارة في هذه التواريخ غير مرتبطة بعقد بعد. هل تريد مطابقة كل المخالفات الجديدة مع إيجاراتها الآن لتُحمّل وتُطبع؟' });
 // v3.43: an admin edits a posted voucher

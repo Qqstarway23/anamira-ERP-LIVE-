@@ -1,4 +1,4 @@
-# Anamira Car Rental · ERP v3.44
+# Anamira Car Rental · ERP v3.47
 
 A simple, systematic ERP for a car rental business in the UAE. It runs as a static site on GitHub Pages, and the data lives in Supabase (Postgres, Auth and Realtime).
 
@@ -28,6 +28,12 @@ Press **Try the demo** on the login page to look around with sample data. The de
 | Team, Activity | Approve users, set role, branch and department, see the access matrix; a log of every change with the before → after values |
 
 English and Arabic (RTL), light and dark themes, and it works on phones.
+
+## Expenses paid from an owner's current account, or from a new account (v3.47)
+
+* Money → Expenses → **Paid from** also lists owner's equity accounts, for example 3020 Current Account Okto. The expense is debited and the owner's account credited: the company owes the owner more, and no cash or bank balance moves. Payments and vouchers still need a cash or bank account.
+* Admins and accountants can also pick **New account (type the name)**: bank, cash or owner's current account. It is added to the chart of accounts under 1020, 1010 or 3000 with the next free code. A name already used, also with its words in another order, is refused. Managers pick from the list.
+* SQL first: `migrations/20261230000004_expense_paid_by_owner.sql` (changes no row). Test: `tests/33_expense_paid_by_owner.sql`.
 
 ## Admins edit posted vouchers (v3.46)
 

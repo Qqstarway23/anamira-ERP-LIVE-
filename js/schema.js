@@ -32,6 +32,8 @@ export const PAYMENT_METHODS = ['cash', 'card', 'bank', 'cheque'];
 export const acctLabel = (a) => (a ? `${a.code} · ${a.name}` : '');
 const postable = (a) => a.active !== false && a.postable;
 export const isCashAcct = (a) => postable(a) && ['cash', 'bank'].includes(a.subtype);
+// v3.47: an expense can also be paid by an owner: it is credited to the owner's current account (equity)
+export const isExpensePaidFrom = (a) => isCashAcct(a) || (postable(a) && a.type === 'equity' && a.subtype === 'equity');
 // v3.40: the account an expense was paid from. Left empty on the form, it is the posting account of its method
 // (same rule as private.gl_cash_acct).
 const paidFromId = (r, x) => r.cash_account_id || (x.data.gl_mappings || []).find((m) => m.key === `cash_${r.method || 'cash'}`)?.account_id || '';
@@ -310,7 +312,8 @@ export const RESOURCES = {
       // v3.21: a company car that is not rented out (expensesPage turns the car fields into Rental car / Operational car / New car)
       { key: 'operational_car_id', label: 'Operational car', type: 'ref', ref: 'operational_cars', refLabel: opCarLabel, refFilter: active,
         show: (v) => !v.vehicle_id, help: 'Company cars that are not rented out, for example the Hyundai Kona or the KIA K8.' },
-      cashField('Paid from'),
+      { ...cashField('Paid from'), refFilter: isExpensePaidFrom,
+        help: "Cash, bank or an owner's current account (for example Current Account Okto). Leave empty to use the account set for the method." },
     ],
     // An expense saved before v3.16 may have no account: it keeps posting to the account of its category until one is picked.
     editFields: (row) => RESOURCES.expenses.fields.map((f) => (f.key === 'account_id' && !row.account_id
