@@ -48,11 +48,18 @@ export function voucherHitsParty(v, d) {
 }
 
 // Supplier: credit = bills (we owe them); debit = payment vouchers. Balance shown as amount payable.
+// v3.43: an expense with this supplier was paid when it was entered, so it stands on both sides and leaves the balance
+// alone (paid: true, left out of the age analysis). Before, a supplier paid only through Expenses had an empty statement.
 export function supplierEntries(supplierId, d, asOf) {
   const out = [];
   for (const b of d.bills || []) {
     if (b.supplier_id !== supplierId || b.status !== 'open') continue;
     out.push({ date: b.bill_date, ref: b.ref, kind: 'bill', text: [b.bill_no, b.description].filter(Boolean).join(' · '), debit: 0, credit: round2(num(b.amount) + num(b.vat)), order: 1 });
+  }
+  for (const e of d.expenses || []) {
+    const amt = round2(num(e.amount) + num(e.vat));
+    if (e.supplier_id !== supplierId || !amt) continue;
+    out.push({ date: e.spent_on, ref: e.invoice_no || '', kind: 'expense', text: e.description, debit: amt, credit: amt, paid: true, order: 3 });
   }
   for (const v of d.vouchers || []) {
     if (v.party_type !== 'supplier' || v.supplier_id !== supplierId || !vchBase(v)) continue;
@@ -104,6 +111,24 @@ export function customerAging(customerId, d, asOf) {
   return ageItems(e.filter((x) => x.debit > 0).map((x) => ({ date: x.date, amount: x.debit })), e.reduce((a, x) => a + num(x.credit), 0), asOf);
 }
 export function supplierAging(supplierId, d, asOf) {
-  const e = supplierEntries(supplierId, d, asOf);
+  const e = supplierEntries(supplierId, d, asOf).filter((x) => !x.paid);
   return ageItems(e.filter((x) => x.credit > 0).map((x) => ({ date: x.date, amount: x.credit })), e.reduce((a, x) => a + num(x.debit), 0), asOf);
+}
+
+// v3.43 General ledger of a main account: the ledgers of the account and of its sub-accounts (one gl_ledger result each)
+// as one list by date, with one opening balance and one running balance.
+export function mergeLedgers(list) {
+  if (list.length < 2) return list[0] || [];
+  const all = list.flat(); const open = all.filter((r) => r.is_opening);
+  let bal = round2(open.reduce((a, r) => a + num(r.balance), 0));
+  const rows = all.filter((r) => !r.is_opening)
+    .sort((a, b) => a.entry_date.localeCompare(b.entry_date) || a.ref.localeCompare(b.ref, undefined, { numeric: true }))
+    .map((r) => { bal = round2(bal + num(r.debit) - num(r.credit)); return { ...r, balance: bal }; });
+  return [...(open.length ? [{ ...open[0], account_id: null, balance: round2(open.reduce((a, r) => a + num(r.balance), 0)) }] : []), ...rows];
+}
+// The account and everything under it, main account first.
+export function withSubs(id, accounts) {
+  const out = [id];
+  for (let i = 0; i < out.length; i++) for (const a of accounts) if (a.parent_id === out[i] && !out.includes(a.id)) out.push(a.id);
+  return out;
 }

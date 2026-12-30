@@ -98,12 +98,13 @@ export async function openDeleteCustomer(id) {
   });
 }
 
-export function agingRows(kind, asOf) {
+// paidUp: also list the suppliers whose bills are all paid (balance 0) (v3.43)
+export function agingRows(kind, asOf, paidUp = false) {
   const K = KINDS[kind];
   return K.rows().map((p) => {
-    const ag = K.aging(p.id, S.data, asOf); const bal = lastBalance(K.entries(p.id, S.data, asOf));
-    return { id: p.id, p, ag, bal, name: K.name(p), code: K.code(p) };
-  }).filter((r) => Math.abs(r.bal) > 0.009 || r.ag.total > 0);
+    const ag = K.aging(p.id, S.data, asOf); const en = K.entries(p.id, S.data, asOf); const bal = lastBalance(en);
+    return { id: p.id, p, ag, bal, name: K.name(p), code: K.code(p), n: en.length };
+  }).filter((r) => Math.abs(r.bal) > 0.009 || r.ag.total > 0 || (paidUp && r.n > 0));
 }
 
 export function mountAccounts(root, params) {
@@ -111,7 +112,7 @@ export function mountAccounts(root, params) {
   const st = { kind: kinds.includes(params?.get('tab')) ? params.get('tab') : kinds[0], asOf: todayISO(), q: '', all: false };
   const render = () => {
     const K = KINDS[st.kind];
-    const rows = (st.all ? K.rows().map((p) => ({ id: p.id, p, name: K.name(p), code: K.code(p), ag: K.aging(p.id, S.data, st.asOf), bal: lastBalance(K.entries(p.id, S.data, st.asOf)) })) : agingRows(st.kind, st.asOf))
+    const rows = (st.all ? K.rows().map((p) => ({ id: p.id, p, name: K.name(p), code: K.code(p), ag: K.aging(p.id, S.data, st.asOf), bal: lastBalance(K.entries(p.id, S.data, st.asOf)) })) : agingRows(st.kind, st.asOf, st.kind === 'suppliers'))
       .filter((r) => matches(r, st.q.toLowerCase(), ['name', 'code']));
     const tot = (k) => round2(rows.reduce((a, r) => a + (k === 'bal' ? r.bal : num(r.ag[k])), 0));
     root.innerHTML = html`<div class="page-head"><div><h1>${icon('scale')} ${t('Accounts')}</h1><p class="muted">${t('Balances and age analysis. Open a row for the statement of account.')}</p></div>
@@ -123,7 +124,7 @@ export function mountAccounts(root, params) {
       <div class="kpis sm">${BUCKETS.map(([b]) => html`<div class="kpi"><span>${b} ${t('days')}</span><b>${money(tot(b))}</b></div>`)}<div class="kpi"><span>${t(K.word)}</span><b>${money(tot('bal'))}</b></div></div>
       ${table(rows, [
         { label: 'Code', cell: (r) => html`<span class="mono">${r.code}</span>` },
-        { label: 'Name', cell: (r) => html`<button class="link" data-act="open" data-id="${r.id}"><b>${r.name}</b></button>${st.kind === 'customers' && r.p.account_type === 'credit' ? html` ${badge('credit', t('Credit'))}` : ''}` },
+        { label: 'Name', cell: (r) => html`<button class="link" data-act="open" data-id="${r.id}"><b>${r.name}</b></button>${st.kind === 'customers' && r.p.account_type === 'credit' ? html` ${badge('credit', t('Credit'))}` : ''}${st.kind === 'suppliers' && r.n && Math.abs(r.bal) < 0.01 ? html`<small class="muted block">${t('All paid')}</small>` : ''}` },
         ...BUCKETS.map(([b]) => ({ label: `${b}`, cell: (r) => (r.ag[b] ? money(r.ag[b], false) : ''), cls: 'num' })),
         { label: 'Balance', cell: (r) => html`<b class="${r.bal > 0 ? 'neg' : ''}">${money(r.bal)}</b>${st.kind === 'customers' && num(r.p.credit_limit) > 0 && r.bal > num(r.p.credit_limit) ? html`<small class="neg block">${t('Over credit limit')}</small>` : ''}`, cls: 'num' },
       ], { empty: 'No open balances', actions: (r) => html`<button class="icon-btn" data-act="open" data-id="${r.id}" title="${t('Statement of account')}" aria-label="${t('Statement of account')}">${icon('scroll')}</button>${st.kind === 'customers' && S.isAdmin ? html`<button class="icon-btn danger" data-act="del" data-id="${r.id}" title="${t('Delete customer account (admin)')}" aria-label="${t('Delete customer account (admin)')}">${icon('trash-2')}</button>` : ''}` })}`.toString();
